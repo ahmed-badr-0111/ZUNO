@@ -54,7 +54,7 @@ The application ID intentionally remains `com.ahmedbadr.myai` to preserve the ex
 - Regenerate an assistant response from its preceding user message.
 - Cancel an in-progress generation.
 - Save a partial response after an interrupted or failed generation, then retry.
-- Copy or share individual messages.
+- Copy or share individual message text through the Android share flow.
 - Render supported Markdown in assistant messages: headings, paragraphs, bold/italic/strike-through, inline code, fenced code blocks, lists, block quotes, dividers, and pipe tables. Code blocks include a copy action.
 
 ### 2. Image input
@@ -164,14 +164,15 @@ This is an **app-only estimate**. It does not include requests made through Goog
 - Memory is disabled by default.
 - Add, edit, delete, or clear saved memories.
 - Enable or disable Memory independently of memory suggestions.
-- When enabled, active memories are included as context in chat requests.
-- After a completed reply, ZUNO can suggest stable facts from the exchange.
-- Suggested memories remain pending until the user explicitly accepts them.
-- Rejecting a suggestion dismisses it.
-- Memory records are stored locally in Room.
-- When Memory is off, saved memories are not added to Gemini requests.
+- When enabled, active memories are included as background context in chat requests (up to 5,000 characters); the prompt tells Gemini to treat them as facts rather than instructions and to prefer the current message if there is a conflict.
+- When both Memory and memory suggestions are enabled, after a successful chat reply ZUNO sends the latest user message and assistant reply (up to 4,000 characters each in the extraction prompt) to Gemini using the same model and account to identify up to three explicitly stated, stable facts.
+- The suggestion prompt instructs Gemini not to infer sensitive personal attributes or suggest temporary details, secrets, API keys, passwords, guesses, or facts stated only by the assistant.
+- Suggested memories remain pending until the user explicitly accepts them. Rejecting a suggestion dismisses it.
+- Memory records are stored locally in Room. Users can add, edit, delete, or clear memories; titles are limited to 80 characters and memory content to 1,000 characters.
+- The extraction step is a **separate Gemini API request** and can consume additional request quota. It is counted by the local request tracker, but its token usage is not added to the token totals. If the extraction request fails, the successful chat reply remains successful and no suggestion is saved.
+- When Memory is off, saved memories are not added to Gemini requests and memory suggestions are not generated.
 
-Memory is a user-controlled local feature; it is not a cloud account or cross-device sync service.
+Memory records and controls are local, but memory suggestion generation is **not offline**: enabling suggestions sends the latest exchange to Google Gemini. Memory is not a cloud account or cross-device sync service.
 
 ### 11. Conversation backup and restore
 
@@ -265,6 +266,7 @@ ZUNO is designed around local-first storage and explicit user actions for sendin
 - API-key byte/character buffers are cleared after use where implemented.
 - The app requests Internet access for Gemini requests and microphone access for live audio features.
 - Image, recorded-audio, live-transcription, live-voice, and TTS actions show confirmation UI before sending the relevant content to Google.
+- Memory suggestions are a separate data-sharing path: if Memory and suggestions are enabled, the latest user/assistant exchange is sent to Gemini for extraction without a separate per-suggestion confirmation dialog.
 - Recorded audio uploads are followed by a best-effort request to delete the temporary Google file.
 - Live audio is streamed to Google while the session is active; raw live audio is not saved by ZUNO.
 - TTS audio is temporary and is not stored as conversation content.
