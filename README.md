@@ -129,22 +129,22 @@ The chat model can be changed from the main chat screen. Model-specific settings
 
 The settings UI exposes the following where supported by the selected model:
 
-- Thinking level.
-- Maximum output token count.
+- Thinking level (or Google's default behavior for models without a configurable thinking level).
 - System instruction to define the assistant's role, tone, and behavior.
-- Creativity presets for models that support sampling.
-- Safety thresholds for harassment, hate speech, sexually explicit content, and dangerous content.
+- Creativity presets for models that support sampling (currently the Gemma entries); these map to model sampling defaults.
+- Independent safety thresholds for harassment, hate speech, sexually explicit content, and dangerous content, where the model supports custom safety settings.
 
-Unsupported settings are not sent for models that do not support them. Model settings are stored locally and associated with the model ID, so changing models uses that model's own saved settings.
+The model capability registry also records each model's maximum output-token limit. The current app default is **2,048 output tokens**; the current Settings screen does **not** expose a field to edit that value. Do not confuse a capability or request-schema field with a user-editable control. Model settings are stored locally and associated with the model ID, so changing models uses that model's own saved settings.
 
 ### 8. Multiple Gemini API accounts and Smart API Pool
 
 - Add more than one Gemini API account/project.
 - Give each account a display label and project label.
 - Select an account manually, or enable **Smart API Pool** to rotate eligible accounts.
-- The pool tracks health independently for each account and model.
-- It respects server `Retry-After` information and applies cooldowns for authentication, permission, rate-limit, and temporary server errors.
-- A request can fail over to another eligible account for selected HTTP errors.
+- Smart API Pool is **enabled by default**; it can be switched off to use the manually selected account.
+- Eligible accounts are rotated in round-robin order, with health tracked independently for each account and model.
+- It respects server `Retry-After` information. Current cooldown rules in source: invalid-key/authentication failures (401) block that account; permission failures (403) use 30 minutes; rate limits (429) use `Retry-After` or 60 seconds by default, capped at 24 hours; temporary server failures (500/502/503/504) use 30 seconds.
+- Automatic failover is limited to selected HTTP errors (401, 403, 429, 500, 502, 503, 504). For streaming chat, it only switches accounts before response content has started.
 - The settings screen shows account/model status, request counts, successes, and failures.
 
 **Important:** Smart API Pool is a local request scheduler, not a quota bypass. Google can apply limits across projects, organizations, or services. Using multiple API keys does not guarantee more quota or uninterrupted access.
@@ -157,7 +157,7 @@ Unsupported settings are not sent for models that do not support them. Model set
 - Compare local counts with the configured model quota snapshot.
 - Show remaining request/token estimates where quota data is configured.
 
-This is an **app-only estimate**. It does not include requests made through Google AI Studio, other apps, or other clients using the same project. Quotas and free-tier eligibility are controlled by Google and may change independently of this app.
+This is an **app-only estimate**. It does not include requests made through Google AI Studio, other apps, or other clients using the same project. Request/token events are retained locally for up to **48 hours**; daily counts use the **America/Los_Angeles (Pacific)** calendar day. Token totals depend on usage metadata returned by Gemini. Quotas and free-tier eligibility are controlled by Google and may change independently of this app.
 
 ### 10. Optional local Memory
 
@@ -198,33 +198,61 @@ Backup format details:
 
 **Backups intentionally exclude API accounts, API keys, and model settings.** Keep API credentials separate and configure them again on another installation.
 
+### 12. Conversation and session behavior
+
+- A new app launch starts with no conversation selected; saved conversations remain available in the history drawer.
+- Conversation search filters **conversation titles**, not the full text of every message.
+- Image attachment controls appear only when the selected chat model's capability metadata includes image input.
+- A message can contain images without accompanying text.
+- Live transcription and Live voice sessions are stopped when the app leaves the foreground; these are not background recording services.
+- Live voice starts with a fresh Gemini session context. Earlier messages in the selected chat are not automatically sent to Live.
+- The message action row provides copy and Android share actions; assistant messages also expose read-aloud controls.
+
 ## Gemini models and capabilities
 
-The current source contains these chat-model catalog entries:
+The catalog below is read directly from `ModelCapabilityRegistry.kt`. The quota figures are the app's saved **AI Studio dashboard snapshot dated 15 December 2026**. They are not live checks, guarantees, or necessarily the quota currently assigned by Google. Input types describe model metadata, not necessarily attachment workflows implemented in ZUNO.
 
-| Model ID | Display name | Notes in the source catalog |
-|---|---|---|
-| `gemini-3.5-flash-lite` | Gemini 3.5 Flash-Lite | Thinking levels; configured dashboard quota snapshot |
-| `gemini-3.1-flash-lite` | Gemini 3.1 Flash-Lite | Thinking levels; configured dashboard quota snapshot |
-| `gemini-3.8-flash` | Gemini 3.8 Flash | Thinking levels; configured dashboard quota snapshot |
-| `gemini-3.6-flash` | Gemini 3.6 Flash | Thinking levels; configured dashboard quota snapshot |
-| `gemini-3-flash-preview` | Gemini 3 Flash (Preview) | Preview model; thinking levels |
-| `gemini-4-hydrogen` | Gemini 4 Hydrogen | Extended thinking-level options; additional input types listed in metadata |
-| `gemini-2.5-flash-lite` | Gemini 2.5 Flash-Lite (Legacy) | Conditional access note; thinking-budget configuration |
-| `gemma-4-26b-a4b-it` | Gemma 4 26B A4B | Gemma model; sampling controls |
-| `gemma-4-31b-it` | Gemma 4 31B | Gemma model; sampling controls |
+### Chat model catalog
 
-The specialized audio features use these model IDs in the current implementation:
+| Model ID | Input types in catalog | Max input tokens | Max output tokens | Thinking / generation controls | Quota snapshot (RPM · TPM · RPD) |
+|---|---|---:|---:|---|---:|
+| `gemini-3.5-flash-lite` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Minimal, low, medium, high; thought summaries; penalties | 15 · 250,000 · 500 |
+| `gemini-3.1-flash-lite` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Minimal, low, medium, high; thought summaries; penalties | 15 · 250,000 · 500 |
+| `gemini-3.8-flash` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Low, medium, high; thought summaries | 5 · 250,000 · 20 |
+| `gemini-3.6-flash` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Minimal, low, medium, high; thought summaries | 5 · 250,000 · 20 |
+| `gemini-3-flash-preview` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Minimal, low, medium, high; preview; thought summaries | 5 · 250,000 · 20 |
+| `gemini-4-hydrogen` | Text, image, video, audio, PDF, Office, OpenDocument | 1,048,576 | 65,536 | Low, medium, high, xhigh; thought summaries | 5 · 250,000 · 20 |
+| `gemini-2.5-flash-lite` | Text, image, video, audio, PDF | 1,048,576 | 65,536 | Thinking budget (0–24,576); conditional access; penalties | 10 · 250,000 · 20 |
+| `gemma-4-26b-a4b-it` | Text, image, video (no audio input in this catalog entry) | 262,144 | 32,768 | Sampling controls; no custom safety settings | 30 · 16,000 · 14,400 |
+| `gemma-4-31b-it` | Text, image, video (no audio input in this catalog entry) | 262,144 | 32,768 | Sampling controls; no custom safety settings | 30 · 16,000 · 14,400 |
 
-| Feature | Configured model ID |
-|---|---|
-| Recorded audio transcription | `gemini-transcribe-1` |
-| Recorded audio understanding | `gemini-3.5-flash-lite` |
-| Live transcription | `gemini-transcribe-live-1` |
-| Live voice conversation | `gemini-3.8-live` |
-| Text-to-speech | `gemini-3.8-flash-lite-tts` |
+RPM = requests per minute; TPM = tokens per minute; RPD = requests per day. The model limits and quota values are source configuration snapshots and must be rechecked against the user's Google AI Studio project before planning usage. The legacy `gemini-2.5-flash-lite` entry is marked in source as conditionally available to projects that previously used it.
 
-The source also contains a broader audio-model reference catalog. A catalog entry is not necessarily an implemented feature or an enabled model in the user's Google project. Always check Google's current model documentation, AI Studio, project access, and quotas before relying on a model. Do not treat the quota notes in source as live quota data.
+### Specialized audio and live model catalog
+
+The registry contains the following specialized audio references. “Integrated” means the current app has a user-facing workflow wired to that model; “catalog only” means the ID is reference metadata and is not currently selectable as a separate feature.
+
+| Model ID | Purpose | Quota snapshot | Current app status |
+|---|---|---:|---|
+| `gemini-transcribe-1` | Recorded audio transcription | 30 RPM · 100K TPM · 300 RPD | Integrated |
+| `gemini-3.5-transcribe` | Previous-generation recorded transcription | 3 RPM · 10K TPM · 25 RPD | Catalog only |
+| `gemini-transcribe-live-1` | Live transcription | Unlimited RPM/RPD · 50K TPM | Integrated |
+| `gemini-3.5-transcribe-live` | Previous-generation live transcription | Unlimited RPM/RPD · 20K TPM | Catalog only |
+| `gemini-3.8-flash-tts` | Text-to-speech | 3 RPM · 10K TPM · 10 RPD | Catalog only |
+| `gemini-3.8-flash-lite-tts` | Text-to-speech Lite | 3 RPM · 10K TPM · 10 RPD | Integrated |
+| `gemini-4-live` | Real-time voice conversation | Unlimited RPM/RPD · 65K TPM | Catalog only |
+| `gemini-4-live-translate` | Real-time speech translation | Unlimited RPM/RPD · 20K TPM | Catalog only |
+| `gemini-3.8-live` | Real-time voice conversation | Unlimited RPM/RPD · 65K TPM | Integrated |
+| `gemini-3.8-live-extended-thinking` | Real-time voice with extended thinking | Unlimited RPM/RPD · 65K TPM | Catalog only |
+| `gemini-3.5-live-translate` | Real-time speech translation | Unlimited RPM/RPD · 20K TPM | Catalog only |
+| `gemini-3-flash-live` | Real-time voice conversation | Unlimited RPM/RPD · 65K TPM | Catalog only |
+| `gemini-2.5-flash-native-audio-dialog` | Native-audio conversation | Unlimited RPM/RPD · 1M TPM | Catalog only |
+
+The recorded-audio understanding workflow uses the chat model `gemini-3.5-flash-lite`; it is not a separate entry in the specialized audio catalog. The live voice and transcription models are selected by dedicated clients, not by the chat model picker.
+
+### Important modality distinction
+
+The model metadata lists modalities such as video, PDF, Office, and OpenDocument for some models. The current chat composer exposes **image attachments only**. Recorded audio is handled by the dedicated transcription and analysis tools; microphone audio is handled by the dedicated live features. There is no general PDF, video, Office-document, or arbitrary-file attachment workflow in the current chat composer.
 
 ## Privacy and security
 
@@ -273,51 +301,56 @@ The project is a single Android application module using Kotlin and Jetpack Comp
 
 ```text
 .
-├── .github/
-│   └── workflows/
-│       └── android-build.yml
+├── .github/workflows/android-build.yml
 ├── app/
 │   ├── build.gradle.kts
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── AndroidManifest.xml
-│   │   │   ├── java/com/ahmedbadr/myai/
-│   │   │   │   ├── MainActivity.kt
-│   │   │   │   ├── MyAiApp.kt
-│   │   │   │   ├── ChatMarkdownParser.kt
-│   │   │   │   ├── ChatMarkdownRenderer.kt
-│   │   │   │   ├── ModelSettingsPanel.kt
-│   │   │   │   ├── ModelUsagePanel.kt
-│   │   │   │   ├── TtsAudioPlayer.kt
-│   │   │   │   ├── data/
-│   │   │   │   │   ├── backup/
-│   │   │   │   │   ├── local/
-│   │   │   │   │   └── repository/
-│   │   │   │   ├── gemini/
-│   │   │   │   │   ├── GeminiChatRepository.kt
-│   │   │   │   │   ├── GeminiGenerateContentClient.kt
-│   │   │   │   │   ├── GeminiImageAttachmentStore.kt
-│   │   │   │   │   ├── GeminiAudioUnderstandingClient.kt
-│   │   │   │   │   ├── GeminiTranscriptionClient.kt
-│   │   │   │   │   ├── GeminiLiveTranscriptionClient.kt
-│   │   │   │   │   ├── GeminiLiveVoiceClient.kt
-│   │   │   │   │   ├── GeminiTtsClient.kt
-│   │   │   │   │   ├── ModelCapabilityRegistry.kt
-│   │   │   │   │   ├── ModelUsageTracker.kt
-│   │   │   │   │   └── SmartApiPool.kt
-│   │   │   │   ├── security/
-│   │   │   │   │   └── ApiKeyVault.kt
-│   │   │   │   └── ui/
-│   │   │   │       ├── MemoryManagerPanel.kt
-│   │   │   │       └── theme/
-│   │   │   └── res/drawable/
-│   │   ├── test/
-│   │   └── androidTest/
-│   └── proguard-rules.pro
+│   ├── proguard-rules.pro
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── res/drawable/zuno_robot.xml
+│       │   └── java/com/ahmedbadr/myai/
+│       │       ├── MainActivity.kt
+│       │       ├── MyAiApp.kt
+│       │       ├── ChatMarkdownParser.kt
+│       │       ├── ChatMarkdownRenderer.kt
+│       │       ├── ModelSettingsPanel.kt
+│       │       ├── ModelUsagePanel.kt
+│       │       ├── SelectionPickers.kt
+│       │       ├── TtsAudioPlayer.kt
+│       │       ├── data/
+│       │       │   ├── backup/ChatBackupArchive.kt
+│       │       │   ├── local/
+│       │       │   │   ├── MyAiDatabase.kt
+│       │       │   │   ├── dao/LocalDaos.kt
+│       │       │   │   └── entity/
+│       │       │   └── repository/
+│       │       │       ├── LocalDataRepository.kt
+│       │       │       ├── MemorySuggestionGenerator.kt
+│       │       │       └── SecureApiAccountRepository.kt
+│       │       ├── gemini/
+│       │       │   ├── GeminiChatRepository.kt
+│       │       │   ├── GeminiGenerateContentClient.kt
+│       │       │   ├── GeminiStreamParser.kt
+│       │       │   ├── GeminiImageAttachmentStore.kt
+│       │       │   ├── GeminiAudioUnderstandingClient.kt
+│       │       │   ├── GeminiTranscriptionClient.kt
+│       │       │   ├── GeminiLiveTranscriptionClient.kt
+│       │       │   ├── GeminiLiveVoiceClient.kt
+│       │       │   ├── GeminiTtsClient.kt
+│       │       │   ├── ModelCapabilityRegistry.kt
+│       │       │   ├── ModelSettingsCodec.kt
+│       │       │   ├── ModelUsageTracker.kt
+│       │       │   └── SmartApiPool.kt
+│       │       ├── security/ApiKeyVault.kt
+│       │       └── ui/
+│       │           ├── MemoryManagerPanel.kt
+│       │           └── theme/MyAiTheme.kt
+│       ├── test/
+│       └── androidTest/
 ├── build.gradle.kts
 ├── gradle.properties
-├── scripts/
-│   └── run-room-tests.sh
+├── scripts/run-room-tests.sh
 └── settings.gradle.kts
 ```
 
@@ -380,6 +413,20 @@ gradle --no-daemon :app:assembleRelease
 
 The CI workflow decodes the base64 PKCS12 keystore into a temporary runner file before building. Never put signing material in source control.
 
+### Test coverage
+
+The JVM test suite currently includes tests for:
+
+- Chat backup archive encoding/decoding and validation.
+- Markdown parsing.
+- Gemini request-body construction and streaming event parsing.
+- Recorded-audio transcription and audio-understanding request handling.
+- Live transcription and Live voice event/session handling.
+- Text-to-speech request handling.
+- Model capability validation and model-specific settings.
+
+Instrumentation tests cover the Room database/migrations and encrypted API-key vault behavior.
+
 ### Instrumentation tests
 
 Room and API-key vault instrumentation tests are under `app/src/androidTest`. The helper script is:
@@ -422,7 +469,9 @@ Artifact retention is configured in the workflow: APK artifacts for 14 days and 
 - Smart API Pool cannot override or bypass Google's quota enforcement.
 - The chat composer currently exposes image attachments. Audio is handled through dedicated transcription/analysis/live tools. Do not infer that PDF or video upload is implemented merely because a model's metadata lists those input types.
 - The app has no ZUNO account system, server-side user profile, cloud chat synchronization, or multi-device memory synchronization.
+- Although the secure account repository contains an account-deletion method, the current Settings UI does not expose an account-removal control.
 - Conversation backup does not include API accounts, keys, or model settings.
+- The current audio-analysis privacy confirmation dialog contains stale model/quota wording: the actual analysis client calls `gemini-3.5-flash-lite`, while the dialog text names Gemini 3.8 Flash and shows a different quota snapshot. Treat that dialog's model/quota description as inaccurate until the UI text is corrected.
 - Model IDs and capability metadata are maintained in source and should be reviewed against Google's current API documentation when models change.
 - The app's source package and application ID retain the historical `com.ahmedbadr.myai` namespace for compatibility; the visible product identity is ZUNO.
 
