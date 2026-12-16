@@ -459,7 +459,7 @@ Repository Actions secrets used by the release workflow:
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 
-The workflow also passes `ANDROID_KEY_PASSWORD` to the Gradle build environment; the current PKCS12 Gradle configuration uses the store password for the private key password.
+The current workflow requires the three secrets listed above. The Gradle file reads an optional `ANDROID_KEY_PASSWORD` environment variable, but the PKCS12 signing configuration deliberately sets the private-key password to the keystore password; a separate key-password secret is not required by this workflow. The workflow also sets `GIT_DEFAULT_HASH=sha256` so its temporary checkout uses the repository's SHA-256 Git object format.
 
 Artifact retention is configured in the workflow: APK artifacts for 14 days and Room schema artifacts for 30 days.
 
