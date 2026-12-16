@@ -1,0 +1,208 @@
+package com.ahmedbadr.myai.gemini
+
+import org.json.JSONObject
+import okio.ByteString.Companion.decodeBase64
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GeminiLiveVoiceClientTest {
+
+    @Test
+    fun setupUsesAudioOnlyGemini38LiveAndBothTranscriptSideChannels() {
+        val setup = JSONObject(GeminiLiveVoiceClient.buildSetupMessage()).getJSONObject("setup")
+        assertEquals("models/gemini-3.8-live", setup.getString("model"))
+        assertEquals(
+            "AUDIO",
+            setup.getJSONObject("generationConfig")
+                .getJSONArray("responseModalities")
+                .getString(0)
+        )
+        assertEquals(1, setup.getJSONObject("generationConfig").getJSONArray("responseModalities").length())
+        assertTrue(setup.has("inputAudioTranscription"))
+        assertTrue(setup.has("outputAudioTranscription"))
+        assertEquals(
+            "START_OF_ACTIVITY_INTERRUPTS",
+            setup.getJSONObject("realtimeInputConfig").getString("activityHandling")
+        )
+        assertFalse(setup.has("tools"))
+        assertFalse(setup.has("thinkingConfig"))
+    }
+
+    @Test
+    fun websocketUrlEncodesApiKeyAsQueryParameter() {
+        val url = GeminiLiveVoiceClient.buildWebSocketUrl("key with+symbols")
+        assertTrue(url.startsWith("https://generativelanguage.googleapis.com/ws/"))
+        assertTrue(url.contains("key=key%20with%2Bsymbols"))
+        assertFalse(url.contains("key with+symbols"))
+    }
+
+    @Test
+    fun microphoneChunksAreFortyMillisecondsOfPcm16MonoAtSixteenKhz() {
+        val bytes = ByteArray(
+            GeminiLiveVoiceClient.INPUT_SAMPLE_RATE * 2 *
+                GeminiLiveVoiceClient.CHUNK_MILLIS / 1_000
+        ) { it.toByte() }
+        val message = JSONObject(
+            GeminiLiveVoiceClient.buildAudioMessage(bytes, bytes.size)
+        ).getJSONObject("realtimeInput").getJSONObject("audio")
+
+        assertEquals("audio/pcm;rate=16000", message.getString("mimeType"))
+        assertEquals(bytes.size, message.getString("data").decodeBase64()!!.size)
+        assertEquals(1_280, bytes.size)
+    }
+
+    @Test
+    fun audioStreamEndUsesRealtimeInputUnionField() {
+        val root = JSONObject(GeminiLiveVoiceClient.buildAudioStreamEndMessage())
+        assertEquals(1, root.length())
+        assertTrue(root.getJSONObject("realtimeInput").getBoolean("audioStreamEnd"))
+    }
+
+    @Test
+    fun parsesSetupCompleteFromTextFrame() {
+        assertEquals(
+            listOf(VoiceServerEvent.SetupComplete),
+            GeminiLiveVoiceClient.parseServerMessage("""{"setupComplete":{}}""")
+        )
+    }
+
+    @Test
+    fun parsesBinaryUtf8ServerFrame() {
+        val json = GeminiLiveVoiceClient.decodeServerFrame(
+            """{"setupComplete":{}}""".toByteArray(Charsets.UTF_8)
+        )
+        assertEquals(
+            listOf(VoiceServerEvent.SetupComplete),
+            GeminiLiveVoiceClient.parseServerMessage(json)
+        )
+    }
+
+    @Test
+    fun parsesAllPartsAndBothTranscriptionChannelsInOneServerEvent() {
+        val events = GeminiLiveVoiceClient.parseServerMessage(
+            """{
+                "serverContent": {
+                    "inputTranscription": {"text":"أهلاً","languageCode":"ar-EG"},
+                    "outputTranscription": {"text":"أهلاً بك"},
+                    "modelTurn": {
+                        "parts": [
+                            {"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AQIDBA=="}},
+                            {"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"BQYHCA=="}}
+                        ]
+                    },
+                    "turnComplete": true
+                }
+            }"""
+        )
+
+        assertTrue(events.contains(VoiceServerEvent.InputTranscript("أهلاً", false, "ar-EG")))
+        assertTrue(events.contains(VoiceServerEvent.OutputTranscript("أهلاً بك")))
+        assertTrue(events.contains(VoiceServerEvent.TurnComplete))
+        val audio = events.filterIsInstance<VoiceServerEvent.Audio>()
+        assertEquals(2, audio.size)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), audio[0].pcm)
+        assertArrayEquals(byteArrayOf(5, 6, 7, 8), audio[1].pcm)
+    }
+
+    @Test
+    fun parsesInterimInputAndInterruptionTogether() {
+        val events = GeminiLiveVoiceClient.parseServerMessage(
+            """{"serverContent":{"interimInputTranscription":{"text":"hello"},"interrupted":true}}"""
+        )
+        assertTrue(events.contains(VoiceServerEvent.InputTranscript("hello", true)))
+        assertTrue(events.contains(VoiceServerEvent.Interrupted))
+    }
+
+    @Test
+    fun interruptionEventFollowsAudioPartsSoTheClientCanFlushThem() {
+        val events = GeminiLiveVoiceClient.parseServerMessage(
+            """{"serverContent":{"interrupted":true,"modelTurn":{"parts":[{"inlineData":{"data":"AQIDBA=="}}]}}}"""
+        )
+        val audioIndex = events.indexOfFirst { it is VoiceServerEvent.Audio }
+        val interruptIndex = events.indexOf(VoiceServerEvent.Interrupted)
+        assertTrue(audioIndex >= 0)
+        assertTrue(interruptIndex > audioIndex)
+    }
+
+    @Test
+    fun parsesTopLevelTranscriptionMessagesAndGoAway() {
+        val input = GeminiLiveVoiceClient.parseServerMessage(
+            """{"inputTranscription":{"text":"hello","languageCode":"en-US"}}"""
+        )
+        assertEquals(
+            listOf(VoiceServerEvent.InputTranscript("hello", false, "en-US")),
+            input
+        )
+        val output = GeminiLiveVoiceClient.parseServerMessage(
+            """{"outputTranscription":{"text":"Hi there"}}"""
+        )
+        assertEquals(listOf(VoiceServerEvent.OutputTranscript("Hi there")), output)
+        val goAway = GeminiLiveVoiceClient.parseServerMessage(
+            """{"goAway":{"timeLeft":"2s"}}"""
+        )
+        assertEquals(listOf(VoiceServerEvent.GoAway("2s")), goAway)
+    }
+
+    @Test
+    fun doesNotFinalizeTurnWhileInteractionIsStillInProgress() {
+        val events = GeminiLiveVoiceClient.parseServerMessage(
+            """{"serverContent":{"turnComplete":true,"interactionStatus":"IN_PROGRESS"}}"""
+        )
+        assertFalse(events.contains(VoiceServerEvent.TurnComplete))
+    }
+
+    @Test
+    fun finalizesTurnWhenInteractionIsIdle() {
+        val events = GeminiLiveVoiceClient.parseServerMessage(
+            """{"serverContent":{"turnComplete":true,"interactionStatus":"IDLE"}}"""
+        )
+        assertTrue(events.contains(VoiceServerEvent.TurnComplete))
+    }
+
+    @Test
+    fun parsesStructuredHttpStyleServerErrors() {
+        val codes = listOf(401, 403, 409, 429, 503)
+        codes.forEach { code ->
+            val event = GeminiLiveVoiceClient.parseServerMessage(
+                """{"error":{"code":$code,"message":"failure"}}"""
+            )
+            assertEquals(listOf(VoiceServerEvent.Error(code, "failure")), event)
+        }
+    }
+
+    @Test
+    fun ignoresUnknownServerFieldsAndRejectsMalformedJsonAtCallerBoundary() {
+        assertEquals(
+            listOf(VoiceServerEvent.Other),
+            GeminiLiveVoiceClient.parseServerMessage("""{"newFutureField":{"x":1}}""")
+        )
+        val failure = runCatching {
+            GeminiLiveVoiceClient.parseServerMessage("""{"serverContent":""")
+        }
+        assertTrue(failure.isFailure)
+    }
+
+    @Test
+    fun outputPcmIsSplitIntoFortyMillisecondFramesWithoutLosingSamples() {
+        val pcm = ByteArray(5_000) { (it % 127).toByte() }
+        val frames = GeminiLiveVoiceClient.splitPlaybackPcm(pcm)
+
+        assertEquals(listOf(1_920, 1_920, 1_160), frames.map { it.size })
+        assertArrayEquals(pcm.copyOfRange(0, 1_920), frames[0])
+        assertArrayEquals(pcm.copyOfRange(1_920, 3_840), frames[1])
+        assertArrayEquals(pcm.copyOfRange(3_840, 5_000), frames[2])
+    }
+
+    @Test
+    fun sessionTimingAndQueueAreBoundedForRealtimeUse() {
+        assertEquals(40, GeminiLiveVoiceClient.CHUNK_MILLIS)
+        assertEquals(1_280, GeminiLiveVoiceClient.INPUT_SAMPLE_RATE * 2 *
+            GeminiLiveVoiceClient.CHUNK_MILLIS / 1_000)
+        assertEquals(128, GeminiLiveVoiceClient.PLAYBACK_QUEUE_CAPACITY)
+        assertEquals(1_920, GeminiLiveVoiceClient.OUTPUT_FRAME_BYTES)
+        assertEquals(570_000L, GeminiLiveVoiceClient.SESSION_LIMIT_MS)
+    }
+}

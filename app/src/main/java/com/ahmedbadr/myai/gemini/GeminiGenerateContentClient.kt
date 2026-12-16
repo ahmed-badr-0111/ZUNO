@@ -1,0 +1,314 @@
+package com.ahmedbadr.myai.gemini
+
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import okio.ByteString
+
+data class GeminiImagePart(
+    val mimeType: String,
+    val data: ByteArray
+)
+
+data class GeminiTurn(
+    val role: String,
+    val text: String,
+    val images: List<GeminiImagePart> = emptyList()
+)
+data class GeminiStreamEvent(
+    val text: String = "",
+    val usage: GeminiUsageMetadata? = null,
+    val accountId: String? = null
+)
+
+
+class GeminiApiException(
+    val httpStatus: Int,
+    message: String,
+    val retryAfterSeconds: Long? = null
+) : Exception(message)
+
+/**
+ * Minimal REST client for Gemini GenerateContent.
+ *
+ * The API key is supplied per request and is never persisted or logged here.
+ * Callers own and must clear the supplied key byte array after this call.
+ */
+class GeminiGenerateContentClient(
+    private val connectTimeoutMs: Int = 15_000,
+    private val readTimeoutMs: Int = 90_000,
+    private val streamReadTimeoutMs: Int = 180_000
+) {
+    suspend fun generate(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
+    ): String = withContext(Dispatchers.IO) {
+        val requestBody = buildRequestBody(modelId, apiKey, turns, settings)
+        val connection = (URL("$BASE_URL/$modelId:generateContent").openConnection() as HttpURLConnection)
+        try {
+            configure(connection, apiKey)
+            connection.readTimeout = readTimeoutMs
+            connection.outputStream.use { output ->
+                output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
+            }
+
+            val status = connection.responseCode
+            val responseText = readResponseBody(connection, status)
+            if (status !in 200..299) {
+                throw apiException(connection, status, responseText)
+            }
+            parseCompleteResponse(responseText)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Emits only user-visible text deltas from the official streamGenerateContent
+     * SSE endpoint. The flow is cold: the request starts only when collected.
+     * Cancellation closes the HTTP connection and propagates to the collector.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun stream(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
+    ): Flow<GeminiStreamEvent> = callbackFlow {
+        val requestBody = withContext(Dispatchers.IO) { buildRequestBody(modelId, apiKey, turns, settings) }
+        val connection = (URL("$BASE_URL/$modelId:streamGenerateContent?alt=sse")
+            .openConnection() as HttpURLConnection)
+
+        val worker = launch(Dispatchers.IO) {
+            try {
+                configure(connection, apiKey)
+                connection.readTimeout = streamReadTimeoutMs
+                connection.setRequestProperty("Accept", "text/event-stream")
+                connection.outputStream.use { output ->
+                    output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
+                }
+
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    throw apiException(connection, status, readResponseBody(connection, status))
+                }
+
+                var sawFinishReason = false
+                var emittedText = false
+                val eventData = StringBuilder()
+
+                suspend fun dispatchEvent() {
+                    if (eventData.isEmpty()) return
+                    val payload = eventData.toString()
+                    eventData.setLength(0)
+                    if (payload == "[DONE]") {
+                        sawFinishReason = true
+                        return
+                    }
+                    val chunk = GeminiStreamParser.parse(payload)
+                    chunk.errorMessage?.let { throw IOException(it) }
+                    if (chunk.text.isNotEmpty()) emittedText = true
+                    if (chunk.text.isNotEmpty() || chunk.usage != null) {
+                        send(GeminiStreamEvent(text = chunk.text, usage = chunk.usage))
+                    }
+                    if (chunk.finished) sawFinishReason = true
+                }
+
+                BufferedReader(InputStreamReader(connection.inputStream, StandardCharsets.UTF_8)).use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) {
+                            dispatchEvent()
+                        } else if (line.startsWith("data:")) {
+                            if (eventData.isNotEmpty()) eventData.append('\n')
+                            eventData.append(line.substringAfter("data:").trimStart())
+                        }
+                        // SSE comments, event names, and IDs are intentionally ignored.
+                    }
+                    dispatchEvent()
+                }
+
+                if (!sawFinishReason) {
+                    throw IOException("Gemini stream ended before the response was complete")
+                }
+                if (!emittedText) {
+                    throw IOException("Gemini returned no text")
+                }
+                close()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                close(error)
+            } finally {
+                connection.disconnect()
+            }
+        }
+
+        awaitClose {
+            worker.cancel()
+            connection.disconnect()
+        }
+    }
+
+    internal fun buildRequestBody(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings
+    ): String {
+        require(MODEL_ID_PATTERN.matches(modelId)) { "Invalid Gemini model ID" }
+        require(apiKey.isNotEmpty()) { "API key is empty" }
+        require(turns.isNotEmpty()) { "Conversation has no messages" }
+        val capability = ModelCapabilityRegistry.require(modelId)
+        val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
+        val imageParts = turns.flatMap { it.images }
+        require(turns.all { it.images.size <= MAX_IMAGES_PER_REQUEST }) { "Choose no more than four images per message." }
+        require(imageParts.all { it.mimeType in SUPPORTED_IMAGE_MIME_TYPES && it.data.isNotEmpty() && it.data.size <= MAX_IMAGE_BYTES }) {
+            "An image is empty, too large, or uses an unsupported image format."
+        }
+        require(imageParts.sumOf { it.data.size.toLong() } <= MAX_TOTAL_IMAGE_BYTES) {
+            "The combined image size is too large. Reduce the number or size of images."
+        }
+        require(imageParts.isEmpty() || "image" in capability.inputTypes) {
+            "The selected model does not support image input."
+        }
+        return JSONObject().apply {
+            put("contents", JSONArray().apply {
+                turns.forEach { turn ->
+                    val role = when (turn.role.lowercase()) {
+                        "user" -> "user"
+                        "model", "assistant" -> "model"
+                        else -> throw IllegalArgumentException("Unsupported conversation role")
+                    }
+                    require(turn.text.isNotBlank() || turn.images.isNotEmpty()) { "A conversation turn must contain text or an image." }
+                    put(JSONObject().apply {
+                        put("role", role)
+                        put("parts", JSONArray().apply {
+                            if (turn.text.isNotBlank()) put(JSONObject().put("text", turn.text))
+                            turn.images.forEach { image ->
+                                put(JSONObject().put("inlineData", JSONObject()
+                                    .put("mimeType", image.mimeType)
+                                    .put("data", ByteString.of(*image.data).base64())))
+                            }
+                        })
+                    })
+                }
+            })
+            if (capability.supportsSystemInstruction && validatedSettings.systemInstruction.isNotBlank()) {
+                put("systemInstruction", JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", validatedSettings.systemInstruction))
+                ))
+            }
+            if (capability.supportsSafetySettings && validatedSettings.safetySettings.isNotEmpty()) {
+                put("safetySettings", JSONArray().apply {
+                    validatedSettings.safetySettings.forEach { put(JSONObject().put("category", it.category).put("threshold", it.threshold)) }
+                })
+            }
+            put("generationConfig", JSONObject().apply {
+                put("maxOutputTokens", validatedSettings.maxOutputTokens)
+                if (capability.supportsThinking) {
+                    put("thinkingConfig", JSONObject().apply {
+                        put("thinkingLevel", validatedSettings.thinkingLevel.uppercase())
+                        if (capability.supportsIncludeThoughts && validatedSettings.includeThoughts) {
+                            put("includeThoughts", true)
+                        }
+                    })
+                } else if (capability.supportsThinkingBudget) {
+                    val thinkingConfig = JSONObject().apply {
+                        validatedSettings.thinkingBudget?.let { put("thinkingBudget", it) }
+                        if (capability.supportsIncludeThoughts && validatedSettings.includeThoughts) {
+                            put("includeThoughts", true)
+                        }
+                    }
+                    if (thinkingConfig.length() > 0) put("thinkingConfig", thinkingConfig)
+                }
+                if (capability.supportsSampling) {
+                    put("temperature", validatedSettings.temperature)
+                    put("topP", validatedSettings.topP)
+                    put("topK", validatedSettings.topK)
+                }
+                if (capability.supportsStopSequences && validatedSettings.stopSequences.isNotEmpty()) {
+                    put("stopSequences", JSONArray(validatedSettings.stopSequences))
+                }
+                if (capability.supportsSeed) validatedSettings.seed?.let { put("seed", it) }
+                if (capability.supportsPenalties) {
+                    validatedSettings.presencePenalty?.let { put("presencePenalty", it) }
+                    validatedSettings.frequencyPenalty?.let { put("frequencyPenalty", it) }
+                }
+            })
+        }.toString()
+    }
+
+    private fun configure(connection: HttpURLConnection, apiKey: ByteArray) {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("x-goog-api-key", String(apiKey, StandardCharsets.UTF_8))
+    }
+
+    private fun readResponseBody(connection: HttpURLConnection, status: Int): String =
+        (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?.let { stream ->
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            }.orEmpty()
+
+    private fun apiException(
+        connection: HttpURLConnection,
+        status: Int,
+        responseText: String
+    ): GeminiApiException {
+        val errorMessage = runCatching {
+            JSONObject(responseText).optJSONObject("error")?.optString("message")
+        }.getOrNull().orEmpty().ifBlank { "Gemini request failed (HTTP $status)" }
+        val retryAfter = parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
+        return GeminiApiException(status, errorMessage, retryAfter)
+    }
+
+    private fun parseCompleteResponse(responseText: String): String {
+        val root = JSONObject(responseText)
+        val candidates = root.optJSONArray("candidates")
+            ?: throw IllegalStateException("Gemini returned no candidates")
+        if (candidates.length() == 0) {
+            val reason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+            throw IllegalStateException(reason.ifBlank { "Gemini returned an empty response" })
+        }
+        val parts = candidates.getJSONObject(0)
+            .optJSONObject("content")
+            ?.optJSONArray("parts")
+            ?: throw IllegalStateException("Gemini response did not contain text parts")
+        return buildString {
+            for (index in 0 until parts.length()) {
+                val text = parts.optJSONObject(index)?.optString("text").orEmpty()
+                if (text.isNotEmpty()) append(text)
+            }
+        }.ifBlank { throw IllegalStateException("Gemini returned no text") }
+    }
+
+    internal companion object {
+        const val MAX_IMAGES_PER_REQUEST = 4
+        const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
+        const val MAX_TOTAL_IMAGE_BYTES = 12 * 1024 * 1024
+        val SUPPORTED_IMAGE_MIME_TYPES = setOf(
+            "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"
+        )
+        const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+        val MODEL_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,128}")
+    }
+}
