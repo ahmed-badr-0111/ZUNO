@@ -54,7 +54,7 @@ fun MemoryManagerPanel(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text("Suggest memories")
-                    Text("My AI may suggest stable facts after a completed reply. Nothing is saved without your approval.", style = MaterialTheme.typography.bodySmall)
+                    Text("ZUNO may suggest stable facts after a completed reply. Nothing is saved without your approval.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = suggestionsEnabled, enabled = memoryEnabled, onCheckedChange = onSuggestionsEnabledChange)
             }

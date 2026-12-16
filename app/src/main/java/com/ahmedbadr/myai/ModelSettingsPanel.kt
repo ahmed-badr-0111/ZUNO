@@ -3,6 +3,7 @@ package com.ahmedbadr.myai
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -69,7 +70,10 @@ internal fun ModelSettingsPanel(
     val output = maxOutputTokens.toIntOrNull() ?: ModelCapabilityRegistry.DEFAULT_MAX_OUTPUT_TOKENS
     val safetyMap = safetySettings.associate { it.category to it.threshold }
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text("Settings for ${capability.displayName}", style = MaterialTheme.typography.titleMedium)
             capability.availabilityNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (capability.supportsThinking) {

@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -83,6 +84,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
@@ -550,7 +553,7 @@ fun MyAiApp() {
             }
             lifecycleOwner.lifecycleScope.launch {
                 if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    liveVoiceError = "Return to My AI before starting a live voice call."
+                    liveVoiceError = "Return to ZUNO before starting a live voice call."
                     return@launch
                 }
                 isLiveVoiceConnecting = true
@@ -1033,7 +1036,7 @@ fun MyAiApp() {
                                 scope.launch { drawerState.close() }
                             },
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                            onExportAll = { exportBackupLauncher.launch("My-AI-Backup${ChatBackupArchive.FILE_SUFFIX}") },
+                            onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id -> selectedConversationId = id; scope.launch { drawerState.close() } },
                             onRename = { id ->
                                 conversationActionId = id
@@ -1166,7 +1169,7 @@ fun MyAiApp() {
                                 onClick = { scope.launch { drawerState.open() } }
                             ) { Text("☰") }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("My AI", style = MaterialTheme.typography.headlineSmall)
+                                Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
                                 Text(
                                     text = if (selectedAccountId == null) "No API account configured"
                                         else "Ready to chat",
@@ -1223,6 +1226,34 @@ fun MyAiApp() {
                             state = listState,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (messages.isEmpty() && selectedConversationId == null && streamingText.isEmpty()) {
+                                item(key = "zuno-welcome") {
+                                    Column(
+                                        modifier = Modifier.fillParentMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.zuno_robot),
+                                            contentDescription = "ZUNO AI assistant",
+                                            modifier = Modifier.size(250.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            text = "Welcome to ZUNO",
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = "How can I help you today?",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                            }
                             itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
                                 val previousUserMessage = if (message.role == "user") null
                                     else messages.take(index).lastOrNull { it.role == "user" }
@@ -1341,7 +1372,7 @@ fun MyAiApp() {
                                         onValueChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                                         modifier = Modifier.fillMaxWidth(),
                                         enabled = !isAnalyzingAudio && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        label = { Text("What should My AI do with this audio?") },
+                                        label = { Text("What should ZUNO do with this audio?") },
                                         supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
                                         maxLines = 3
                                     )
@@ -1642,7 +1673,7 @@ fun MyAiApp() {
         AlertDialog(
             onDismissRequest = { showImagePrivacyDialog = false },
             title = { Text("Send images to Google Gemini?") },
-            text = { Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. My AI keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.") },
+            text = { Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.") },
             confirmButton = {
                 TextButton(onClick = {
                     showImagePrivacyDialog = false
@@ -1657,7 +1688,7 @@ fun MyAiApp() {
         AlertDialog(
             onDismissRequest = { showAudioPrivacyDialog = false },
             title = { Text("Upload audio to Google?") },
-            text = { Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; My AI requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.") },
+            text = { Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.") },
             confirmButton = {
                 TextButton(onClick = {
                     showAudioPrivacyDialog = false
@@ -1716,7 +1747,7 @@ fun MyAiApp() {
         AlertDialog(
             onDismissRequest = { showAudioAnalysisPrivacyDialog = false },
             title = { Text("Upload audio for AI analysis?") },
-            text = { Text("The selected audio file and your instruction will be uploaded to Google Gemini 3.8 Flash for analysis. Your AI Studio dashboard snapshot showed 5 requests per minute, 250,000 tokens per minute, and 20 requests per day for this model. Free Tier content may be used by Google to improve products. My AI requests deletion of the uploaded file after analysis. Continue only if you are comfortable sharing this recording.") },
+            text = { Text("The selected audio file and your instruction will be uploaded to Google Gemini 3.8 Flash for analysis. Your AI Studio dashboard snapshot showed 5 requests per minute, 250,000 tokens per minute, and 20 requests per day for this model. Free Tier content may be used by Google to improve products. ZUNO requests deletion of the uploaded file after analysis. Continue only if you are comfortable sharing this recording.") },
             confirmButton = {
                 TextButton(onClick = {
                     showAudioAnalysisPrivacyDialog = false
@@ -1779,9 +1810,14 @@ fun MyAiApp() {
     if (showLiveVoicePrivacyDialog) {
         AlertDialog(
             onDismissRequest = { showLiveVoicePrivacyDialog = false },
+            containerColor = Color(0xFF080B12),
+            titleContentColor = Color(0xFFEAF2FF),
+            textContentColor = Color(0xFFB9CBE0),
+            iconContentColor = Color(0xFF38B6FF),
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Start live voice conversation?") },
             text = {
-                Text("My AI will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. My AI does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.")
+                Text("ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -1792,17 +1828,22 @@ fun MyAiApp() {
                     } else {
                         liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
-                }) { Text("Continue") }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
         )
     }
 
     if (showLivePrivacyDialog) {
         AlertDialog(
             onDismissRequest = { showLivePrivacyDialog = false },
+            containerColor = Color(0xFF080B12),
+            titleContentColor = Color(0xFFEAF2FF),
+            textContentColor = Color(0xFFB9CBE0),
+            iconContentColor = Color(0xFF38B6FF),
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Start live transcription?") },
-            text = { Text("My AI will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. My AI does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.") },
+            text = { Text("ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.") },
             confirmButton = {
                 TextButton(onClick = {
                     showLivePrivacyDialog = false
@@ -1812,9 +1853,9 @@ fun MyAiApp() {
                     } else {
                         microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
-                }) { Text("Continue") }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
         )
     }
 
@@ -2237,7 +2278,7 @@ private fun ChatHistoryDrawerContent(
         modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("My AI", style = MaterialTheme.typography.headlineSmall)
+        Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
         Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth()) { Text("＋  New chat") }
         OutlinedButton(onClick = onImportBackup, modifier = Modifier.fillMaxWidth()) { Text("Import backup") }
         TextButton(onClick = onExportAll, modifier = Modifier.fillMaxWidth()) { Text("Export all chats") }
