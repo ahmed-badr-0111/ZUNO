@@ -1206,7 +1206,10 @@ fun MyAiApp() {
                             }
                         }
 
-                        interruptedUserMessage?.let { interrupted ->
+                        if (!isSending && interruptedUserMessage != null &&
+                            retryContext?.conversationId != interruptedUserMessage.conversationId
+                        ) {
+                            val interrupted = interruptedUserMessage
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
