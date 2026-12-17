@@ -1086,6 +1086,10 @@ fun MyAiApp() {
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         accounts = accounts,
                         selectedAccountId = selectedAccountId,
+                        selectedModelId = selectedModelId,
+                        modelMenuExpanded = modelMenuExpanded,
+                        onModelMenuExpandedChange = { modelMenuExpanded = it },
+                        onModelSelected = { selectedModelId = it },
                         smartApiPoolEnabled = smartApiPoolEnabled,
                         smartApiPool = smartApiPool,
                         usageTracker = usageTracker,
@@ -1200,24 +1204,6 @@ fun MyAiApp() {
                                     enabled = !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                     onClick = { showSettings = true }
                                 ) { Text("Settings") }
-                            }
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Chat Model", style = MaterialTheme.typography.titleSmall)
-                                ModelPicker(
-                                    selectedModelId = selectedModelId,
-                                    expanded = modelMenuExpanded,
-                                    onExpandedChange = { modelMenuExpanded = it },
-                                    onSelect = {
-                                        selectedModelId = it
-                                        modelMenuExpanded = false
-                                    }
-                                )
                             }
                         }
 
@@ -2100,6 +2086,10 @@ private fun SettingsScreen(
     modifier: Modifier,
     accounts: List<ApiAccountEntity>,
     selectedAccountId: String?,
+    selectedModelId: String,
+    modelMenuExpanded: Boolean,
+    onModelMenuExpandedChange: (Boolean) -> Unit,
+    onModelSelected: (String) -> Unit,
     smartApiPoolEnabled: Boolean,
     smartApiPool: SmartApiPool,
     usageTracker: ModelUsageTracker,
@@ -2165,6 +2155,25 @@ private fun SettingsScreen(
                 Text("Manage your API accounts and model behavior", style = MaterialTheme.typography.bodySmall)
             }
             OutlinedButton(onClick = onBack) { Text("Back to Chat") }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Chat Model", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Choose the model used for new chat messages.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                ModelPicker(
+                    selectedModelId = selectedModelId,
+                    expanded = modelMenuExpanded,
+                    onExpandedChange = onModelMenuExpandedChange,
+                    onSelect = onModelSelected
+                )
+            }
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
