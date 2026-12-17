@@ -227,24 +227,66 @@ class GeminiChatRepository(
     }
 
     private suspend fun loadHistory(conversationId: String): List<GeminiTurn> = withContext(Dispatchers.IO) {
-        localData.observeMessages(conversationId).first()
+        val storedMessages = localData.observeMessages(conversationId).first()
             .filter { it.status == "complete" }
-            .mapNotNull { stored ->
+        val imageStoreForHistory = if (storedMessages.any { !it.attachmentsJson.isNullOrBlank() }) {
+            imageStore ?: throw IllegalStateException("Image attachment storage is unavailable")
+        } else null
+
+        val metadataByTurn = storedMessages.map { stored ->
+            if (stored.attachmentsJson.isNullOrBlank()) emptyList()
+            else imageStoreForHistory!!.decodeMetadata(stored.attachmentsJson)
+        }
+        val candidates = metadataByTurn.flatMapIndexed { turnIndex, images ->
+            images.mapIndexed { imageIndex, image ->
+                GeminiImageCandidate(
+                    reference = GeminiImageReference(turnIndex, imageIndex),
+                    sizeBytes = image.sizeBytes
+                )
+            }
+        }
+        val selection = selectGeminiImageContext(candidates)
+        val loadedImageBytes = mutableListOf<ByteArray>()
+
+        try {
+            val turns = storedMessages.mapIndexedNotNull { turnIndex, stored ->
                 val role = when (stored.role.lowercase()) {
                     "user" -> "user"
                     "model", "assistant" -> "model"
                     else -> null
-                }
-                role?.let {
-                    val images = if (stored.attachmentsJson.isNullOrBlank()) emptyList() else {
-                        val store = imageStore ?: throw IllegalStateException("Image attachment storage is unavailable")
-                        store.decodeMetadata(stored.attachmentsJson).map { image ->
-                            GeminiImagePart(image.mimeType, store.read(image))
-                        }
+                } ?: return@mapIndexedNotNull null
+
+                val images = metadataByTurn[turnIndex].mapIndexedNotNull { imageIndex, image ->
+                    val reference = GeminiImageReference(turnIndex, imageIndex)
+                    if (reference !in selection.selected) return@mapIndexedNotNull null
+                    val bytes = imageStoreForHistory!!.read(image)
+                    if (bytes.size.toLong() != image.sizeBytes) {
+                        bytes.fill(0)
+                        throw IllegalStateException("A saved image attachment changed size. Please remove and reattach it.")
                     }
-                    GeminiTurn(it, stored.content, images)
+                    loadedImageBytes += bytes
+                    GeminiImagePart(image.mimeType, bytes)
+                }
+
+                if (stored.content.isBlank() && images.isEmpty()) null
+                else GeminiTurn(role, stored.content, images)
+            }.toMutableList()
+
+            if (selection.omittedCount > 0) {
+                val latestUserIndex = turns.indexOfLast { it.role == "user" }
+                if (latestUserIndex >= 0) {
+                    val note = "App context note: ${selection.omittedCount} saved image attachment(s) were not included in this request because the image context is limited to four images and 12 MB total. The original attachments remain saved in chat history."
+                    val latestUserTurn = turns[latestUserIndex]
+                    turns[latestUserIndex] = latestUserTurn.copy(
+                        text = listOf(latestUserTurn.text, note).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                    )
                 }
             }
+            turns
+        } catch (error: Exception) {
+            loadedImageBytes.forEach { it.fill(0) }
+            throw error
+        }
     }
     private companion object {
         val SAFE_FAILOVER_STATUSES = setOf(401, 403, 429, 500, 502, 503, 504)
