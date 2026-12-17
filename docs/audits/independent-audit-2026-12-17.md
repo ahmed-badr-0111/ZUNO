@@ -18,13 +18,14 @@ This is a preliminary independent audit of the Gemini review claims against the 
 | Z-03 | High | HTTP 401 blocks an API account indefinitely in the local pool | `app/src/main/java/com/ahmedbadr/myai/gemini/SmartApiPool.kt` — the 401 branch stores `blockedUntil = Long.MAX_VALUE`; account eligibility excludes blocked accounts. | Confirmed. There is no time-based recovery. The settings/recovery path must be checked before choosing a safe correction (for example, explicit revalidation or clearing the account's auth block after the key is replaced). |
 | Z-04 | Medium | Message-level generation-settings snapshots are omitted from backup export/import | `app/src/main/java/com/ahmedbadr/myai/data/local/entity/MessageEntity.kt` defines `generationSettingsJson`; `ChatBackupArchive.kt` serializes message fields without it and reconstructs imported messages without it. | Confirmed data-loss behavior for per-message snapshots. The README says model settings are excluded from backups; this finding is specifically about the snapshot attached to an individual message and its effect on later regeneration. Product intent should be confirmed. |
 | Z-05 | Low / hardening | Release build does not enable code/resource shrinking | `app/build.gradle.kts` — release build sets `isMinifyEnabled = false`. | Confirmed configuration. This is not by itself a functional defect or proof of a security vulnerability. Assess size, startup, and obfuscation requirements before changing it. |
+| Z-06 | Medium | Image thumbnails decode the full original bitmap | `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt` — `ImageAttachmentThumbnail` reads the original file and calls `BitmapFactory.decodeByteArray` without bounds-only sampling or downsampling, then displays it at 76 dp. | Confirmed inefficient decode path. A compressed image up to 8 MB can expand to a much larger bitmap in memory; profile on low-memory devices and use sampled decoding if measurements support it. |
 
 ## Claims not yet established
 
 These items were raised in the initial Gemini review, but the source inspection completed for this report does not yet justify marking them as confirmed:
 
 - Compose state loss / cancellation when changing settings or navigating while a generation is active. `selectedConversationId`, `isSending`, and `activeSendJob` use ordinary `remember`, while some UI state uses `rememberSaveable`. This is a risk signal, not sufficient proof of the reported failure. The settings and navigation controls also disable some actions while sending. Reproduce on device before classifying.
-- Full-resolution image decoding in thumbnails. The image-store source confirms that original bytes are kept in private storage, but the thumbnail composable implementation has not yet been located and inspected.
+- None for thumbnail decoding: the thumbnail composable has now been located. It decodes the complete original bitmap with `BitmapFactory.decodeByteArray` and renders it at 76 dp. The precise user impact (jank/OOM frequency) still requires profiling.
 - Live Voice race conditions. The app contains explicit lifecycle handling and a separate session-start effect; inspect the full client callbacks and reproduce repeated start/stop/background transitions before deciding whether a race exists.
 - Edge-to-edge and keyboard/inset layout. `MainActivity.kt` currently calls `WindowCompat.setDecorFitsSystemWindows(window, true)`; the manifest targets API 36. This alone does not establish a user-visible layout defect on all supported Android versions.
 - Gemini stream parsing, `finishReason`, thought parts, and error handling. The stream parser currently filters parts marked as thoughts and uses candidate `finishReason`; protocol compatibility and edge cases still need tests against captured API responses.
@@ -33,6 +34,7 @@ These items were raised in the initial Gemini review, but the source inspection 
 ## Additional source observations
 
 - `MyAiApp.kt` starts streaming work in a coroutine and cancels `activeSendJob` from the stop control. The cancellation handler preserves partial visible text for a user-initiated save/retry flow. This is relevant context when investigating the reported state-loss concern.
+- The thumbnail composable decodes full-resolution image bytes before rendering a 76 dp preview; this should be profiled with high-resolution images and multiple attachments.
 - The image picker enforces up to four images and 12 MB for the currently selected attachments. Separately, the request builder enforces the same 12 MB limit across all image parts in all conversation turns. These are two different scopes and explain why the UI can accept a selection that later fails during request construction.
 - `README.md` documents the 12 MB combined image limit and says backups exclude model settings. The implementation should make the scope of the image limit explicit and the backup behavior explicit about message-level snapshots.
 - `MainActivity.kt` currently opts into fitting system windows rather than explicitly enabling edge-to-edge. Validate behavior on Android 15/16 devices before changing window handling.
@@ -57,6 +59,6 @@ These items were raised in the initial Gemini review, but the source inspection 
 
 ## Audit status
 
-**Preliminary — not a complete audit.** Five findings are source-confirmed above. The remaining Gemini claims are not marked as bugs until their relevant source paths and/or runtime behavior are verified.
+**Preliminary — not a complete audit.** Six findings are source-confirmed above. The remaining Gemini claims are not marked as bugs until their relevant source paths and/or runtime behavior are verified.
 
 **No application code was changed. No pull request was opened.**
