@@ -281,7 +281,7 @@ class GeminiGenerateContentClient(
         return GeminiApiException(status, errorMessage, retryAfter)
     }
 
-    private fun parseCompleteResponse(responseText: String): String {
+    internal fun parseCompleteResponse(responseText: String): String {
         val root = JSONObject(responseText)
         val candidates = root.optJSONArray("candidates")
             ?: throw IllegalStateException("Gemini returned no candidates")
@@ -295,7 +295,9 @@ class GeminiGenerateContentClient(
             ?: throw IllegalStateException("Gemini response did not contain text parts")
         return buildString {
             for (index in 0 until parts.length()) {
-                val text = parts.optJSONObject(index)?.optString("text").orEmpty()
+                val part = parts.optJSONObject(index) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                val text = part.optString("text")
                 if (text.isNotEmpty()) append(text)
             }
         }.ifBlank { throw IllegalStateException("Gemini returned no text") }
