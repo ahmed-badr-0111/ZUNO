@@ -155,6 +155,10 @@ object ModelCapabilityRegistry {
     )
 
     fun find(modelId: String): ModelCapability? = chatModels.firstOrNull { it.id == modelId }
+
+    /** Uses a stored model only when it is supported by the regular chat pipeline. */
+    fun resolveChatModelId(preferredModelId: String?, fallbackModelId: String): String =
+        preferredModelId?.takeIf { find(it) != null } ?: fallbackModelId
     fun require(modelId: String): ModelCapability = find(modelId) ?: throw IllegalArgumentException("Unsupported chat model")
 
     fun defaultSettings(modelId: String): ModelGenerationSettings {
