@@ -477,9 +477,9 @@ class LiveVoiceSession internal constructor(
                     }
                     player = track
 
-                    val started = audioLifecycle.runIfActive {
-                        track.play()
-                        record.startRecording()
+                    if (!audioLifecycle.runIfActive { track.play() }) return@withActiveLock
+                    if (!audioLifecycle.runIfActive { record.startRecording() }) return@withActiveLock
+                    val jobsStarted = audioLifecycle.runIfActive {
                         playbackJob = scope.launch { playbackLoop(track) }
                         captureJob = scope.launch { captureLoop(record, chunkBytes) }
                         setStatus(VoiceStatus.LISTENING)
@@ -491,7 +491,7 @@ class LiveVoiceSession internal constructor(
                             stop()
                         }
                     }
-                    if (!started) return@withActiveLock
+                    if (!jobsStarted) return@withActiveLock
                 } catch (error: Exception) {
                     if (!audioLifecycle.isStopped()) {
                         fail(error.message ?: "Unable to start live audio.")
@@ -653,14 +653,19 @@ class LiveVoiceSession internal constructor(
                         return@withActiveLock
                     }
                     try {
-                        val started = audioLifecycle.runIfActive {
-                            nextRecorder.startRecording()
+                        if (!audioLifecycle.runIfActive { nextRecorder.startRecording() }) {
+                            runCatching { nextRecorder.release() }
+                            releaseRecorderEffects()
+                            return@withActiveLock
+                        }
+                        val published = audioLifecycle.runIfActive {
                             recorder = nextRecorder
                             muted.set(false)
                             captureJob = scope.launch { captureLoop(nextRecorder, chunkBytes) }
                             setStatus(VoiceStatus.LISTENING)
                         }
-                        if (!started) {
+                        if (!published) {
+                            runCatching { nextRecorder.stop() }
                             runCatching { nextRecorder.release() }
                             releaseRecorderEffects()
                             return@withActiveLock
