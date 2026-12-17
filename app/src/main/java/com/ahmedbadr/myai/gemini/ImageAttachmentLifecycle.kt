@@ -2,7 +2,7 @@ package com.ahmedbadr.myai.gemini
 
 import java.io.File
 
-private val UUID_IMAGE_FILE_NAME = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\\\.img")
+private val UUID_IMAGE_FILE_NAME = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.img")
 
 /** Selects only stale, app-generated UUID image files that are no longer referenced. */
 internal fun eligibleOrphanImageFiles(
