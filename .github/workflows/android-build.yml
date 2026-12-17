@@ -61,7 +61,7 @@ jobs:
           gradle-version: "8.13"
 
       - name: Run Room and API-key security instrumentation tests
-        if: github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true
+        if: (github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true) || github.ref == 'refs/heads/port/audit-regression-fixes-2026-12-17'
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
