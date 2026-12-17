@@ -535,3 +535,14 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.**
+
+
+### Follow-up: PR #17 reproduced a layout regression — 2026-12-17
+
+**User device result:** the composer jumps substantially upward when it receives focus and the keyboard opens. This is a confirmed regression in the first PR #17 implementation; that implementation is not acceptable and must not be merged.
+
+**Revised hypothesis and change on the same feature branch:** the chat content was receiving an IME inset through Compose while the window/OS was also changing the available content area. To avoid applying the keyboard movement twice, remove the chat-level `imePadding()` and `consumeWindowInsets(innerPadding)`, restore the original Scaffold content padding, and explicitly set the Activity soft-input mode to `adjustResize`. This delegates keyboard-driven window resizing to one mechanism rather than adding a second Compose padding layer.
+
+**Verification still required:** inspect the updated diff; CI Release build/JVM tests; user device test on the same Android 15 Xiaomi phone for (1) normal focus/open keyboard, (2) multiline composer, (3) long chat, (4) keyboard dismissal/no bottom gap, and (5) chat/Settings switching. This is a hypothesis-driven correction, not a verified fix until device confirmation. Android instrumentation remains unclaimed unless CI actually runs it.
+
+**Merge gate:** PR #17 remains unmerged. User confirmation of the new APK behavior and separate explicit merge authorization are still required.
