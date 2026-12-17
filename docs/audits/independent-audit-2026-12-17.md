@@ -385,17 +385,17 @@ Reviewed current `main` source after PR #15:
 
 **Risk/impact:** This is a correctness/privacy-of-reasoning presentation issue, not evidence that hidden reasoning is always returned. It occurs only if the service includes thought-marked parts in the complete response and the non-streaming parser receives them. No captured production response was available during this source pass.
 
-**Current status:** User approved the minimal correction. Implementation and regression tests are being prepared on `fix/gemini-nonstream-thought-filter`; CI/device verification and review PR are pending.
+**Current status:** User approved the minimal correction. The parser now skips `thought=true` parts before assembling non-streaming text. Two JVM regression tests cover exclusion of thought-marked content and preservation of ordinary parts without a thought marker. The parser method is `internal` solely to make this focused behavior directly testable. The change is isolated to complete-response parsing; request construction, model capabilities, and streaming parsing are unchanged. CI and review PR are pending.
 
 ### Updated remaining audit queue
 
 | Item | Current assessment | Next action |
 |---|---|---|
 | Gemini Live Voice lifecycle races (LV-01/LV-02) | **Completed — PR #15 merged; workflow #55 passed; user confirmed phone test.** | No further action unless a regression is reported. |
-| Non-streaming thought-part filtering | Source-confirmed mismatch. | Review/approve the minimal parser correction and fixture before implementation. |
+| Non-streaming thought-part filtering | **Implemented on `fix/gemini-nonstream-thought-filter`; two JVM regression tests added.** | Run CI, inspect results, and obtain review through PR; do not merge without separate approval. |
 | Gemini SSE edge cases | No confirmed defect in current single-candidate request path. | Keep multiline SSE, truncated JSON, and [DONE]-only cases as coverage candidates; add only contract-grounded tests. |
 | Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer until a concrete APK-size, startup, or release-hardening requirement exists. |
 | Edge-to-edge / keyboard insets | No reproducible defect established. | Defer pending a supported-device reproduction. |
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
-**Audit remains open.** The next actionable candidate is the isolated non-streaming thought-part filtering correction; it is not implemented or approved yet.
+**Audit remains open.** The non-streaming thought-part filtering correction is implemented on its feature branch and awaits CI and PR review. Merge remains a separate approval step.
