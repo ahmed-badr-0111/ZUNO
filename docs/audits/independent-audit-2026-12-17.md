@@ -660,3 +660,40 @@ Reviewed on `main`:
 | Broader privacy/performance review | Not exhaustive; no new defect established in this pass. | Keep scope targeted; do not make speculative hardening changes. |
 
 **Audit remains open.**
+
+
+## Release APK size and shrinking review — 2026-12-17
+
+**Status: Read-only review completed. No demonstrated release-size problem; Z-05 remains deferred/not actionable on current evidence. No build configuration or application source was changed.**
+
+Reviewed on `main` at merge commit `4bd752f2f771381ab5d5c796b8bd11fe11a7bdbd75a09d1f7c6fe9b495a43d07`:
+
+- `app/build.gradle.kts`: release build explicitly sets `isMinifyEnabled = false`; no `isShrinkResources` setting is enabled. Release signing is configured through environment-provided keystore values.
+- `app/proguard-rules.pro`: contains only a placeholder comment; no custom keep rules are currently defined.
+- `.github/workflows/android-build.yml`: CI builds the signed Release APK with `:app:assembleRelease` and uploads `app/build/outputs/apk/release/app-release.apk` as `My-AI-release-apk`, retained for 14 days.
+- Latest successful main workflow run: [#50118031451](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50118031451), commit `4bd752f2`. Its Release APK artifact was downloaded and inspected, rather than estimating from the ZIP size.
+
+**Measured artifact:**
+- APK file size: **13,609,377 bytes (12.98 MiB)**.
+- Artifact ZIP size: **13,068,964 bytes** (not the APK size).
+- APK contains four DEX files; the largest uncompressed DEX entries are approximately 30.5 MB, 12.35 MB, and 4.71 MB. This is consistent with a dependency-rich Compose application, but does not by itself establish avoidable bloat.
+- The APK includes ABI-specific AndroidX graphics-path native libraries for several ABIs. No ABI-split APK comparison was performed.
+
+**Assessment and tradeoffs:**
+- The current APK is approximately 13 MiB, and no user-reported download/storage limit, measured startup regression, Play delivery constraint, or release-hardening requirement was supplied or established in this review.
+- Enabling R8/minification and resource shrinking could reduce delivered size and obfuscate code, but would introduce keep-rule/reflection/serialization compatibility risks and require regression testing of Room, Compose, Gemini networking, backup/import, and audio paths. The placeholder ProGuard file is not evidence that enabling shrinking is already safe.
+- No before/after build exists, so no size-reduction percentage or startup benefit is claimed. No performance conclusion can be drawn from the unminified APK alone.
+
+**Decision:** Do not enable R8 or resource shrinking as speculative hardening. Mark Z-05 **reviewed and deferred — not currently actionable**. Reopen only if a concrete APK-size target, distribution constraint, or measured performance/security requirement emerges; then compare release variants and test the full app before adopting the change.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini SSE transport framing | Read-only review completed; no confirmed production defect. Transport-loop test coverage remains missing. | Deferred pending explicit approval for helper/test-only work. |
+| API-key storage and inspected request call sites | Focused source spot check completed; no defect established. | No change unless a concrete exposure path is found. |
+| TTS temporary-file lifecycle | Focused source spot check completed; cleanup paths present. | No change unless a reproducible leak or playback lifecycle failure is reported. |
+| Z-05 — release shrinking disabled | **Reviewed against actual Release APK; 12.98 MiB measured; no demonstrated product issue. Deferred/not actionable.** | Reopen only against a concrete size, delivery, startup, or release-hardening requirement. |
+| Broader privacy/performance review | Not exhaustive; no new defect established in this pass. | Continue targeted review only where a concrete risk is found. |
+
+**Audit remains open. No application code, Gradle configuration, workflow, branch, or pull request was changed.**
