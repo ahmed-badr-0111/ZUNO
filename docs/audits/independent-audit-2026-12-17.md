@@ -245,3 +245,18 @@ Evidence reviewed on `main` after PR #13:
 - If the process is killed or the database deletion fails after the image files have been removed, the conversation can remain in Room while some or all of its referenced attachment files are missing. This is the unsafe direction for a non-transactional database/filesystem operation.
 - **Recommended ordering:** first commit the Room conversation deletion, then best-effort delete the collected image files. If the process dies after the Room commit, the result is only orphaned files, which the proposed startup reconciliation can safely remove; it will not leave a live conversation pointing at deleted images.
 - This should be handled together with orphan-file reconciliation, with regression tests for both ordering and referenced-file preservation. No source code was changed.
+
+
+## Image attachment cleanup implementation — 2026-12-17
+
+**Status: implementation on feature branch; CI and review pending.**
+
+User approved the focused correction after source review. The implementation on branch `fix/image-attachment-orphan-cleanup` is scoped to the two confirmed lifecycle hazards:
+
+- Conversation deletion now reads and returns its message metadata while deleting the Room conversation inside a Room transaction. The UI removes image files only after that database operation succeeds. If Room deletion throws or the process stops before its commit, the files are not touched; if the process stops after commit, any remaining files are harmless orphans.
+- Startup reconciliation runs only after the conversation stream has delivered its initial non-null state. It derives referenced filenames from persisted conversation messages and asks the image store to remove only unreferenced, app-generated UUID `.img` files older than a 24-hour grace period. Malformed metadata is ignored for reference extraction, unexpected filenames are not eligible, and cleanup is best-effort on `Dispatchers.IO`.
+- The age grace period protects newly copied images whose message metadata has not yet been committed and prevents startup cleanup from racing with a current draft/import operation. This is deliberately conservative: a stale orphan younger than 24 hours remains until a later app start.
+- JVM tests cover preserving referenced files, ignoring recent files and unexpected filenames, selecting an old orphan, database-before-files ordering, and skipping cleanup when the database deletion fails.
+- The Android build workflow push filter includes this branch so the regular JVM tests and signed Release APK build can run. Instrumentation remains opt-in and will not be described as passed unless actually run.
+
+**Verification:** pending GitHub Actions and PR review. No merge to `main` has been authorized or performed.

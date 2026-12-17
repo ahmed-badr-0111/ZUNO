@@ -1,6 +1,10 @@
 package com.ahmedbadr.myai.gemini
 
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,5 +89,65 @@ class ImageAttachmentLifecycleTest {
             listOf(added),
             imagesToDeleteWhenDraftIsDiscarded(listOf(added, added), emptySet())
         )
+    }
+    @Test
+    fun orphanSweepKeepsReferencedRecentAndUnexpectedFiles() {
+        val directory = Files.createTempDirectory("zuno-image-cleanup").toFile()
+        try {
+            val referenced = File(directory, "11111111-1111-1111-1111-111111111111.img").apply { writeText("keep") }
+            val orphan = File(directory, "22222222-2222-2222-2222-222222222222.img").apply { writeText("remove") }
+            val recent = File(directory, "33333333-3333-3333-3333-333333333333.img").apply { writeText("recent") }
+            val unexpected = File(directory, "notes.img").apply { writeText("unknown") }
+            val now = System.currentTimeMillis()
+            referenced.setLastModified(now - 48L * 60L * 60L * 1000L)
+            orphan.setLastModified(now - 48L * 60L * 60L * 1000L)
+            recent.setLastModified(now - 60L * 60L * 1000L)
+
+            val selected = eligibleOrphanImageFiles(
+                files = directory.listFiles()?.toList().orEmpty(),
+                referencedNames = setOf(referenced.name),
+                nowMillis = now,
+                minimumAgeMillis = 24L * 60L * 60L * 1000L
+            )
+
+            assertEquals(listOf(orphan), selected)
+            assertTrue(referenced.exists())
+            assertTrue(recent.exists())
+            assertTrue(unexpected.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun databaseDeleteCompletesBeforeImageCleanupRuns() = runBlocking {
+        val events = mutableListOf<String>()
+        val result = deletePersistedRecordThenCleanup(
+            deleteRecord = {
+                events += "database"
+                listOf("message-1")
+            },
+            cleanup = { messages ->
+                assertEquals(listOf("message-1"), messages)
+                events += "files"
+            }
+        )
+
+        assertEquals(listOf("message-1"), result)
+        assertEquals(listOf("database", "files"), events)
+    }
+
+    @Test
+    fun failedDatabaseDeleteDoesNotRunImageCleanup() = runBlocking {
+        var cleanupCalled = false
+        try {
+            deletePersistedRecordThenCleanup<List<String>>(
+                deleteRecord = { throw IllegalStateException("database failure") },
+                cleanup = { cleanupCalled = true }
+            )
+        } catch (_: IllegalStateException) {
+            // Expected: filesystem cleanup must not run after a failed database operation.
+        }
+        assertFalse(cleanupCalled)
     }
 }

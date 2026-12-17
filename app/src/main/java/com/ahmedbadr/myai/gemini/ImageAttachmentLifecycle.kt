@@ -1,5 +1,37 @@
 package com.ahmedbadr.myai.gemini
 
+import java.io.File
+
+private val UUID_IMAGE_FILE_NAME = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\\\.img")
+
+/** Selects only stale, app-generated UUID image files that are no longer referenced. */
+internal fun eligibleOrphanImageFiles(
+    files: List<File>,
+    referencedNames: Set<String>,
+    nowMillis: Long,
+    minimumAgeMillis: Long
+): List<File> {
+    require(minimumAgeMillis >= 0L)
+    val oldestEligibleTime = nowMillis - minimumAgeMillis
+    return files.filter { file ->
+        file.isFile &&
+            UUID_IMAGE_FILE_NAME.matches(file.name) &&
+            file.name !in referencedNames &&
+            file.lastModified() > 0L &&
+            file.lastModified() <= oldestEligibleTime
+    }
+}
+
+/** Executes filesystem cleanup only after the persistent record deletion has succeeded. */
+internal suspend fun <T> deletePersistedRecordThenCleanup(
+    deleteRecord: suspend () -> T,
+    cleanup: (T) -> Unit
+): T {
+    val deletedRecord = deleteRecord()
+    cleanup(deletedRecord)
+    return deletedRecord
+}
+
 /**
  * Returns only newly imported draft images. Images already attached to the message being
  * edited remain owned by the persisted message until the edit is successfully saved.
