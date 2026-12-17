@@ -141,6 +141,7 @@ import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -226,6 +227,7 @@ fun MyAiApp() {
     var draft by rememberSaveable { mutableStateOf("") }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
+    var isPreparingSend by remember { mutableStateOf(false) }
     val streamingText by generationOwner.streamingText
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
@@ -908,47 +910,60 @@ fun MyAiApp() {
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
         draft = ""
         selectedImages = emptyList()
+        isPreparingSend = true
         generationOwner.launch {
-            val conversationId = selectedConversationId
-                ?: localData.createConversation(selectedModelId = modelId).id
-            selectedConversationId = conversationId
-            val retry = RetryContext(
-                conversationId = conversationId,
-                accountId = accountId,
-                modelId = modelId,
-                message = message,
-                settings = settings,
-                attachmentsJson = attachmentsJson
-            )
-            if (editingId != null) {
-                try {
-                    val oldImages = sourceMessage?.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                    val removed = localData.replaceMessageAndDeleteFollowing(
-                        editingId, message, attachmentsJson, ModelSettingsCodec.encode(settings)
-                    )
-                    val stillReferencedNames = localData.observeMessages(conversationId).first().flatMap { stored ->
-                        stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                    }.map { it.fileName }.toSet() + retainedNames
-                    val noLongerOwnedImages = removed.flatMap { stored ->
-                        stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                    } + oldImages
-                    imageStore.delete(imagesToDeleteAfterEditSave(
-                        saveSucceeded = true,
-                        candidates = noLongerOwnedImages,
-                        stillReferencedNames = stillReferencedNames
-                    ))
-                    editingMessageId = null
-                    editingOriginalImageNames = emptySet()
+            try {
+                val conversationId = selectedConversationId
+                    ?: localData.createConversation(selectedModelId = modelId).id
+                selectedConversationId = conversationId
+                val retry = RetryContext(
+                    conversationId = conversationId,
+                    accountId = accountId,
+                    modelId = modelId,
+                    message = message,
+                    settings = settings,
+                    attachmentsJson = attachmentsJson
+                )
+                if (editingId != null) {
+                    try {
+                        val oldImages = sourceMessage?.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                        val removed = localData.replaceMessageAndDeleteFollowing(
+                            editingId, message, attachmentsJson, ModelSettingsCodec.encode(settings)
+                        )
+                        val stillReferencedNames = localData.observeMessages(conversationId).first().flatMap { stored ->
+                            stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                        }.map { it.fileName }.toSet() + retainedNames
+                        val noLongerOwnedImages = removed.flatMap { stored ->
+                            stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                        } + oldImages
+                        imageStore.delete(imagesToDeleteAfterEditSave(
+                            saveSucceeded = true,
+                            candidates = noLongerOwnedImages,
+                            stillReferencedNames = stillReferencedNames
+                        ))
+                        editingMessageId = null
+                        editingOriginalImageNames = emptySet()
+                        retryContext = retry
+                        startStreaming(retry, retry = false, existingMessage = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        draft = message
+                        selectedImages = imagesBeingSent
+                        errorText = error.message ?: "Unable to edit this message."
+                    }
+                } else {
                     retryContext = retry
-                    startStreaming(retry, retry = false, existingMessage = true)
-                } catch (error: Exception) {
-                    draft = message
-                    selectedImages = imagesBeingSent
-                    errorText = error.message ?: "Unable to edit this message."
+                    startStreaming(retry, retry = false)
                 }
-            } else {
-                retryContext = retry
-                startStreaming(retry, retry = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                draft = message
+                selectedImages = imagesBeingSent
+                errorText = error.message ?: "Unable to send this message."
+            } finally {
+                isPreparingSend = false
             }
         }
     }
@@ -1012,7 +1027,7 @@ fun MyAiApp() {
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                gesturesEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
                     ModalDrawerSheet {
                         ChatHistoryDrawerContent(
@@ -1033,7 +1048,17 @@ fun MyAiApp() {
                             },
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
-                            onSelect = { id -> selectedConversationId = id; scope.launch { drawerState.close() } },
+                            onSelect = { id ->
+                                imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                draft = ""
+                                selectedImages = emptyList()
+                                editingMessageId = null
+                                editingOriginalImageNames = emptySet()
+                                generationOwner.clearRetryContext()
+                                errorText = null
+                                selectedConversationId = id
+                                scope.launch { drawerState.close() }
+                            },
                             onRename = { id ->
                                 conversationActionId = id
                                 renameConversationDraft = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
@@ -1136,7 +1161,7 @@ fun MyAiApp() {
                             }
                         },
                         onBack = { showSettings = false },
-                        isBusy = isSending,
+                        isBusy = isSending || isPreparingSend,
                         memories = memories,
                         memoryEnabled = memoryEnabled,
                         onMemoryEnabledChange = { enabled ->
@@ -1168,7 +1193,7 @@ fun MyAiApp() {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             IconButton(
-                                enabled = !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                                enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                 onClick = { scope.launch { drawerState.open() } }
                             ) { Text("☰") }
                             Column(modifier = Modifier.weight(1f)) {
@@ -1181,7 +1206,7 @@ fun MyAiApp() {
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(
-                                    enabled = !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                                    enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                     onClick = { showSettings = true }
                                 ) { Text("Settings") }
                             }
@@ -2873,6 +2898,7 @@ private class GenerationViewModel(
     val memoryStatus = mutableStateOf<String?>(null)
 
     private var activeJob: Job? = null
+    private val generationOwnership = GenerationRunOwnership()
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job =
         generationScope.launch(block = block)
@@ -2882,6 +2908,10 @@ private class GenerationViewModel(
     }
 
     fun clearRetryContext() {
+        generationOwnership.invalidate()
+        activeJob?.cancel()
+        activeJob = null
+        isSending.value = false
         retryContext.value = null
         errorText.value = null
         streamingText.value = ""
@@ -2895,13 +2925,14 @@ private class GenerationViewModel(
         memoryEnabled: Boolean,
         memorySuggestionsEnabled: Boolean
     ) {
+        val runId = generationOwnership.begin()
         activeJob?.cancel()
         streamingText.value = ""
         errorText.value = null
         partialSaved.value = false
         retryContext.value = context
         isSending.value = true
-        activeJob = generationScope.launch {
+        val job = generationScope.launch(start = CoroutineStart.LAZY) {
             var completed = false
             var actualAccountId = context.accountId
             try {
@@ -2937,10 +2968,12 @@ private class GenerationViewModel(
                 }
                 stream.collect { event ->
                     event.accountId?.let { actualAccountId = it }
-                    if (event.text.isNotEmpty()) streamingText.value += event.text
+                    if (generationOwnership.isCurrent(runId) && event.text.isNotEmpty()) {
+                        streamingText.value += event.text
+                    }
                 }
                 completed = true
-                if (memoryEnabled && memorySuggestionsEnabled && streamingText.value.isNotBlank()) {
+                if (generationOwnership.isCurrent(runId) && memoryEnabled && memorySuggestionsEnabled && streamingText.value.isNotBlank()) {
                     val completedReply = streamingText.value
                     generationScope.launch {
                         var suggestionKey: ByteArray? = null
@@ -2966,25 +2999,33 @@ private class GenerationViewModel(
                     }
                 }
             } catch (cancelled: CancellationException) {
-                errorText.value = if (streamingText.value.isNotBlank()) {
-                    "Response stopped. You can save the partial text or retry."
-                } else {
-                    "Generation stopped. You can retry the last message."
+                if (generationOwnership.isCurrent(runId)) {
+                    errorText.value = if (streamingText.value.isNotBlank()) {
+                        "Response stopped. You can save the partial text or retry."
+                    } else {
+                        "Generation stopped. You can retry the last message."
+                    }
                 }
                 throw cancelled
             } catch (error: Exception) {
-                errorText.value = explainGeminiError(error)
-            } finally {
-                if (completed) {
-                    streamingText.value = ""
-                    retryContext.value = null
-                    partialSaved.value = false
-                    errorText.value = null
+                if (generationOwnership.isCurrent(runId)) {
+                    errorText.value = explainGeminiError(error)
                 }
-                isSending.value = false
-                activeJob = null
+            } finally {
+                if (generationOwnership.isCurrent(runId)) {
+                    if (completed) {
+                        streamingText.value = ""
+                        retryContext.value = null
+                        partialSaved.value = false
+                        errorText.value = null
+                    }
+                    isSending.value = false
+                    activeJob = null
+                }
             }
         }
+        activeJob = job
+        job.start()
     }
 
     fun savePartialResponse() {
