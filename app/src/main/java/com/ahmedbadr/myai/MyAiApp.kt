@@ -852,16 +852,16 @@ fun MyAiApp() {
 
     LaunchedEffect(conversations != null) {
         if (conversations != null) {
-            val referencedImageNames = localData.snapshotConversations()
-                .flatMap { it.messages }
-                .flatMap { message ->
-                    message.attachmentsJson?.let { json ->
-                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
-                    }.orEmpty()
-                }
-                .map { it.fileName }
-                .toSet()
-            runCatching { imageStore.cleanupOrphanedImages(referencedImageNames) }
+            runCatching {
+                val referencedImageNames = localData.snapshotConversations()
+                    .flatMap { it.messages }
+                    .flatMap { message ->
+                        message.attachmentsJson?.let { json -> imageStore.decodeMetadata(json) }.orEmpty()
+                    }
+                    .map { it.fileName }
+                    .toSet()
+                imageStore.cleanupOrphanedImages(referencedImageNames)
+            }
         }
     }
     LaunchedEffect(accounts) {
