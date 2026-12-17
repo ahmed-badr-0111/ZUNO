@@ -620,3 +620,43 @@ Reviewed on `main`:
 | Broader privacy/performance review | No new defect established by the SSE review. | Continue targeted source inspection; record only concrete risks. |
 
 **Audit remains open.**
+
+
+## Credential storage and generated-audio lifecycle spot check — 2026-12-17
+
+**Status: Read-only review completed; no confirmed defect in the inspected paths. No application source was changed.**
+
+Reviewed on `main`:
+- `AndroidManifest.xml`
+- `ApiKeyVault.kt` and `SecureApiAccountRepository.kt`
+- API-key call sites in `MyAiApp.kt` and `GeminiChatRepository.kt`
+- `GeminiTtsClient.kt`, `TtsAudioPlayer.kt`, and `GeminiAudioUnderstandingClient.kt`
+- `ApiKeyVaultTest.kt`
+
+**Positive controls confirmed in source:**
+- API keys are encrypted with AES-GCM; encryption keys are generated and retained in Android Keystore.
+- Encrypted key files are stored under `noBackupFilesDir`; the manifest sets `allowBackup="false"`.
+- Account metadata stores a secure-key alias rather than the API key itself.
+- The vault clears the caller's input `CharArray` on both success and failure. Inspected request paths clear retrieved key byte arrays in `finally` blocks.
+- Existing Android instrumentation tests cover encrypted persistence, per-account key separation, tamper detection, and deletion. These tests are present; this audit pass did not execute them.
+- TTS playback writes generated audio only to app cache and deletes the temporary WAV on completion, stop, error, or player release; startup also removes stale matching TTS files.
+- Audio understanding attempts remote-file deletion in a `finally` block after the uploaded file is obtained.
+
+**Limitations / not claimed:**
+- This was a focused source spot check, not a complete penetration test or runtime memory-forensics exercise.
+- Android instrumentation results are not inferred from the existence of test files.
+- No new privacy, credential-exposure, or TTS cleanup defect was established in the inspected paths.
+
+**Decision:** No fix proposed. Continue only if a concrete new path or reproducible issue is identified.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini SSE transport framing | **Read-only review completed; no confirmed defect.** Transport-loop regression coverage remains a test-quality gap. | Deferred pending explicit approval for helper/test-only work. |
+| API-key storage and inspected request call sites | **Focused source spot check completed; no defect established.** | No change; revisit only if a concrete exposure path is found. |
+| TTS temporary-file lifecycle | **Focused source spot check completed; cleanup paths present.** | No change unless a reproducible leak or playback lifecycle failure is reported. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Deferred absent a concrete APK-size, startup, or release-hardening requirement. |
+| Broader privacy/performance review | Not exhaustive; no new defect established in this pass. | Keep scope targeted; do not make speculative hardening changes. |
+
+**Audit remains open.**
