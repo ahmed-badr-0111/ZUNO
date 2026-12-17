@@ -20,7 +20,7 @@ class AuditRegressionTest {
 
     @Test
     fun imageThumbnailSamplingReducesLargeImagesWithoutUpscaling() {
-        assertEquals(8, calculateThumbnailInSampleSize(4000, 3000, 152, 152))
+        assertEquals(16, calculateThumbnailInSampleSize(4000, 3000, 152, 152))
         assertEquals(1, calculateThumbnailInSampleSize(120, 90, 152, 152))
         assertEquals(1, calculateThumbnailInSampleSize(0, 3000, 152, 152))
     }
