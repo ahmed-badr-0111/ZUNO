@@ -17,6 +17,9 @@ internal fun apiPoolBlockedUntil(
     return if (cooldownSeconds > 0L) nowMillis + cooldownSeconds * 1000L else 0L
 }
 
+internal fun shouldClearInvalidApiKeyBlock(lastStatus: Int): Boolean =
+    lastStatus == 401
+
 internal fun migrateLegacy401BlockUntil(
     lastStatus: Int,
     blockedUntil: Long,
