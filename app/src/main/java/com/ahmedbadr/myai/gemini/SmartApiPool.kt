@@ -108,10 +108,9 @@ class SmartApiPool(context: Context) {
         state.remove("blockedUntil")
         state.put("lastStatus", 0)
         state.put("credentialUpdatedAt", System.currentTimeMillis())
-        preferences.edit()
+        return preferences.edit()
             .putString(stateKey(accountId, ACCOUNT_SCOPE), state.toString())
-            .apply()
-        return true
+            .commit()
     }
 
     fun status(accountId: String, modelId: String): String {
