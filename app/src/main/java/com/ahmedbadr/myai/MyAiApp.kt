@@ -945,6 +945,8 @@ fun MyAiApp() {
                         editingOriginalImageNames = emptySet()
                         retryContext = retry
                         startStreaming(retry, retry = false, existingMessage = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
                         draft = message
                         selectedImages = imagesBeingSent
@@ -954,6 +956,8 @@ fun MyAiApp() {
                     retryContext = retry
                     startStreaming(retry, retry = false)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 draft = message
                 selectedImages = imagesBeingSent
