@@ -428,3 +428,40 @@ Reviewed current `main` source after PR #15:
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** PR #16 is complete; the next active audit work remains targeted, evidence-based review of the unresolved items above.
+
+
+## Post-merge CI confirmation and Gemini SSE framing review — 2026-12-17
+
+**PR #16 CI: successful.** The post-merge Android APK workflow [#59](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50105013705) completed successfully on merge commit `37b3dbf031bd4b623ce657aa30ef9c89a00a2296531face113ab11e4836b909f`. JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload passed. Android instrumentation tests were skipped because the workflow keeps them opt-in. The user separately confirmed that the build and phone test succeeded.
+
+### SSE review result
+
+**Status: no source-confirmed framing defect found in the current REST `streamGenerateContent?alt=sse` reader. Coverage gaps remain.**
+
+Reviewed `GeminiGenerateContentClient.stream()`, `GeminiStreamParser.parse()`, and the current `GeminiStreamParserTest.kt` against Google's documented streaming response shape:
+
+- The reader collects `data:` fields, joins multiple data lines with newline separators, dispatches on blank lines, and dispatches a final pending event at EOF.
+- It ignores SSE comments and non-data fields, recognizes the terminal `[DONE]` marker, and also recognizes a candidate's non-empty `finishReason` (excluding `FINISH_REASON_UNSPECIFIED`).
+- The parser selects candidate index 0, extracts visible text parts while filtering `thought=true`, and retains `usageMetadata`. A final usage-only chunk can mark completion after visible text has already been emitted.
+- A stream ending without a completion marker fails; a stream that completes without any visible text also fails. Malformed/truncated JSON at EOF propagates as a stream error rather than being accepted as complete.
+- Google's documented `streamGenerateContent` endpoint returns a stream of `GenerateContentResponse` objects using SSE; the documented response examples include candidate content and finish-reason fields. See [Gemini API endpoint and response overview](https://ai.google.dev/api/generate-content) and [streaming interactions documentation](https://ai.google.dev/gemini-api/docs/streaming).
+
+**Test coverage gaps (not yet defects):**
+
+- Current unit tests exercise JSON payload parsing but do not exercise the HTTP/SSE reader loop itself.
+- There are no focused fixtures for multiple `data:` lines in one event, comments/event/id fields between data lines, EOF with a pending complete event, a `[DONE]`-only terminator after visible text, or malformed/truncated JSON at EOF.
+- The reviewed module does not currently declare MockWebServer; adding transport tests should avoid introducing a broad networking test dependency if a small pure SSE framing helper can cover the framing contract deterministically.
+
+**Decision:** Do not change the production stream reader based only on these coverage gaps. The next safe step, if approved, is a narrowly scoped extraction of the SSE event framing into a pure helper plus deterministic JVM tests for the cases above. Keep request construction, HTTP behavior, candidate selection, and UI behavior unchanged. No source code was changed during this review.
+
+### Updated audit queue after SSE review
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini non-streaming thought-part filtering | **Completed — PR #16 merged; post-merge workflow #59 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE framing | **No confirmed defect; transport-level regression coverage is missing.** | Await approval for a small pure framing-helper/test-only change; otherwise defer. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer absent a concrete size/startup/release-hardening requirement. |
+| Edge-to-edge / keyboard insets | Source review required; no user-visible defect established. | Inspect root Scaffold/inset handling and supported Android 15/16 behavior; do not change layout without a reproducible overlap. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.** No production code was changed in this SSE review.
