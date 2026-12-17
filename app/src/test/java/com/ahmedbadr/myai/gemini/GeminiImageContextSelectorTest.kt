@@ -43,7 +43,7 @@ class GeminiImageContextSelectorTest {
     fun keepsNewImagesWhenHistoricalImagesWouldExceedCombinedBudget() {
         val result = selectGeminiImageContext(listOf(
             candidate(0, 0, 7L * 1024L * 1024L),
-            candidate(1, 0, 7L * 1024L * 1024L),
+            candidate(1, 0, 5L * 1024L * 1024L),
             candidate(2, 0, 6L * 1024L * 1024L)
         ))
 
@@ -51,7 +51,7 @@ class GeminiImageContextSelectorTest {
         assertTrue(GeminiImageReference(1, 0) in result.selected)
         assertFalse(GeminiImageReference(0, 0) in result.selected)
         assertEquals(1, result.omittedCount)
-        assertEquals(13_631_488L, result.totalBytes)
+        assertEquals(11L * 1024L * 1024L, result.totalBytes)
     }
 
     @Test
