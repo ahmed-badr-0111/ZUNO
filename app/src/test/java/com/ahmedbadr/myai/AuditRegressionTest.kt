@@ -3,6 +3,7 @@ package com.ahmedbadr.myai
 import com.ahmedbadr.myai.gemini.INVALID_API_KEY_COOLDOWN_MILLIS
 import com.ahmedbadr.myai.gemini.apiPoolBlockedUntil
 import com.ahmedbadr.myai.gemini.migrateLegacy401BlockUntil
+import com.ahmedbadr.myai.gemini.shouldClearInvalidApiKeyBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,6 +31,14 @@ class AuditRegressionTest {
         val blockedUntil = apiPoolBlockedUntil(401, now)
         assertEquals(now + INVALID_API_KEY_COOLDOWN_MILLIS, blockedUntil)
         assertTrue(blockedUntil < Long.MAX_VALUE)
+    }
+
+    @Test
+    fun replacingCredentialsClearsOnlyUnauthorizedAccountBlocks() {
+        assertTrue(shouldClearInvalidApiKeyBlock(401))
+        assertEquals(false, shouldClearInvalidApiKeyBlock(429))
+        assertEquals(false, shouldClearInvalidApiKeyBlock(403))
+        assertEquals(false, shouldClearInvalidApiKeyBlock(0))
     }
 
     @Test
