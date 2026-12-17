@@ -19,7 +19,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 | Area | Current status |
 |---|---|
 | PRs #7–#18 listed in the completion register | Merged; recorded as completed with the available CI/device evidence |
-| New findings from the two Gemini reviews | Source review completed; fixes not started |
+| New findings from the two Gemini reviews | G-09/G-10 resolved in PR #18; remaining findings are open or deferred |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
