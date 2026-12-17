@@ -134,7 +134,7 @@ class GeminiGenerateContentClient(
                         if (line.isEmpty()) {
                             dispatchEvent()
                         } else if (line.startsWith("data:")) {
-                            if (eventData.isNotEmpty()) eventData.append('\\n')
+                            if (eventData.isNotEmpty()) eventData.append('\n')
                             eventData.append(line.substringAfter("data:").trimStart())
                         }
                         // SSE comments, event names, and IDs are intentionally ignored.
