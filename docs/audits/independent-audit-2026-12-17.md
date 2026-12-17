@@ -166,4 +166,10 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 - Update README backup-contract documentation.
 - Add this feature branch to the workflow push filter so the JVM tests and signed Release build run without requiring a pull request.
 
-**Verification status (2026-12-17):** Branch workflow [#35](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50069417773) completed successfully: JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload passed. The opt-in instrumentation step was skipped by workflow configuration. The user independently confirmed that the Release build and multiple on-device tests passed. Code review is being completed in the pull request; this audit item remains incomplete until merged into `main`.
+**Verification status (2026-12-17): Completed — merged into `main`.**
+
+- PR [#12](https://github.com/ahmed-badr-0111/ZUNO/pull/12) was squash-merged after explicit user authorization. Merge commit: `35e808f19f096ad3b2cfd0cb4e32541724a8f41fd3601d7e0ec7e9fda16faaa1`.
+- PR workflow [#36](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50071823054) completed successfully on the final PR head. JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload passed. The opt-in instrumentation step was skipped by workflow configuration.
+- The user independently confirmed that the Release build succeeded and multiple on-device tests passed.
+- GitHub confirmed PR #12 is merged and the `main` branch head equals the merge commit.
+- **Final status: Completed.** The instrumentation step remains an explicit CI limitation, not a claimed passing test.
