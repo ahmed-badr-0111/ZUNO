@@ -16,3 +16,17 @@ internal fun shouldDeleteImageWhenRemovedFromDraft(
     image: StoredGeminiImage,
     originalImageNames: Set<String>
 ): Boolean = image.fileName !in originalImageNames
+
+/**
+ * Persisted attachments are eligible for cleanup only after the message replacement succeeds.
+ * Returning no candidates on failure keeps the original message's files intact.
+ */
+internal fun imagesToDeleteAfterEditSave(
+    saveSucceeded: Boolean,
+    candidates: List<StoredGeminiImage>,
+    stillReferencedNames: Set<String>
+): List<StoredGeminiImage> {
+    if (!saveSucceeded) return emptyList()
+    return candidates.filterNot { it.fileName in stillReferencedNames }
+        .distinctBy { it.fileName }
+}
