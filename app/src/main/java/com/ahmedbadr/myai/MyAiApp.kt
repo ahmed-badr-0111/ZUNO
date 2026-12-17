@@ -201,6 +201,8 @@ fun MyAiApp() {
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var partialSaved by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
+    var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -1083,6 +1085,12 @@ fun MyAiApp() {
                         },
                         onAccountSelected = { selectedAccountId = it },
                         onAddAccount = { showAccountDialog = true },
+                        onUpdateAccountKey = {
+                            selectedAccountId?.let { accountId ->
+                                apiKeyUpdateAccountId = accountId
+                                showUpdateApiKeyDialog = true
+                            }
+                        },
                         capability = selectedCapability,
                         usageSnapshot = selectedUsageSnapshot,
                         thinkingLevel = thinkingLevel,
@@ -2017,6 +2025,34 @@ fun MyAiApp() {
         }
     }
 
+    if (showUpdateApiKeyDialog) {
+        val accountToUpdate = accounts.firstOrNull { it.id == apiKeyUpdateAccountId }
+        if (accountToUpdate != null) {
+            UpdateApiKeyDialog(
+                accountLabel = accountToUpdate.accountLabel,
+                projectLabel = accountToUpdate.projectLabel,
+                onDismiss = {
+                    showUpdateApiKeyDialog = false
+                    apiKeyUpdateAccountId = null
+                },
+                onSave = { key ->
+                    val targetAccountId = accountToUpdate.id
+                    scope.launch {
+                        try {
+                            accountRepository.updateApiKey(targetAccountId, key.toCharArray())
+                            smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
+                            showUpdateApiKeyDialog = false
+                            apiKeyUpdateAccountId = null
+                            errorText = null
+                        } catch (error: Exception) {
+                            errorText = error.message ?: "Unable to update the API key"
+                        }
+                    }
+                }
+            )
+        }
+    }
+
     if (showAccountDialog) {
         AddApiAccountDialog(
             onDismiss = { showAccountDialog = false },
@@ -2051,6 +2087,7 @@ private fun SettingsScreen(
     onSmartApiPoolEnabledChange: (Boolean) -> Unit,
     onAccountSelected: (String) -> Unit,
     onAddAccount: () -> Unit,
+    onUpdateAccountKey: () -> Unit,
     capability: com.ahmedbadr.myai.gemini.ModelCapability,
     usageSnapshot: ModelUsageSnapshot?,
     thinkingLevel: String,
@@ -2169,6 +2206,12 @@ private fun SettingsScreen(
                     }
                     OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
                         Text("Add API Account")
+                    }
+                    OutlinedButton(
+                        enabled = selectedAccountId != null && !isBusy,
+                        onClick = onUpdateAccountKey
+                    ) {
+                        Text("Update selected key")
                     }
                 }
             }
@@ -2625,6 +2668,47 @@ private fun AddApiAccountDialog(
     )
 }
 
+
+@Composable
+private fun UpdateApiKeyDialog(
+    accountLabel: String,
+    projectLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var key by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Update API Key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Account: $accountLabel · $projectLabel")
+                Text("The existing account and its settings will be kept.")
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("New Gemini API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = key.isNotBlank(),
+                onClick = {
+                    val submittedKey = key
+                    key = ""
+                    onSave(submittedKey)
+                }
+            ) {
+                Text("Save new key")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
 private data class AudioFileSelection(val uri: Uri, val name: String, val mimeType: String, val size: Long)
 
