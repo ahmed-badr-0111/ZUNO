@@ -503,3 +503,35 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** No production code was changed in this source review.
+
+
+## Chat composer keyboard inset fix — 2026-12-17
+
+**Status: implemented on `fix/chat-composer-ime-insets`; PR review and CI pending; not merged. User reproduced the issue on-device:** with the keyboard open, a small part of the composer row/send controls is obscured.
+
+### Minimal source change
+
+- Added Compose `consumeWindowInsets` and `imePadding` to the chat content `Column`, immediately after applying the `Scaffold` `innerPadding`.
+- Explicitly consume the already-applied Scaffold padding before applying the IME inset. This prevents the system-bar padding from being counted again while allowing the chat column to resize above the keyboard.
+- Kept the change scoped to the chat content container. Settings layout, `MainActivity` window configuration, message rendering, and composer behavior are unchanged.
+- The existing weighted `LazyColumn` remains the flexible region, so it should yield vertical space while the composer stays reachable.
+
+### Verification still required
+
+- Run the repository CI and inspect the final branch diff.
+- User device test on the same Android 15 Xiaomi device: open keyboard in a new chat and long chat; verify full composer row and send button are visible; expand the draft to multiple lines; dismiss keyboard and verify no persistent bottom gap.
+- Also test chat/settings switching and ensure no regression in settings layout.
+
+**Current decision:** no merge until CI succeeds, the user confirms the build/device behavior, and separately authorizes merge. Android instrumentation tests must be reported according to actual workflow results; they are not assumed to have run.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini non-streaming thought-part filtering | **Completed — PR #16 merged; post-merge workflow #59 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE framing | No confirmed defect; transport-level regression coverage is missing. | Defer unless separately approved. |
+| Edge-to-edge / keyboard insets | **User reproduced partial composer obstruction; minimal IME inset fix implemented on feature branch.** | CI, diff review, and user device verification; merge requires separate approval. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer absent a concrete size/startup/release-hardening requirement. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.**
