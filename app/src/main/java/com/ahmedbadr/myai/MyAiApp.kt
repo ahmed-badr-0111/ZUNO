@@ -131,6 +131,7 @@ import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
+import com.ahmedbadr.myai.gemini.imagesToDeleteAfterEditSave
 import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
@@ -964,10 +965,14 @@ fun MyAiApp() {
                     val stillReferencedNames = localData.observeMessages(conversationId).first().flatMap { stored ->
                         stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                     }.map { it.fileName }.toSet() + retainedNames
-                    val orphanedImages = (removed.flatMap { stored ->
+                    val noLongerOwnedImages = removed.flatMap { stored ->
                         stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                    } + oldImages).filterNot { it.fileName in stillReferencedNames }
-                    imageStore.delete(orphanedImages.distinctBy { it.fileName })
+                    } + oldImages
+                    imageStore.delete(imagesToDeleteAfterEditSave(
+                        saveSucceeded = true,
+                        candidates = noLongerOwnedImages,
+                        stillReferencedNames = stillReferencedNames
+                    ))
                     editingMessageId = null
                     editingOriginalImageNames = emptySet()
                     retryContext = retry
