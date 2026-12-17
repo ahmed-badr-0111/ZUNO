@@ -16,7 +16,7 @@ This is a preliminary independent audit of the Gemini review claims against the 
 | Z-01 | Needs product decision | Image-size limit is cumulative across the full conversation history | `app/src/main/java/com/ahmedbadr/myai/gemini/GeminiGenerateContentClient.kt` — request builder flattens images from all `turns` and checks their combined byte count against `MAX_TOTAL_IMAGE_BYTES`. | Behavior confirmed, but not automatically a bug: the limit may intentionally apply to the complete request payload. The UI currently validates the newly selected images, not the aggregate historical payload, so the user-facing failure may be confusing. Decide the intended scope and add a multi-turn test. |
 | Z-02 | Medium | Live transcription joins finalized segments with a literal backslash-n sequence | `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt` — `liveTranscript + "\\n" + text` in the final-transcript callback. | Confirmed source defect. The intended separator is a newline character, not the two-character escape text. |
 | Z-03 | High | HTTP 401 blocks an API account indefinitely in the local pool | `app/src/main/java/com/ahmedbadr/myai/gemini/SmartApiPool.kt` — the 401 branch stores `blockedUntil = Long.MAX_VALUE`; account eligibility excludes blocked accounts. | Confirmed. There is no time-based recovery. The settings/recovery path must be checked before choosing a safe correction (for example, explicit revalidation or clearing the account's auth block after the key is replaced). |
-| Z-04 | Needs product decision | Message-level generation-settings snapshots are omitted from backup export/import | `MessageEntity` defines `generationSettingsJson`; `ChatBackupArchive.kt` does not serialize or restore it. | Omission confirmed. However, the archive explicitly excludes model settings, and this snapshot is generation configuration. Do not call this a defect until the backup contract is clarified. Existing backup tests do not assert preservation of this field. |
+| Z-04 | Product decision accepted; implementation in progress | Message-level generation-settings snapshots are omitted from backup export/import | `MessageEntity` defines `generationSettingsJson`; archive version 1 does not serialize or restore it. | User approved preserving per-message snapshots while continuing to exclude per-model settings and credentials. Implement version 2 with version 1 import compatibility and regression tests. |
 | Z-05 | Low / hardening | Release build does not enable code/resource shrinking | `app/build.gradle.kts` — release build sets `isMinifyEnabled = false`. | Confirmed configuration. This is not by itself a functional defect or proof of a security vulnerability. Assess size, startup, and obfuscation requirements before changing it. |
 | Z-06 | Medium | Image thumbnails decode the full original bitmap | `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt` — `ImageAttachmentThumbnail` reads the original file and calls `BitmapFactory.decodeByteArray` without bounds-only sampling or downsampling, then displays it at 76 dp. | Confirmed inefficient decode path. A compressed image up to 8 MB can expand to a much larger bitmap in memory; profile on low-memory devices and use sampled decoding if measurements support it. |
 
@@ -152,3 +152,17 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 
 
 **Audit log correction (2026-12-17):** The earlier lifecycle section recorded the pre-PR state and is superseded by the merge record above. PR #11 is merged; the generation lifecycle item is now **Completed** under the audit maintenance rule. The only stated lifecycle limitation is process-death continuity, which was not part of this fix.
+
+
+## Backup settings decision and implementation — 2026-12-17
+
+**Product decision:** The user approved preserving each message's `generationSettingsJson` in exported backups. This is distinct from saved per-model settings: backups continue to exclude API accounts, API keys, and the `model_settings` records.
+
+**Implementation scope on branch `fix/backup-message-generation-settings`:**
+- Write archive format version 2 and include the optional `generationSettingsJson` value on each message.
+- Import both versions 1 and 2. Version 1 messages receive `null` for this field and retain the existing regeneration fallback behavior.
+- Preserve the settings JSON snapshot as stored; do not reinterpret or normalize it during archive import.
+- Add a version 2 round-trip test and a handcrafted version 1 compatibility test.
+- Update README backup-contract documentation.
+
+**Verification status:** Source changes prepared on the feature branch. CI and code review are pending; this audit item must not be marked completed until the change is merged into `main`.

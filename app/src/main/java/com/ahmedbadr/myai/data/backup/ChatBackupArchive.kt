@@ -23,8 +23,9 @@ data class ChatBackup(
 )
 
 /**
- * Versioned, offline-only backup format. API accounts, API keys, and model settings
- * are intentionally excluded. Import always generates fresh database and image IDs.
+ * Versioned, offline-only backup format. API accounts, API keys, and per-model settings
+ * are intentionally excluded. Per-message generation-settings snapshots are preserved.
+ * Import always generates fresh database and image IDs.
  */
 object ChatBackupArchive {
     const val MIME_TYPE = "application/zip"
@@ -62,7 +63,8 @@ object ChatBackupArchive {
                     .put("createdAt", message.createdAt)
                     .put("modelId", message.modelId)
                     .put("status", message.status)
-                    .put("attachmentsJson", message.attachmentsJson))
+                    .put("attachmentsJson", message.attachmentsJson)
+                    .put("generationSettingsJson", message.generationSettingsJson))
             }
             conversationJson.put(JSONObject()
                 .put("id", c.id)
@@ -78,7 +80,7 @@ object ChatBackupArchive {
         }
         val manifest = JSONObject()
             .put("format", "my-ai-chat-backup")
-            .put("version", 1)
+            .put("version", 2)
             .put("createdAt", System.currentTimeMillis())
             .put("conversations", conversationJson)
         val output = ByteArrayOutputStream()
@@ -129,7 +131,8 @@ object ChatBackupArchive {
         }
         val manifestBytes = entries[MANIFEST] ?: throw IllegalArgumentException("This is not a My AI backup.")
         val root = JSONObject(manifestBytes.toString(Charsets.UTF_8))
-        require(root.optString("format") == "my-ai-chat-backup" && root.optInt("version") == 1) {
+        val version = root.optInt("version", -1)
+        require(root.optString("format") == "my-ai-chat-backup" && version in 1..2) {
             "Unsupported or invalid My AI backup format."
         }
         val sourceConversations = root.getJSONArray("conversations")
@@ -159,7 +162,10 @@ object ChatBackupArchive {
                         createdAt = m.getLong("createdAt"),
                         modelId = m.optString("modelId").takeIf { it.isNotBlank() && it != "null" },
                         status = m.optString("status", "complete"),
-                        attachmentsJson = rewritten
+                        attachmentsJson = rewritten,
+                        generationSettingsJson = if (version >= 2) {
+                            m.optString("generationSettingsJson").takeIf { it.isNotBlank() && it != "null" }
+                        } else null
                     )
                 }
                 BackupConversation(

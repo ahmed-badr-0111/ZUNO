@@ -197,7 +197,7 @@ Backup format details:
 | Maximum messages | 100,000 |
 | Maximum image entries | 20,000 |
 
-**Backups intentionally exclude API accounts, API keys, and model settings.** Keep API credentials separate and configure them again on another installation.
+**Backups exclude API accounts, API keys, and saved per-model settings.** Version 2 backups preserve each message’s `generationSettingsJson` snapshot (including supported sampling, thinking, system-instruction, stop-sequence, and safety settings) so regeneration can reuse the original message settings. Version 1 backups remain importable; their messages have no settings snapshot and use the app’s existing fallback behavior. Keep API credentials separate and configure them again on another installation.
 
 ### 12. Conversation and session behavior
 
@@ -365,7 +365,7 @@ The project is a single Android application module using Kotlin and Jetpack Comp
 - **API credentials:** `SecureApiAccountRepository` coordinates account metadata with `ApiKeyVault`.
 - **Capability registry:** `ModelCapabilityRegistry` describes model input/output metadata and validates supported generation settings.
 - **Smart API Pool:** schedules requests among configured accounts and tracks account/model cooldown state.
-- **Backup archive:** `ChatBackupArchive` encodes and validates versioned ZIP backups.
+- **Backup archive:** `ChatBackupArchive` encodes version 2 ZIP backups, preserves per-message generation-settings snapshots, and imports both versions 1 and 2.
 
 ## Requirements
 
