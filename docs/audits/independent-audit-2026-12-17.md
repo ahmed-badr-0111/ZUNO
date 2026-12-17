@@ -385,7 +385,7 @@ Reviewed current `main` source after PR #15:
 
 **Risk/impact:** This is a correctness/privacy-of-reasoning presentation issue, not evidence that hidden reasoning is always returned. It occurs only if the service includes thought-marked parts in the complete response and the non-streaming parser receives them. No captured production response was available during this source pass.
 
-**Current status:** Confirmed source inconsistency; regression fixture not yet added; no code changed and no PR opened. The project review-first rule remains in force.
+**Current status:** User approved the minimal correction. Implementation and regression tests are being prepared on `fix/gemini-nonstream-thought-filter`; CI/device verification and review PR are pending.
 
 ### Updated remaining audit queue
 
