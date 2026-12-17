@@ -101,7 +101,7 @@ This section is maintained as work progresses. A finding is moved to **Completed
 
 **Next verification steps:**
 1. **Completed:** inspected the stream client's cancellation path. The callbackFlow's awaitClose cancels its worker and disconnects the HTTP connection.
-2. Inspect the available UI/lifecycle test infrastructure and determine whether a deterministic non-emulator regression test can prove the state ownership behavior.
+2. **Completed:** inspected the repository test tree and app test dependencies. There are JVM unit tests and Android instrumentation tests for Room/Keystore/API-key recovery, but no Compose UI/lifecycle test files or Compose UI test dependencies are currently present. A genuine Activity-recreation test would require additional test infrastructure and likely an emulator.
 3. Confirm the exact user-visible result with a focused device reproduction if required; do not consume emulator Actions minutes without a test that materially proves the behavior.
 4. Only after validation, propose the smallest fix and its regression test. Do not move long-running generation into a new service or redesign the app as part of this finding.
 
@@ -115,3 +115,6 @@ For every subsequent audit task, update this log in the same change set as its i
 
 
 **Investigation update (2026-12-17):** The streaming client's cancellation path has now been inspected. `callbackFlow.awaitClose` explicitly cancels the IO worker and disconnects the HTTP connection. Combined with the composition-bound Job and transient state in `MyAiApp.kt`, the lifecycle risk is now source-confirmed; device-level reproduction remains pending. This is not marked as a completed fix.
+
+
+**Test-infrastructure check (2026-12-17):** The repository currently has JVM unit tests plus Android instrumentation tests for Room, Keystore, and API-key recovery. No Compose UI/lifecycle tests or Compose UI test dependencies were found. Therefore, a true Activity-recreation regression test cannot honestly be represented by a plain JVM unit test; adding one would require explicit test-infrastructure changes and likely emulator execution. Avoid adding emulator usage until the smallest useful test scope is agreed.
