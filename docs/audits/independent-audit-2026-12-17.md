@@ -399,3 +399,32 @@ Reviewed current `main` source after PR #15:
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** The non-streaming thought-part filtering correction is implemented on its feature branch and awaits CI and PR review. Merge remains a separate approval step.
+
+
+## PR #16 merge and non-streaming thought-part verification — 2026-12-17
+
+**Status: Completed — merged into `main`; user build and device verification confirmed.**
+
+- PR [#16](https://github.com/ahmed-badr-0111/ZUNO/pull/16) was squash-merged after the user's explicit authorization.
+- Merge commit: `37b3dbf031bd4b623ce657aa30ef9c89a00a2296531face113ab11e4836b909f`.
+- The implementation skips complete-response Gemini parts with `thought=true` before concatenating visible text. Parts without a `thought` marker retain the prior behavior.
+- Two JVM regression tests cover thought-part exclusion and compatibility with ordinary text parts that omit the marker.
+- User explicitly confirmed that the build succeeded and the app test on the phone succeeded.
+- GitHub Actions workflow [#50105013705](https://github.com/ahmed-badr-0111/ZUNO/actions) — Android APK: in_progress.
+- Android instrumentation tests are not claimed as passed; they remain opt-in unless a corresponding run explicitly records them as successful.
+- **Final status: Completed.** The parser correction and regression tests are now in `main`.
+
+**Correction to the earlier pending-status note:** The preceding implementation and queue sections describe the state before merge and device verification. This section supersedes their statements that PR review/merge were pending.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Non-streaming thought-part filtering | **Completed — PR #16 merged; user confirmed build and phone test.** | No further action unless a regression is reported. |
+| Gemini Live Voice lifecycle races (LV-01/LV-02) | **Completed — PR #15 merged; workflow #55 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE edge cases | No confirmed defect in current single-candidate request path. | Keep multiline SSE, truncated JSON, and [DONE]-only cases as coverage candidates; add only contract-grounded tests. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer until a concrete APK-size, startup, or release-hardening requirement exists. |
+| Edge-to-edge / keyboard insets | No reproducible defect established. | Defer pending a supported-device reproduction. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.** PR #16 is complete; the next active audit work remains targeted, evidence-based review of the unresolved items above.
