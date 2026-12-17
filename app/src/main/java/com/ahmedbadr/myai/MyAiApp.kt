@@ -3041,7 +3041,12 @@ private class GenerationViewModel(
                     modelId = context.modelId,
                     content = content
                 )
-                partialSaved.value = true
+                val savedState = PartialResponseUiState(
+                    text = streamingText.value,
+                    isSaved = partialSaved.value
+                ).afterSave(success = true, savedContent = content)
+                streamingText.value = savedState.text
+                partialSaved.value = savedState.isSaved
             } catch (error: Exception) {
                 errorText.value = error.message ?: "Unable to save partial response"
             }
