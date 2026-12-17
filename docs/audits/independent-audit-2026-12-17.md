@@ -546,3 +546,12 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 **Verification still required:** inspect the updated diff; CI Release build/JVM tests; user device test on the same Android 15 Xiaomi phone for (1) normal focus/open keyboard, (2) multiline composer, (3) long chat, (4) keyboard dismissal/no bottom gap, and (5) chat/Settings switching. This is a hypothesis-driven correction, not a verified fix until device confirmation. Android instrumentation remains unclaimed unless CI actually runs it.
 
 **Merge gate:** PR #17 remains unmerged. User confirmation of the new APK behavior and separate explicit merge authorization are still required.
+
+
+### Second device result and revised inset placement — 2026-12-17
+
+**User device result for the adjustResize-only revision:** the composer now stays at the bottom in both states, and the keyboard covers it. Therefore, `adjustResize` by itself did not provide a usable IME-aware content boundary on the user's Android 15 device. The second revision is also not acceptable as a fix.
+
+**Next targeted change:** retain explicit `adjustResize` and move Compose IME handling to the outer `Scaffold` boundary (`Scaffold(modifier = Modifier.imePadding())`) instead of applying it to the inner chat `Column`. This makes the Scaffold itself lay out within the IME-adjusted area, so its weighted message list and bottom composer share the reduced height; it avoids directly padding/moving only the inner chat column. This is a testable hypothesis, not a verified fix.
+
+**Required device verification:** confirm the composer is immediately above the keyboard, does not jump to an excessive height, remains usable with multiline drafts and long chats, and returns to the normal bottom position after keyboard dismissal. CI success alone does not establish this behavior. No merge until user confirms the new APK and separately authorizes merge.
