@@ -13,12 +13,22 @@ This is a preliminary independent audit of the Gemini review claims against the 
 
 | ID | Severity | Finding | Evidence in source | Assessment |
 |---|---|---|---|---|
-| Z-01 | High | Image-size limit is cumulative across the full conversation history | `app/src/main/java/com/ahmedbadr/myai/gemini/GeminiGenerateContentClient.kt` — request builder flattens images from all `turns` and checks their combined byte count against `MAX_TOTAL_IMAGE_BYTES`. | Confirmed. Old image attachments remain part of the request history, so a later request can exceed 12 MB even when the newly selected images are within the limit. |
+| Z-01 | Needs product decision | Image-size limit is cumulative across the full conversation history | `app/src/main/java/com/ahmedbadr/myai/gemini/GeminiGenerateContentClient.kt` — request builder flattens images from all `turns` and checks their combined byte count against `MAX_TOTAL_IMAGE_BYTES`. | Behavior confirmed, but not automatically a bug: the limit may intentionally apply to the complete request payload. The UI currently validates the newly selected images, not the aggregate historical payload, so the user-facing failure may be confusing. Decide the intended scope and add a multi-turn test. |
 | Z-02 | Medium | Live transcription joins finalized segments with a literal backslash-n sequence | `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt` — `liveTranscript + "\\n" + text` in the final-transcript callback. | Confirmed source defect. The intended separator is a newline character, not the two-character escape text. |
 | Z-03 | High | HTTP 401 blocks an API account indefinitely in the local pool | `app/src/main/java/com/ahmedbadr/myai/gemini/SmartApiPool.kt` — the 401 branch stores `blockedUntil = Long.MAX_VALUE`; account eligibility excludes blocked accounts. | Confirmed. There is no time-based recovery. The settings/recovery path must be checked before choosing a safe correction (for example, explicit revalidation or clearing the account's auth block after the key is replaced). |
-| Z-04 | Medium | Message-level generation-settings snapshots are omitted from backup export/import | `app/src/main/java/com/ahmedbadr/myai/data/local/entity/MessageEntity.kt` defines `generationSettingsJson`; `ChatBackupArchive.kt` serializes message fields without it and reconstructs imported messages without it. | Confirmed data-loss behavior for per-message snapshots. The README says model settings are excluded from backups; this finding is specifically about the snapshot attached to an individual message and its effect on later regeneration. Product intent should be confirmed. |
+| Z-04 | Needs product decision | Message-level generation-settings snapshots are omitted from backup export/import | `MessageEntity` defines `generationSettingsJson`; `ChatBackupArchive.kt` does not serialize or restore it. | Omission confirmed. However, the archive explicitly excludes model settings, and this snapshot is generation configuration. Do not call this a defect until the backup contract is clarified. Existing backup tests do not assert preservation of this field. |
 | Z-05 | Low / hardening | Release build does not enable code/resource shrinking | `app/build.gradle.kts` — release build sets `isMinifyEnabled = false`. | Confirmed configuration. This is not by itself a functional defect or proof of a security vulnerability. Assess size, startup, and obfuscation requirements before changing it. |
 | Z-06 | Medium | Image thumbnails decode the full original bitmap | `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt` — `ImageAttachmentThumbnail` reads the original file and calls `BitmapFactory.decodeByteArray` without bounds-only sampling or downsampling, then displays it at 76 dp. | Confirmed inefficient decode path. A compressed image up to 8 MB can expand to a much larger bitmap in memory; profile on low-memory devices and use sampled decoding if measurements support it. |
+
+## Test and CI evidence
+
+- The latest successful **Android APK** workflow inspected is run `49909265843` (2026-12-16). Its JVM unit-test step `:app:testDebugUnitTest` passed, and the signed Release APK build passed.
+- The workflow step for Android instrumentation tests was **skipped** in that run. The workflow runs those only on an explicit manual dispatch with `run_instrumentation=true`.
+- Existing unit tests cover request-body image validation, stream parsing, Live Transcription protocol parsing, and backup archive round-trips. However, the image request test exercises a single user turn; it does not test the historical multi-turn aggregate boundary.
+- The backup archive tests verify conversation/message basics and image references, but do not verify `generationSettingsJson`.
+- No `SmartApiPoolTest.kt` exists in the current test tree; the 401 permanent-block behavior has no dedicated unit test.
+- The Live Transcription tests validate protocol parsing, not the UI callback's string concatenation in `MyAiApp.kt`.
+- The thumbnail decode path is in a Compose UI function and has no targeted bitmap-sampling or memory regression test.
 
 ## Claims not yet established
 
@@ -53,12 +63,12 @@ These items were raised in the initial Gemini review, but the source inspection 
 
 - Fix only issues reproduced or directly established by source and tests.
 - Keep each correction small and isolated; do not perform an architectural rewrite as part of this audit.
-- For the 12 MB image limit, decide whether the intended product rule is per-message or per-request. If it is per-request, provide clear pre-send feedback and avoid silently retaining an unbounded image history in every request. If it is per-message, the request construction strategy must be changed deliberately rather than simply removing validation.
+- For the 12 MB image limit, decide whether the intended product rule is for the entire request or only newly selected images. If it applies to the entire request, provide clear pre-send feedback when historical attachments push the request over the cap; do not simply remove validation.
 - For HTTP 401, do not silently retry a known invalid key indefinitely. Provide a deliberate recovery path after the user replaces or validates the credential.
 - For backup snapshots, decide whether the backup contract should preserve message-level generation settings. If yes, version the archive format and add compatibility tests before changing it.
 
 ## Audit status
 
-**Preliminary — not a complete audit.** Six findings are source-confirmed above. The remaining Gemini claims are not marked as bugs until their relevant source paths and/or runtime behavior are verified.
+**Preliminary — not a complete audit.** Six source behaviors/configurations are confirmed, but Z-01, Z-04, and Z-05 require product or release-policy decisions before being classified as defects. Z-02, Z-03, and Z-06 are actionable source defects/risks. Runtime and device verification remain outstanding.
 
 **No application code was changed. No pull request was opened.**
