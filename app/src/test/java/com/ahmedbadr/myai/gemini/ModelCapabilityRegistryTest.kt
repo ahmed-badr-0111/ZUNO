@@ -3,6 +3,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelCapabilityRegistryTest {
+
+ @Test fun editingLiveVoiceTranscriptFallsBackToSelectedChatModel(){
+  assertEquals(
+   "gemini-3.5-flash-lite",
+   ModelCapabilityRegistry.resolveChatModelId("gemini-3.8-live", "gemini-3.5-flash-lite")
+  )
+ }
+
+ @Test fun editingRegularChatMessageKeepsItsSupportedModel(){
+  assertEquals(
+   "gemini-3.8-flash",
+   ModelCapabilityRegistry.resolveChatModelId("gemini-3.8-flash", "gemini-3.5-flash-lite")
+  )
+ }
  @Test fun existingFlashLiteDefaultsRemainCorrect(){
   val c=ModelCapabilityRegistry.require("gemini-3.5-flash-lite")
   assertEquals(listOf("minimal","low","medium","high"),c.thinkingLevels)
