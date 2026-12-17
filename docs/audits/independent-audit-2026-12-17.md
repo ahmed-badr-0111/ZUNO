@@ -181,4 +181,14 @@ The persistence boundary is now clearer from the repository implementation: `Gem
 
 **Assessment:** This is a confirmed recovery/UX gap after process death, not a regression in the already-merged Activity-rotation fix. The current code does not delete the persisted user turn or its saved attachments during this path. It also does not persist streamed partial text automatically, consistent with the existing explicit-save-only policy. Do not claim the in-flight HTTP request or partial text survives process death.
 
-**Next decision required before implementation:** Decide whether the intended product behavior is (A) keep the current fresh-launch model and add a clear "generation interrupted — retry" state for the latest unanswered user turn, or (B) additionally restore the last selected conversation on process restart. Any retry affordance must reuse the persisted user turn without appending a duplicate and must preserve its original per-message generation settings. No application code, schema, Gradle configuration, workflow, PR, or merge was changed as part of this inspection.
+**User decision (2026-12-17): Option A approved.** Keep the fresh-launch model; do not restore the last selected conversation automatically.
+
+**Implementation on branch `fix/retry-interrupted-generation`:**
+- Detect a conversation whose final stored turn is an unanswered user message, or whose final model message is explicitly marked `partial`.
+- Show an in-chat "Response interrupted" notice and Retry action when that conversation is reopened from history.
+- Retry through `GeminiChatRepository.retryLastMessage()`, which reuses the stored user turn rather than appending a duplicate.
+- Reuse the saved user message's model ID, generation-settings snapshot, and attachment metadata. The currently selected API account is used because account IDs are not persisted with messages.
+- Add JVM regression tests for unanswered user turns, saved partial replies, completed replies, empty chats, and latest-turn selection.
+- No Room schema, automatic conversation restoration, or automatic partial-text persistence is introduced.
+
+**Verification status:** Implementation committed to the feature branch; PR and CI verification pending. Do not mark complete until CI and review are successful and the change is merged with user approval.
