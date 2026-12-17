@@ -503,3 +503,55 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** No production code was changed in this source review.
+
+
+## Chat composer keyboard inset fix — 2026-12-17
+
+**Status: implemented on `fix/chat-composer-ime-insets`; PR review and CI pending; not merged. User reproduced the issue on-device:** with the keyboard open, a small part of the composer row/send controls is obscured.
+
+### Minimal source change
+
+- Added Compose `consumeWindowInsets` and `imePadding` to the chat content `Column`, immediately after applying the `Scaffold` `innerPadding`.
+- Explicitly consume the already-applied Scaffold padding before applying the IME inset. This prevents the system-bar padding from being counted again while allowing the chat column to resize above the keyboard.
+- Kept the change scoped to the chat content container. Settings layout, `MainActivity` window configuration, message rendering, and composer behavior are unchanged.
+- The existing weighted `LazyColumn` remains the flexible region, so it should yield vertical space while the composer stays reachable.
+
+### Verification still required
+
+- Run the repository CI and inspect the final branch diff.
+- User device test on the same Android 15 Xiaomi device: open keyboard in a new chat and long chat; verify full composer row and send button are visible; expand the draft to multiple lines; dismiss keyboard and verify no persistent bottom gap.
+- Also test chat/settings switching and ensure no regression in settings layout.
+
+**Current decision:** no merge until CI succeeds, the user confirms the build/device behavior, and separately authorizes merge. Android instrumentation tests must be reported according to actual workflow results; they are not assumed to have run.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini non-streaming thought-part filtering | **Completed — PR #16 merged; post-merge workflow #59 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE framing | No confirmed defect; transport-level regression coverage is missing. | Defer unless separately approved. |
+| Edge-to-edge / keyboard insets | **User reproduced partial composer obstruction; minimal IME inset fix implemented on feature branch.** | CI, diff review, and user device verification; merge requires separate approval. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer absent a concrete size/startup/release-hardening requirement. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.**
+
+
+### Follow-up: PR #17 reproduced a layout regression — 2026-12-17
+
+**User device result:** the composer jumps substantially upward when it receives focus and the keyboard opens. This is a confirmed regression in the first PR #17 implementation; that implementation is not acceptable and must not be merged.
+
+**Revised hypothesis and change on the same feature branch:** the chat content was receiving an IME inset through Compose while the window/OS was also changing the available content area. To avoid applying the keyboard movement twice, remove the chat-level `imePadding()` and `consumeWindowInsets(innerPadding)`, restore the original Scaffold content padding, and explicitly set the Activity soft-input mode to `adjustResize`. This delegates keyboard-driven window resizing to one mechanism rather than adding a second Compose padding layer.
+
+**Verification still required:** inspect the updated diff; CI Release build/JVM tests; user device test on the same Android 15 Xiaomi phone for (1) normal focus/open keyboard, (2) multiline composer, (3) long chat, (4) keyboard dismissal/no bottom gap, and (5) chat/Settings switching. This is a hypothesis-driven correction, not a verified fix until device confirmation. Android instrumentation remains unclaimed unless CI actually runs it.
+
+**Merge gate:** PR #17 remains unmerged. User confirmation of the new APK behavior and separate explicit merge authorization are still required.
+
+
+### Second device result and revised inset placement — 2026-12-17
+
+**User device result for the adjustResize-only revision:** the composer now stays at the bottom in both states, and the keyboard covers it. Therefore, `adjustResize` by itself did not provide a usable IME-aware content boundary on the user's Android 15 device. The second revision is also not acceptable as a fix.
+
+**Next targeted change:** retain explicit `adjustResize` and move Compose IME handling to the outer `Scaffold` boundary (`Scaffold(modifier = Modifier.imePadding())`) instead of applying it to the inner chat `Column`. This makes the Scaffold itself lay out within the IME-adjusted area, so its weighted message list and bottom composer share the reduced height; it avoids directly padding/moving only the inner chat column. This is a testable hypothesis, not a verified fix.
+
+**Required device verification:** confirm the composer is immediately above the keyboard, does not jump to an excessive height, remains usable with multiline drafts and long chats, and returns to the normal bottom position after keyboard dismissal. CI success alone does not establish this behavior. No merge until user confirms the new APK and separately authorizes merge.
