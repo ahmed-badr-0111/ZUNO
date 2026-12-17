@@ -19,6 +19,24 @@ class GeminiStreamParserTest {
     }
 
     @Test
+    fun completeResponseExcludesThoughtPartsAndKeepsVisibleText() {
+        val response = """{"candidates":[{"content":{"parts":[{"text":"Visible start "},{"text":"private thought","thought":true},{"text":"visible end"}]}}]}"""
+
+        val text = GeminiGenerateContentClient().parseCompleteResponse(response)
+
+        assertEquals("Visible start visible end", text)
+    }
+
+    @Test
+    fun completeResponsePreservesTextWhenThoughtMarkerIsAbsent() {
+        val response = """{"candidates":[{"content":{"parts":[{"text":"Hello "},{"text":"ordinary response"}]}}]}"""
+
+        val text = GeminiGenerateContentClient().parseCompleteResponse(response)
+
+        assertEquals("Hello ordinary response", text)
+    }
+
+    @Test
     fun recognizesFinalCandidateChunk() {
         val chunk = GeminiStreamParser.parse(
             """{"candidates":[{"content":{"parts":[{"text":"Done"}]},"finishReason":"STOP"}]}"""
@@ -48,6 +66,7 @@ class GeminiStreamParserTest {
         assertEquals("SAFETY", chunk.errorMessage)
         assertEquals("", chunk.text)
     }
+
     @Test
     fun extractsTokenUsageFromFinalChunk() {
         val chunk = GeminiStreamParser.parse(
@@ -72,5 +91,4 @@ class GeminiStreamParserTest {
         assertTrue(chunk.finished)
         assertEquals(100, chunk.usage?.totalTokenCount)
     }
-
 }
