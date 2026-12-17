@@ -87,17 +87,9 @@ class SmartApiPool(context: Context) {
         val now = System.currentTimeMillis()
         val scope = if (httpStatus == 401) ACCOUNT_SCOPE else modelId
         val state = readState(accountId, scope)
-        val cooldown = when (httpStatus) {
-            401 -> 24L * 60L * 60L
-            403 -> 30L * 60L
-            429 -> (retryAfterSeconds ?: 60L).coerceIn(1L, 24L * 60L * 60L)
-            500, 502, 503, 504 -> 30L
-            else -> 0L
-        }
-        if (httpStatus == 401) {
-            state.put("blockedUntil", Long.MAX_VALUE)
-        } else if (cooldown > 0L) {
-            state.put("blockedUntil", now + cooldown * 1000L)
+        val blockedUntil = apiPoolBlockedUntil(httpStatus, now, retryAfterSeconds)
+        if (blockedUntil > 0L) {
+            state.put("blockedUntil", blockedUntil)
         }
         state.put("lastStatus", httpStatus)
         state.put("failures", state.optInt("failures", 0) + 1)
@@ -140,9 +132,24 @@ class SmartApiPool(context: Context) {
             readState(accountId, modelId).optLong("blockedUntil", 0L)
         )
 
-    private fun readState(accountId: String, scope: String): JSONObject =
-        runCatching { JSONObject(preferences.getString(stateKey(accountId, scope), null).orEmpty()) }
-            .getOrDefault(JSONObject())
+    private fun readState(accountId: String, scope: String): JSONObject {
+        val state = runCatching {
+            JSONObject(preferences.getString(stateKey(accountId, scope), null).orEmpty())
+        }.getOrDefault(JSONObject())
+        if (scope == ACCOUNT_SCOPE) {
+            val migratedUntil = migrateLegacy401BlockUntil(
+                lastStatus = state.optInt("lastStatus"),
+                blockedUntil = state.optLong("blockedUntil", 0L),
+                lastFailureAt = state.optLong("lastFailureAt", 0L),
+                nowMillis = System.currentTimeMillis()
+            )
+            if (migratedUntil != null) {
+                state.put("blockedUntil", migratedUntil)
+                preferences.edit().putString(stateKey(accountId, scope), state.toString()).apply()
+            }
+        }
+        return state
+    }
 
     private fun stateKey(accountId: String, scope: String) = "state_${accountId}_${scope}"
     private fun cursorKey() = "cursor_global"
