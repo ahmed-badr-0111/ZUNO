@@ -132,3 +132,17 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 **Test strategy proposal:** First add a small JVM-testable generation-state/operation abstraction if it can verify ownership, cancellation, completion, and partial-response state without Android UI dependencies. That test does not prove Activity recreation. A single focused Activity-recreation instrumentation test would ultimately be the only direct automated proof of the rotation behavior; do not add Compose UI test infrastructure or run emulator Actions until the proposed scope and cost are approved.
 
 **Current status:** Source cause and cancellation chain are confirmed; proposed fix is not implemented; device reproduction and Activity-recreation test remain pending. No app source, Gradle file, manifest, or workflow was modified.
+
+
+## Generation lifecycle implementation update — 2026-12-17
+
+**Status: code implemented on audit branch; CI/device verification pending.**
+
+- Replaced the composition-owned generation job with an Activity-retained `GenerationViewModel` owner. The ViewModel owns its coroutine scope, active send job, selected conversation ID, sending flag, accumulated stream text, retry context, partial-save state, generation error, and memory-suggestion status.
+- Moved draft-send preparation and regeneration preparation into the same retained owner scope so those steps are not cancelled merely because the screen composition is recreated.
+- Kept the existing Gemini repository methods, retry/partial-save behavior, image attachment storage, and API-key ownership unchanged. The ViewModel receives the existing repositories/services through a small factory; no dependency-injection redesign was introduced.
+- `MainActivity` and the manifest were not changed. The implementation relies on the standard Activity ViewModelStore retention behavior during configuration recreation.
+- Added this audit branch to the Android build workflow push filter so the normal JVM unit-test + signed release build can validate this branch. The workflow's emulator/instrumentation step remains opt-in and was not enabled.
+- No process-death continuity is claimed: the ViewModel scope and active HTTP stream do not survive process death. The existing fresh-launch behavior remains; a process-death recovery/retry affordance is still an explicit unresolved follow-up and must not be marked complete.
+- Device verification requested from the user: start a long response, rotate the phone while text is streaming, confirm the same conversation remains selected and the response continues without restarting; then stop a second response after rotation and confirm partial text can still be saved or retried. These tests require no emulator.
+- **Not yet complete:** CI build/JVM tests, phone rotation test, phone stop/partial-save/retry test. No PR opened; `main` unchanged.
