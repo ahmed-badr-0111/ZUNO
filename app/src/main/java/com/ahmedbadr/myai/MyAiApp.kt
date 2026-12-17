@@ -863,6 +863,7 @@ fun MyAiApp() {
             ?: flowOf(emptyList<MessageEntity>())
     }
     val messages by messagesFlow.collectAsState(initial = emptyList())
+    val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
     fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
@@ -969,6 +970,25 @@ fun MyAiApp() {
                 errorText = error.message ?: "Unable to regenerate this response."
             }
         }
+    }
+
+    fun retryInterruptedMessage(userMessage: MessageEntity) {
+        val accountId = selectedAccountId ?: return
+        if (isSending || selectedConversationId != userMessage.conversationId) return
+        val modelId = userMessage.modelId
+            ?.takeIf { ModelCapabilityRegistry.find(it) != null }
+            ?: selectedModelId
+        val retry = RetryContext(
+            conversationId = userMessage.conversationId,
+            accountId = accountId,
+            modelId = modelId,
+            message = userMessage.content,
+            settings = ModelSettingsCodec.decode(modelId, userMessage.generationSettingsJson),
+            attachmentsJson = userMessage.attachmentsJson
+        )
+        retryContext = retry
+        errorText = null
+        startStreaming(retry, retry = true)
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1182,6 +1202,31 @@ fun MyAiApp() {
                                         enabled = !isSending,
                                         onClick = { showSettings = true }
                                     ) { Text("Open Settings") }
+                                }
+                            }
+                        }
+
+                        if (!isSending && interruptedUserMessage != null &&
+                            retryContext?.conversationId != interruptedUserMessage.conversationId
+                        ) {
+                            val interrupted = interruptedUserMessage
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "The last reply was not completed. Retry the saved message without duplicating it.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    Button(
+                                        enabled = selectedAccountId != null && !isSending,
+                                        onClick = { retryInterruptedMessage(interrupted) }
+                                    ) { Text("Retry") }
                                 }
                             }
                         }
