@@ -465,3 +465,41 @@ Reviewed `GeminiGenerateContentClient.stream()`, `GeminiStreamParser.parse()`, a
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** No production code was changed in this SSE review.
+
+
+## Edge-to-edge and keyboard inset source review — 2026-12-17
+
+**Status: source-confirmed IME inset handling gap; user-visible impact still requires device verification. No code changed.**
+
+### Findings
+
+- `app/build.gradle.kts` targets SDK 36 and uses Material 3 Compose.
+- `MainActivity.onCreate()` calls `WindowCompat.setDecorFitsSystemWindows(window, true)` and assigns black status/navigation bar colors. Android 15+ enforces edge-to-edge for apps targeting SDK 35+, and the platform documents `setDecorFitsSystemWindows` and status-bar color setters as deprecated/disabled in that environment. Those calls therefore do not establish the intended non-edge-to-edge layout on modern Android.
+- The main chat screen uses a Material 3 `Scaffold` with its default `contentWindowInsets`, then applies the returned `innerPadding` to the screen `Column`. This provides the scaffold's configured system-bar insets.
+- The composer is inside that content `Column`, but the reviewed `MyAiApp.kt` has no explicit `WindowInsets.ime`, `Modifier.imePadding()`, or equivalent keyboard-inset handling. Material 3's default component insets do not automatically account for IME insets; the platform documentation exposes `imePadding()` as the dedicated way to move/rescale content with the on-screen keyboard.
+- The current source therefore has a credible risk that the composer or send control may be covered by the keyboard on Android 15/16 edge-to-edge devices. This is not yet classified as a reproduced UI defect because keyboard/window behavior can vary by device, navigation mode, and window soft-input configuration.
+
+References: [Android 15 edge-to-edge behavior](https://developer.android.com/about/versions/15/behavior-changes-15), [Compose window-inset handling](https://developer.android.com/develop/ui/compose/system/insets-ui), and [Material 3 inset guidance](https://developer.android.com/develop/ui/compose/system/material-insets).
+
+### Required verification before proposing a UI fix
+
+On an Android 15/16 device, test both gesture and three-button navigation if available:
+1. Open a new chat, focus the message composer, and open the keyboard.
+2. Confirm the complete composer row and send button remain visible above the keyboard.
+3. Type a multi-line draft until the composer expands; confirm the final line and send control remain reachable.
+4. Repeat in a long conversation and after switching between chat and Settings.
+5. Dismiss the keyboard and confirm the content returns without a persistent bottom gap.
+
+**Decision:** Keep this as a source-confirmed inset-handling gap with device impact pending. Do not add `imePadding()` blindly: first verify whether the current device actually obscures the composer, then place the minimal inset modifier at the correct root/container without double-applying the Scaffold's system-bar padding.
+
+### Updated audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini non-streaming thought-part filtering | **Completed — PR #16 merged; workflow #59 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE framing | No confirmed defect; transport-level regression coverage is missing. | Defer unless the user approves a pure helper plus deterministic JVM tests. |
+| Edge-to-edge / keyboard insets | **Source-confirmed missing explicit IME handling; device impact pending.** | Verify composer visibility on Android 15/16 before proposing the smallest layout fix. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer absent a concrete size/startup/release-hardening requirement. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.** No production code was changed in this source review.
