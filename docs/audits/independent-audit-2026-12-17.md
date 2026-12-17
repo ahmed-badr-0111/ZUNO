@@ -230,7 +230,7 @@ Evidence reviewed on `main` after PR #13:
 
 | Item | Current assessment | Next action |
 |---|---|---|
-| Image attachment orphan cleanup | Source-confirmed gap; see section above. | Review the minimal startup reconciliation proposal before implementation. |
+| Image attachment orphan cleanup | **Implementation in PR #14; CI and review pending.** | Verify JVM tests and signed Release build, then request user review; do not merge without separate approval. |
 | Z-05 — release shrinking disabled | Confirmed build configuration, not a functional defect by itself. | Keep unchanged unless APK size, reverse-engineering resistance, or release policy supplies a concrete requirement; compare release artifacts before any R8 change. |
 | Gemini Live voice lifecycle/races | Source contains explicit stop paths for Activity backgrounding, selected-conversation changes, explicit end-call, setup/session timeout, and audio focus loss. JVM tests cover protocol parsing and bounded audio framing, but do not exercise Android audio resource races. No race is confirmed by current source-only evidence. | Continue targeted review of start/mute/stop concurrency and lifecycle behavior; require device reproduction before classifying a user-visible defect. |
 | Gemini stream protocol edge cases | Parser and client have focused unit tests for visible text, thought filtering, final chunks, API errors, prompt blocking, usage metadata, and SSE completion. | Inspect untested multi-candidate/finish-reason and truncated-SSE cases; do not change behavior without an API-contract reason and regression fixture. |
