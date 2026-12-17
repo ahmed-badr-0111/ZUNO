@@ -97,6 +97,23 @@ class SmartApiPool(context: Context) {
         preferences.edit().putString(stateKey(accountId, scope), state.toString()).apply()
     }
 
+    /**
+     * A newly stored credential makes only the account-wide HTTP 401 lock stale.
+     * Model-specific cooldowns (including HTTP 429) and counters are preserved.
+     */
+    @Synchronized
+    fun clearInvalidApiKeyBlock(accountId: String): Boolean {
+        val state = readState(accountId, ACCOUNT_SCOPE)
+        if (!shouldClearInvalidApiKeyBlock(state.optInt("lastStatus"))) return false
+        state.remove("blockedUntil")
+        state.put("lastStatus", 0)
+        state.put("credentialUpdatedAt", System.currentTimeMillis())
+        preferences.edit()
+            .putString(stateKey(accountId, ACCOUNT_SCOPE), state.toString())
+            .apply()
+        return true
+    }
+
     fun status(accountId: String, modelId: String): String {
         val accountState = readState(accountId, ACCOUNT_SCOPE)
         val modelState = readState(accountId, modelId)
