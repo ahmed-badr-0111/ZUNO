@@ -1287,10 +1287,12 @@ fun MyAiApp() {
                                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                     },
                                     onEdit = {
+                                        imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                        val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                                         editingMessageId = message.id
                                         draft = message.content
-                                        selectedImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                                        editingOriginalImageNames = selectedImages.map { it.fileName }.toSet()
+                                        selectedImages = originalImages
+                                        editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
                                     },
                                     onRegenerate = { previousUserMessage?.let(::startRegenerating) },
                                     onShare = { sharedText ->
