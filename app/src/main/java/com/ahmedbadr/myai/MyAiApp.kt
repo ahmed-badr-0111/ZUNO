@@ -134,6 +134,7 @@ import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
+import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
 import com.ahmedbadr.myai.gemini.imagesToDeleteAfterEditSave
 import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
@@ -846,6 +847,21 @@ fun MyAiApp() {
     LaunchedEffect(conversations) {
         if (conversations != null) {
             localData.ensureGeneratedConversationTitles()
+        }
+    }
+
+    LaunchedEffect(conversations != null) {
+        if (conversations != null) {
+            runCatching {
+                val referencedImageNames = localData.snapshotConversations()
+                    .flatMap { it.messages }
+                    .flatMap { message ->
+                        message.attachmentsJson?.let { json -> imageStore.decodeMetadata(json) }.orEmpty()
+                    }
+                    .map { it.fileName }
+                    .toSet()
+                imageStore.cleanupOrphanedImages(referencedImageNames)
+            }
         }
     }
     LaunchedEffect(accounts) {
@@ -2000,13 +2016,17 @@ fun MyAiApp() {
                         showDeleteConversationDialog = false
                         if (deletingId != null) {
                             scope.launch {
-                                val deletingMessages = localData.observeMessages(deletingId).first()
-                                deletingMessages.forEach { stored ->
-                                    if (!stored.attachmentsJson.isNullOrBlank()) {
-                                        runCatching { imageStore.delete(imageStore.decodeMetadata(stored.attachmentsJson)) }
+                                deletePersistedRecordThenCleanup(
+                                    deleteRecord = { localData.deleteConversation(deletingId) },
+                                    cleanup = { deletedMessages ->
+                                        val images = deletedMessages.flatMap { stored ->
+                                            stored.attachmentsJson?.let { json ->
+                                                runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                                            }.orEmpty()
+                                        }.distinctBy { it.fileName }
+                                        runCatching { imageStore.delete(images) }
                                     }
-                                }
-                                localData.deleteConversation(deletingId)
+                                )
                                 val remaining = localData.observeConversations().first()
                                 selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
                             }

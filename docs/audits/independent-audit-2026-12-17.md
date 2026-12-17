@@ -230,7 +230,7 @@ Evidence reviewed on `main` after PR #13:
 
 | Item | Current assessment | Next action |
 |---|---|---|
-| Image attachment orphan cleanup | Source-confirmed gap; see section above. | Review the minimal startup reconciliation proposal before implementation. |
+| Image attachment orphan cleanup | **Implementation in PR #14; CI and review pending.** | Verify JVM tests and signed Release build, then request user review; do not merge without separate approval. |
 | Z-05 — release shrinking disabled | Confirmed build configuration, not a functional defect by itself. | Keep unchanged unless APK size, reverse-engineering resistance, or release policy supplies a concrete requirement; compare release artifacts before any R8 change. |
 | Gemini Live voice lifecycle/races | Source contains explicit stop paths for Activity backgrounding, selected-conversation changes, explicit end-call, setup/session timeout, and audio focus loss. JVM tests cover protocol parsing and bounded audio framing, but do not exercise Android audio resource races. No race is confirmed by current source-only evidence. | Continue targeted review of start/mute/stop concurrency and lifecycle behavior; require device reproduction before classifying a user-visible defect. |
 | Gemini stream protocol edge cases | Parser and client have focused unit tests for visible text, thought filtering, final chunks, API errors, prompt blocking, usage metadata, and SSE completion. | Inspect untested multi-candidate/finish-reason and truncated-SSE cases; do not change behavior without an API-contract reason and regression fixture. |
@@ -245,3 +245,18 @@ Evidence reviewed on `main` after PR #13:
 - If the process is killed or the database deletion fails after the image files have been removed, the conversation can remain in Room while some or all of its referenced attachment files are missing. This is the unsafe direction for a non-transactional database/filesystem operation.
 - **Recommended ordering:** first commit the Room conversation deletion, then best-effort delete the collected image files. If the process dies after the Room commit, the result is only orphaned files, which the proposed startup reconciliation can safely remove; it will not leave a live conversation pointing at deleted images.
 - This should be handled together with orphan-file reconciliation, with regression tests for both ordering and referenced-file preservation. No source code was changed.
+
+
+## Image attachment cleanup implementation — 2026-12-17
+
+**Status: implementation verified; CI successful and user device test confirmed; awaiting review/merge approval.**
+
+User approved the focused correction after source review. The implementation on branch `fix/image-attachment-orphan-cleanup` is scoped to the two confirmed lifecycle hazards:
+
+- Conversation deletion now reads and returns its message metadata while deleting the Room conversation inside a Room transaction. The UI removes image files only after that database operation succeeds. If Room deletion throws or the process stops before its commit, the files are not touched; if the process stops after commit, any remaining files are harmless orphans.
+- Startup reconciliation runs only after the conversation stream has delivered its initial non-null state. It derives referenced filenames from persisted conversation messages and asks the image store to remove only unreferenced, app-generated UUID `.img` files older than a 24-hour grace period. If any stored attachment metadata cannot be decoded, that startup sweep is skipped rather than risking deletion of a referenced file. Unexpected filenames are not eligible, and cleanup is best-effort on `Dispatchers.IO`.
+- The age grace period protects newly copied images whose message metadata has not yet been committed and prevents startup cleanup from racing with a current draft/import operation. This is deliberately conservative: a stale orphan younger than 24 hours remains until a later app start.
+- JVM tests cover preserving referenced files, ignoring recent files and unexpected filenames, selecting an old orphan, database-before-files ordering, and skipping cleanup when the database deletion fails.
+- The Android build workflow push filter includes this branch so the regular JVM tests and signed Release APK build can run. Instrumentation remains opt-in and will not be described as passed unless actually run.
+
+**Verification:** GitHub Actions PR workflow #48 completed successfully, including JVM unit tests and signed Release APK build; opt-in Android instrumentation tests were skipped. User confirmed the Release build succeeded and the app works well on their device. No merge to `main` has been authorized or performed.

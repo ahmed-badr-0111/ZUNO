@@ -200,9 +200,11 @@ class LocalDataRepository(
         )
     }
 
-    suspend fun deleteConversation(conversationId: String) {
-        // The foreign-key CASCADE removes the conversation's messages as well.
+    suspend fun deleteConversation(conversationId: String): List<MessageEntity> = database.withTransaction {
+        // Capture attachment metadata and commit the Room deletion before any file is removed.
+        val messages = database.messageDao().getForConversation(conversationId)
         database.conversationDao().deleteById(conversationId)
+        messages
     }
 }
 

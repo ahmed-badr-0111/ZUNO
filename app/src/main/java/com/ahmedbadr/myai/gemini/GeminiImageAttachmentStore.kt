@@ -129,6 +129,22 @@ class GeminiImageAttachmentStore(context: Context) {
         return file.readBytes()
     }
 
+    /** Removes only old UUID image files that are not referenced by persisted messages. */
+    suspend fun cleanupOrphanedImages(
+        referencedFileNames: Set<String>,
+        nowMillis: Long = System.currentTimeMillis(),
+        minimumAgeMillis: Long = 24L * 60L * 60L * 1000L
+    ): Int = withContext(Dispatchers.IO) {
+        require(minimumAgeMillis >= 0L)
+        val candidates = eligibleOrphanImageFiles(
+            files = directory.listFiles()?.toList().orEmpty(),
+            referencedNames = referencedFileNames,
+            nowMillis = nowMillis,
+            minimumAgeMillis = minimumAgeMillis
+        )
+        candidates.count { file -> runCatching { file.delete() }.getOrDefault(false) }
+    }
+
     fun delete(images: List<StoredGeminiImage>) {
         images.forEach { image ->
             val file = File(directory, image.fileName)
