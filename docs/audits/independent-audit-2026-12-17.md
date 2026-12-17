@@ -10,15 +10,15 @@
 
 ## 1. Executive summary
 
-The audit combines the original independent review, implementation history through PR #17, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source.
+The audit combines the original independent review, implementation history through PR #18, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source.
 
-The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, conversation switching, and UI state handling. Other claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
+The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, conversation switching, and UI state handling. PR #18 has now resolved G-09 and G-10; the remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
 ### Current state at a glance
 
 | Area | Current status |
 |---|---|
-| PRs #7–#17 listed in the completion register | Merged; recorded as completed with the available CI/device evidence |
+| PRs #7–#18 listed in the completion register | Merged; recorded as completed with the available CI/device evidence |
 | New findings from the two Gemini reviews | Source review completed; fixes not started |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
@@ -42,7 +42,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 ## 3. New findings from the two Gemini reviews
 
-Reviewed against `main` on 2026-12-17. File paths below are repository-relative. These findings have not been fixed.
+Reviewed against `main` on 2026-12-17. File paths below are repository-relative. G-09 and G-10 were subsequently fixed and merged in PR #18; the other findings remain open.
 
 ### 3.1 Chat history and API-account failover
 
@@ -70,8 +70,8 @@ Reviewed against `main` on 2026-12-17. File paths below are repository-relative.
 
 | ID | Priority | Finding | Source evidence and assessment |
 |---|---|---|---|
-| G-09 | Medium | **A cancelled generation can clear state belonging to a newer generation.** | `GenerationViewModel.startStreaming()` cancels `activeJob`, starts a replacement job, and each job's `finally` unconditionally sets `isSending=false` and `activeJob=null`. An older cancelled job can therefore finish after a newer job has been installed and clear the newer job's state. The pre-stream preparation in `startSendingDraft()` also runs before `startStreaming()` sets `isSending`. Add an identity check such as `if (activeJob === currentJob)` and test overlapping start/cancel/finally ordering. |
-| G-10 | High | **Selecting a conversation from the drawer changes only the selected ID and leaves editing/draft/retry state behind.** | The drawer's `onSelect` currently sets `selectedConversationId = id` and closes the drawer. It does not clear `editingMessageId`, draft text, selected images, original-image tracking, or the generation owner's retry context. A saved partial/error retry or an active edit can consequently remain visible after changing conversations; an edit can target a message from the previous conversation. Reset or explicitly transfer conversation-scoped UI state when selection changes. |
+| G-09 | Medium | **A cancelled generation can clear state belonging to a newer generation.** | `GenerationViewModel.startStreaming()` cancels `activeJob`, starts a replacement job, and each job's `finally` unconditionally sets `isSending=false` and `activeJob=null`. An older cancelled job can therefore finish after a newer job has been installed and clear the newer job's state. The pre-stream preparation in `startSendingDraft()` also runs before `startStreaming()` sets `isSending`. **Resolved in PR #18** (`6920062f`): added per-run ownership tokens, lazy job assignment before start, and ownership guards around stream/finalizer state writes. JVM ownership regression tests were added. The user confirmed the updated app builds and launches successfully; CI for the merge commit is queued at this audit update. |
+| G-10 | High | **Selecting a conversation from the drawer changes only the selected ID and leaves editing/draft/retry state behind.** | The drawer's `onSelect` currently sets `selectedConversationId = id` and closes the drawer. It does not clear `editingMessageId`, draft text, selected images, original-image tracking, or the generation owner's retry context. A saved partial/error retry or an active edit can consequently remain visible after changing conversations; an edit can target a message from the previous conversation. **Resolved in PR #18** (`6920062f`): conversation selection now discards temporary draft attachments safely, clears draft/edit/original-image/retry/partial/error state, and blocks drawer navigation while send preparation is in progress. The user confirmed the updated app builds and launches successfully; a dedicated device confirmation of every chat-switch/edit edge case is not recorded. |
 | G-11 | Medium | **The edit-send path trusts the source message's model ID without checking chat-model capability.** | `startSendingDraft()` uses `sourceMessage?.modelId ?: selectedModelId` and may pass that ID to `ModelCapabilityRegistry.defaultSettings()`. Live Voice transcript messages are stored with `GeminiLiveVoiceClient.MODEL_ID`, which is not a normal chat model. The interrupted-retry path already guards the model ID with `ModelCapabilityRegistry.find(it) != null`, but the edit path does not. Apply the same safe fallback and add a Live Voice transcript edit test. |
 | G-12 | Medium | **Saving a partial response does not clear the transient streaming text.** | `GenerationViewModel.savePartialResponse()` persists the partial response and sets `partialSaved=true`, but leaves `streamingText` populated. The saved message and the still-rendered `StreamingBubble` can show the same content together. Clear or reconcile the transient bubble after persistence succeeds; test both success and failure. |
 | G-13 | Medium | **Live Voice connecting state can remain stuck on an early lifecycle return.** | In the Live Voice launch effect, `isLiveVoiceConnecting` becomes true before the second foreground-state check. If the app leaves the foreground at that check, the coroutine returns without resetting the flag; that early-return path has no surrounding `finally` that clears it. Ensure every exit after setting the flag resets it. |
@@ -104,7 +104,7 @@ Reviewed against `main` on 2026-12-17. File paths below are repository-relative.
 These are not silently promoted to confirmed runtime defects:
 
 1. **G-01 history-role failure:** add a unit test with an image-only user turn whose attachment is omitted by the context budget, followed by a model response. Assert the exact roles and serialized request. If possible, validate against a captured Gemini request/response.
-2. **G-09 generation overlap:** add a deterministic coroutine test in which job A is cancelled, job B is installed, and job A's `finally` executes afterward. Confirm job B remains marked active.
+2. **G-09 generation overlap:** the ownership guard and JVM regression coverage were added in PR #18. The test suite models an older run's finalizer after a newer run takes ownership; broader coroutine scheduling stress coverage remains a possible future enhancement, not an active fix request.
 3. **G-14 service-instance recreation:** test that a generation continuing across Activity recreation and the newly composed Settings UI observe consistent API-pool and usage state. No Activity leak has been established in the inspected classes.
 4. **G-05/G-06 audio routing and restoration:** test wired headset, Bluetooth, earpiece, loudspeaker, and connection failure before audio startup. Confirm another app's/current device route is not overwritten by stale state.
 5. **G-07 Retry-After:** capture a WebSocket handshake failure containing the header and verify the resulting cooldown duration.
@@ -134,11 +134,13 @@ This register is the single source of truth for completed audit items. Do not re
 | Live Voice start/mute/stop lifecycle races (LV-01/LV-02) | **Completed** | PR [#15](https://github.com/ahmed-badr-0111/ZUNO/pull/15), merge `2d87b560`; workflow #55 passed and user confirmed phone test. Android instrumentation was skipped. |
 | Non-streaming Gemini thought-part filtering | **Completed** | PR [#16](https://github.com/ahmed-badr-0111/ZUNO/pull/16), merge `37b3dbf0`; workflow #59 passed and user confirmed phone test. |
 | Chat composer keyboard/IME behavior | **Completed** | PR [#17](https://github.com/ahmed-badr-0111/ZUNO/pull/17), merge `4bd752f2`; workflow #50116173930 passed and user confirmed final build/device behavior. Final fix retains `adjustResize` and applies `imePadding()` to the outer Scaffold. Two rejected intermediate layouts are historical only. |
+| Generation ownership and conversation-switch state cleanup (G-09/G-10) | **Completed** | PR [#18](https://github.com/ahmed-badr-0111/ZUNO/pull/18), squash merge `6920062f`; user confirmed successful build and app launch. JVM ownership regression tests were added. Merge-commit CI run #66 was **queued** when this audit update was made; no emulator/instrumentation test is claimed. |
 
 ### Verification caveats
 
 - Android instrumentation tests are opt-in in the CI workflow. Where the recorded PR workflow skipped them, they are **not** described as passed.
 - User-confirmed device tests are separate from automated CI results.
+- For PR #18, the user confirmed the build succeeded and the app launched successfully. GitHub Actions run #66 for merge commit `6920062f` was queued at the time of this update; its result is not yet known. No emulator or Android instrumentation test is claimed.
 - PR #17's final keyboard placement is the accepted fix; do not reopen its rejected intermediate implementations.
 
 ---
@@ -190,7 +192,7 @@ Only unresolved work appears here. Completed items above are excluded.
 |---|---|---|
 | G-01–G-04 — chat history and account failover | Source-confirmed defects/risks; no fix started. | Design minimal corrections and deterministic tests; preserve per-account error classification. |
 | G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | Source-confirmed gaps; no fix started. | Agree desired audio routing, then add focused tests for restoration/header/token handling. |
-| G-09–G-14 — generation state, conversation switching, Live Voice editing, service instances | Source-confirmed state risks; some runtime interleavings still need tests. | Reproduce/test first, then propose the smallest isolated changes. |
+| G-11–G-14 — Live Voice editing, connecting state, service instances | Source-confirmed risks remain open. | Reproduce/test first, then propose the smallest isolated changes. |
 | G-15–G-19 — Settings errors, model disclosure, TTS accounting, image deletion, import cancellation | Source-confirmed UI/IO/cleanup issues or accounting risk; no fix started. | Add focused UI/coroutine tests and correct error/IO/cancellation handling. |
 | G-20–G-24 — rendering and conversation-list performance | Source-confirmed repeated work; user-visible impact unmeasured. | Profile long chats and active streaming before prioritizing implementation. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
