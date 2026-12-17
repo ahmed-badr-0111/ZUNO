@@ -254,16 +254,16 @@ class GeminiChatRepository(
         val loadedImageBytes = mutableListOf<ByteArray>()
 
         try {
-            val turns = storedMessages.mapIndexedNotNull { turnIndex, stored ->
+            val turns = storedMessages.mapIndexedNotNull turn@{ turnIndex, stored ->
                 val role = when (stored.role.lowercase()) {
                     "user" -> "user"
                     "model", "assistant" -> "model"
                     else -> null
-                } ?: return@mapIndexedNotNull null
+                } ?: return@turn null
 
-                val images = metadataByTurn[turnIndex].mapIndexedNotNull { imageIndex, image ->
+                val images = metadataByTurn[turnIndex].mapIndexedNotNull image@{ imageIndex, image ->
                     val reference = GeminiImageReference(turnIndex, imageIndex)
-                    if (reference !in selection.selected) return@mapIndexedNotNull null
+                    if (reference !in selection.selected) return@image null
                     val bytes = imageStoreForHistory!!.read(image)
                     if (bytes.size.toLong() != image.sizeBytes) {
                         bytes.fill(0)
@@ -283,7 +283,7 @@ class GeminiChatRepository(
                     val note = "App context note: ${selection.omittedCount} saved image attachment(s) were not included in this request because the image context is limited to four images and 12 MB total. The original attachments remain saved in chat history."
                     val latestUserTurn = turns[latestUserIndex]
                     turns[latestUserIndex] = latestUserTurn.copy(
-                        text = listOf(latestUserTurn.text, note).filter { it.isNotBlank() }.joinToString("\\n\\n")
+                        text = listOf(latestUserTurn.text, note).filter { it.isNotBlank() }.joinToString("\n\n")
                     )
                 }
             }
