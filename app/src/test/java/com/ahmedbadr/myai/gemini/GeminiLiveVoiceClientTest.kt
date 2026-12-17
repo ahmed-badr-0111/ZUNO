@@ -1,6 +1,10 @@
 package com.ahmedbadr.myai.gemini
 
 import org.json.JSONObject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.decodeBase64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -205,4 +209,71 @@ class GeminiLiveVoiceClientTest {
         assertEquals(1_920, GeminiLiveVoiceClient.OUTPUT_FRAME_BYTES)
         assertEquals(570_000L, GeminiLiveVoiceClient.SESSION_LIMIT_MS)
     }
+    @Test
+    fun stopWaitsForInFlightAudioStartupAndBlocksQueuedTransitions() = runBlocking {
+        val lifecycle = LiveVoiceAudioLifecycle()
+        val startupEntered = CompletableDeferred<Unit>()
+        val finishStartup = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+
+        val startup = launch {
+            lifecycle.withActiveLock {
+                events += "startup-entered"
+                startupEntered.complete(Unit)
+                finishStartup.await()
+                if (!lifecycle.isStopped()) events += "ready"
+            }
+        }
+        startupEntered.await()
+
+        val queuedMute = launch {
+            lifecycle.withActiveLock { events += "mute-started" }
+        }
+        val queuedUnmute = launch {
+            lifecycle.withActiveLock { events += "unmute-started" }
+        }
+
+        assertTrue(lifecycle.markStopped())
+        assertFalse(lifecycle.markStopped())
+        val cleanup = launch {
+            lifecycle.withCleanupLock { events += "cleanup" }
+        }
+
+        finishStartup.complete(Unit)
+        joinAll(startup, queuedMute, queuedUnmute, cleanup)
+
+        assertEquals(listOf("startup-entered", "cleanup"), events)
+    }
+
+    @Test
+    fun activeAudioTransitionsAreSerializedBeforeCleanup() = runBlocking {
+        val lifecycle = LiveVoiceAudioLifecycle()
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+
+        val first = launch {
+            lifecycle.withActiveLock {
+                events += "first-start"
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+                events += "first-end"
+            }
+        }
+        firstEntered.await()
+        val second = launch {
+            lifecycle.withActiveLock { events += "second" }
+        }
+        val cleanup = launch {
+            lifecycle.withCleanupLock { events += "cleanup" }
+        }
+
+        releaseFirst.complete(Unit)
+        joinAll(first, second, cleanup)
+
+        assertEquals(listOf("first-start", "first-end", "second", "cleanup"), events)
+    }
+
+
+
 }

@@ -332,3 +332,19 @@ No application source or test code was changed for this finding. Per the project
 **Stream/non-stream thought filtering follow-up (2026-12-17):** The previously noted consistency concern is now source-confirmed as an actionable behavior mismatch. `GeminiChatRepository.sendMessage()` calls `GeminiGenerateContentClient.generate()` on its non-streaming path (around line 56). `ModelCapabilityRegistry` marks multiple Gemini models as supporting `includeThoughts`, and request construction forwards `settings.includeThoughts=true` as `generationConfig.thinkingConfig.includeThoughts`. The streaming parser explicitly excludes parts with `thought=true`, but `parseCompleteResponse()` appends every text part without checking that flag. Therefore, when a supported model returns thought parts on this non-streaming path with the setting enabled, those parts can be included in the persisted/displayed assistant answer. This is a source-proven filtering inconsistency; a captured API fixture is still needed to verify exact response shape and lock the regression test.
 
 **Minimal correction proposal — not implemented:** Apply the same `thought=true` exclusion in `parseCompleteResponse()` and add a complete-response fixture containing one thought part plus visible text. Preserve existing behavior for responses without the thought marker. This can be a separate, small parser correction and does not require changing the streaming path.
+
+## Gemini Live Voice lifecycle correction — 2026-12-17
+
+**Status: implementation on feature branch; PR #15 open; CI and device verification pending. No merge authorized.**
+
+Implemented on `fix/gemini-live-audio-lifecycle`:
+
+- Added `LiveVoiceAudioLifecycle`, a session-scoped coordinator with one mutex for audio startup, mute/unmute transitions, and final cleanup. The stopped flag is set synchronously, before asynchronous cleanup begins.
+- Moved audio startup into the serialized lifecycle. The code checks the stopped state after resource acquisition and before starting the player/recorder, launching capture/playback jobs, and dispatching `onReady`. The main-thread callback also rechecks the stopped state when it runs.
+- Removed the single `muteTransitionJob` field. Mute/unmute transitions now use the same serialized gate; queued transitions are skipped after stop/failure, and a recorder acquired during an unmute that races with stop is released before returning.
+- Unified stop/failure audio resource teardown. Cleanup waits for any active lifecycle transition, stops capture, pauses playback, joins audio jobs, releases recorder/player/effects, clears queued PCM, and restores audio focus/routing.
+- Added two deterministic JVM tests: stop gating while startup is in flight and serialization order between active transitions and cleanup.
+
+**Verification:** PR [#15](https://github.com/ahmed-badr-0111/ZUNO/pull/15) is open against `main`. GitHub Actions workflow run [#50](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50088907748) was observed in progress during initial verification. Follow-up commits tightened the stop/start checkpoints and kept stop signaling non-blocking; the final branch head still requires a fresh CI result. Android device stress verification is still required for Start/Stop during setup and rapid Mute/Unmute/End. Do not mark complete or merge until CI is green, the user verifies the build/device behavior, and the user separately approves merge.
+
+**Review caveat:** The JVM tests exercise the shared lifecycle coordinator deterministically, not Android's actual `AudioRecord`/`AudioTrack` implementations. Device verification remains necessary.
