@@ -583,3 +583,40 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 | Broader privacy/performance and TTS cleanup | No specific defect confirmed in the reviewed scope. | Continue targeted source review only where a concrete risk is found. |
 
 **Audit remains open.** PR #17 is complete; unresolved items remain deferred or require further evidence before implementation.
+
+
+## Gemini SSE transport review — 2026-12-17
+
+**Status: Read-only review completed; no confirmed production defect found; transport-level test gap remains deferred. No application source was changed.**
+
+Reviewed on `main`:
+- `GeminiGenerateContentClient.stream()` and its HTTP/SSE reader.
+- `GeminiStreamParser.parse()`.
+- `GeminiStreamParserTest.kt`.
+
+**Source behavior confirmed:**
+- SSE events are dispatched at blank-line boundaries; repeated `data:` fields are joined with newline characters, consistent with SSE event data assembly.
+- Comments and non-data fields are ignored.
+- A pending data payload is dispatched at EOF.
+- Gemini's `[DONE]` sentinel and candidate `finishReason` both mark the stream as complete.
+- Parser extracts visible text, filters parts marked `thought`, reports API/prompt-block errors, and preserves usage metadata.
+- The stream rejects EOF without a completion signal and rejects a completed response with no visible text.
+
+**Coverage gap (not a confirmed runtime bug):**
+- Existing parser unit tests cover visible/thought text, final candidate chunks, API errors, prompt blocking, and usage metadata.
+- There is no deterministic test around the complete HTTP/SSE reader loop. In particular, current tests do not exercise multi-line `data:` assembly, CRLF framing, comments/metadata interleaving, EOF with a pending event, `[DONE]` after visible text, or malformed/truncated JSON through the transport loop.
+- The HTTP connection is constructed directly inside the client, so a reliable loop-level test would require a narrowly scoped seam or extraction of a pure SSE framing helper.
+
+**Assessment:** The inspected source does not justify changing stream behavior. Treat the missing transport-level regression coverage as a test-quality gap only; do not infer an API incompatibility or user-visible defect from the absence of tests.
+
+**Decision:** Deferred pending separate approval for a helper/test-only change. No branch, application code, build configuration, or PR was created or modified.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini SSE transport framing | **Read-only review completed; no confirmed defect.** Parser unit tests exist; full reader-loop regression coverage is missing. | Deferred; propose a pure helper and deterministic tests only after explicit approval. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Deferred absent a concrete size/startup/release-hardening requirement. |
+| Broader privacy/performance review | No new defect established by the SSE review. | Continue targeted source inspection; record only concrete risks. |
+
+**Audit remains open.**
