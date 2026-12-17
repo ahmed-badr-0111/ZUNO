@@ -97,6 +97,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -136,6 +139,9 @@ import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -177,8 +183,30 @@ fun MyAiApp() {
         .collectAsState(initial = emptyList())
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
 
+    val activity = remember(context) { context.findActivity() }
+        ?: error("ZUNO requires an Activity context.")
+    val viewModelStoreOwner = activity as? ViewModelStoreOwner
+        ?: error("ZUNO requires a ViewModelStoreOwner Activity.")
+    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
+        ViewModelProvider.create(viewModelStoreOwner, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                if (!modelClass.isAssignableFrom(GenerationViewModel::class.java)) {
+                    throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+                }
+                return GenerationViewModel(
+                    localData = localData,
+                    chatRepository = chatRepository,
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker,
+                    memorySuggestionGenerator = memorySuggestionGenerator
+                ) as T
+            }
+        })[GenerationViewModel::class.java]
+    }
+
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
-    var selectedConversationId by remember { mutableStateOf<String?>(null) }
+    var selectedConversationId by generationOwner.selectedConversationId
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var smartApiPoolEnabled by remember(smartApiPool) { mutableStateOf(smartApiPool.isEnabled) }
     // Keep the last explicitly selected chat model across process death and app restarts.
@@ -192,17 +220,17 @@ fun MyAiApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
-    var memoryStatus by remember { mutableStateOf<String?>(null) }
+    var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
-    var isSending by remember { mutableStateOf(false) }
-    var streamingText by remember { mutableStateOf("") }
-    var activeSendJob by remember { mutableStateOf<Job?>(null) }
+    val isSending by generationOwner.isSending
+    val streamingText by generationOwner.streamingText
+    var retryContext by generationOwner.retryContext
+    val partialSaved by generationOwner.partialSaved
+    val generationErrorText by generationOwner.errorText
     var errorText by remember { mutableStateOf<String?>(null) }
-    var retryContext by remember { mutableStateOf<RetryContext?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var partialSaved by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
@@ -838,95 +866,13 @@ fun MyAiApp() {
     val listState = rememberLazyListState()
 
     fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
-        streamingText = ""
-        errorText = null
-        partialSaved = false
-        isSending = true
-        activeSendJob = scope.launch {
-            var completed = false
-            var actualAccountId = context.accountId
-            try {
-                val memoryContext = if (memoryEnabled) {
-                    localData.activeMemories().joinToString("\n") { "- ${it.title}: ${it.content}" }
-                } else ""
-                val stream = if (retry) {
-                    chatRepository.retryLastMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        settings = context.settings,
-                        memoryContext = memoryContext
-                    )
-                } else if (existingMessage) {
-                    chatRepository.streamExistingMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        settings = context.settings,
-                        memoryContext = memoryContext
-                    )
-                } else {
-                    chatRepository.streamMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        message = context.message,
-                        settings = context.settings,
-                        attachmentsJson = context.attachmentsJson,
-                        memoryContext = memoryContext
-                    )
-                }
-                stream.collect { event ->
-                    event.accountId?.let { actualAccountId = it }
-                    if (event.text.isNotEmpty()) streamingText += event.text
-                    if (event.usage != null) usageRefreshAt = System.currentTimeMillis()
-                }
-                completed = true
-                if (memoryEnabled && memorySuggestionsEnabled && streamingText.isNotBlank()) {
-                    val completedReply = streamingText
-                    scope.launch {
-                        var suggestionKey: ByteArray? = null
-                        try {
-                            val exchange = localData.observeMessages(context.conversationId).first()
-                            val latestUser = exchange.lastOrNull { it.role == "user" }?.content.orEmpty()
-                            if (latestUser.isNotBlank()) {
-                                suggestionKey = accountRepository.readApiKey(actualAccountId)
-                                usageTracker.recordRequest(actualAccountId, context.modelId)
-                                val suggestions = memorySuggestionGenerator.suggest(
-                                    context.modelId, suggestionKey!!, latestUser, completedReply
-                                )
-                                suggestions.forEach { (title, content) ->
-                                    localData.addMemory(title, content, source = "suggested", status = "pending")
-                                }
-                                if (suggestions.isNotEmpty()) memoryStatus = "New memory suggestions are waiting for your approval."
-                            }
-                        } catch (_: Exception) {
-                            // Memory suggestions are optional and must never turn a successful chat into a failure.
-                        } finally {
-                            suggestionKey?.fill(0)
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                errorText = if (streamingText.isNotBlank()) {
-                    "Response stopped. You can save the partial text or retry."
-                } else {
-                    "Generation stopped. You can retry the last message."
-                }
-                throw cancelled
-            } catch (error: Exception) {
-                errorText = explainGeminiError(error)
-            } finally {
-                if (completed) {
-                    streamingText = ""
-                    retryContext = null
-                    partialSaved = false
-                    errorText = null
-                }
-                isSending = false
-                activeSendJob = null
-            }
-        }
+        generationOwner.startStreaming(
+            context = context,
+            retry = retry,
+            existingMessage = existingMessage,
+            memoryEnabled = memoryEnabled,
+            memorySuggestionsEnabled = memorySuggestionsEnabled
+        )
     }
 
     fun startSendingDraft() {
@@ -944,7 +890,7 @@ fun MyAiApp() {
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
         draft = ""
         selectedImages = emptyList()
-        scope.launch {
+        generationOwner.launch {
             val conversationId = selectedConversationId
                 ?: localData.createConversation(selectedModelId = modelId).id
             selectedConversationId = conversationId
@@ -998,7 +944,7 @@ fun MyAiApp() {
         val modelId = selectedModelId
         val settings = userMessage.generationSettingsJson?.let { ModelSettingsCodec.decode(modelId, it) }
             ?: currentModelSettings ?: ModelCapabilityRegistry.defaultSettings(modelId)
-        scope.launch {
+        generationOwner.launch {
             try {
                 val removed = localData.deleteMessagesAfter(userMessage.id)
                 val stillReferencedNames = localData.observeMessages(userMessage.conversationId).first().flatMap { stored ->
@@ -1044,7 +990,7 @@ fun MyAiApp() {
                                 selectedImages = emptyList()
                                 editingMessageId = null
                                 editingOriginalImageNames = emptySet()
-                                retryContext = null
+                                generationOwner.clearRetryContext()
                                 errorText = null
                                 scope.launch { drawerState.close() }
                             },
@@ -1333,28 +1279,14 @@ fun MyAiApp() {
                         }
 
                         ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        if (!isSending && retryContext != null && errorText != null) {
+                        if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (streamingText.isNotBlank() && !partialSaved) {
                                     OutlinedButton(onClick = {
-                                        val context = retryContext
-                                        if (context != null) {
-                                            scope.launch {
-                                                try {
-                                                    chatRepository.savePartialResponse(
-                                                        conversationId = context.conversationId,
-                                                        modelId = context.modelId,
-                                                        content = streamingText
-                                                    )
-                                                    partialSaved = true
-                                                } catch (error: Exception) {
-                                                    errorText = error.message ?: "Unable to save partial response"
-                                                }
-                                            }
-                                        }
+                                        generationOwner.savePartialResponse()
                                     }) { Text("Save partial") }
                                 }
                                 Button(onClick = {
@@ -1363,6 +1295,7 @@ fun MyAiApp() {
                             }
                         }
 
+                        generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
                         if (selectedImages.isNotEmpty()) {
@@ -1669,7 +1602,7 @@ fun MyAiApp() {
                                             !isLiveVoiceConnecting,
                                         onClick = {
                                             if (isSending) {
-                                                activeSendJob?.cancel()
+                                                generationOwner.cancelGeneration()
                                             } else if (selectedImages.isNotEmpty()) {
                                                 showImagePrivacyDialog = true
                                             } else {
@@ -2851,5 +2784,162 @@ private fun Context.findActivity(): Activity? {
         val next = wrapper.baseContext
         if (next === current) return null
         current = next
+    }
+}
+
+
+private class GenerationViewModel(
+    private val localData: LocalDataRepository,
+    private val chatRepository: GeminiChatRepository,
+    private val accountRepository: SecureApiAccountRepository,
+    private val usageTracker: ModelUsageTracker,
+    private val memorySuggestionGenerator: MemorySuggestionGenerator
+) : ViewModel() {
+    private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val selectedConversationId = mutableStateOf<String?>(null)
+    val isSending = mutableStateOf(false)
+    val streamingText = mutableStateOf("")
+    val retryContext = mutableStateOf<RetryContext?>(null)
+    val partialSaved = mutableStateOf(false)
+    val errorText = mutableStateOf<String?>(null)
+    val memoryStatus = mutableStateOf<String?>(null)
+
+    private var activeJob: Job? = null
+
+    fun launch(block: suspend CoroutineScope.() -> Unit): Job =
+        generationScope.launch(block = block)
+
+    fun cancelGeneration() {
+        activeJob?.cancel()
+    }
+
+    fun clearRetryContext() {
+        retryContext.value = null
+        errorText.value = null
+        streamingText.value = ""
+        partialSaved.value = false
+    }
+
+    fun startStreaming(
+        context: RetryContext,
+        retry: Boolean,
+        existingMessage: Boolean = false,
+        memoryEnabled: Boolean,
+        memorySuggestionsEnabled: Boolean
+    ) {
+        activeJob?.cancel()
+        streamingText.value = ""
+        errorText.value = null
+        partialSaved.value = false
+        retryContext.value = context
+        isSending.value = true
+        activeJob = generationScope.launch {
+            var completed = false
+            var actualAccountId = context.accountId
+            try {
+                val memoryContext = if (memoryEnabled) {
+                    localData.activeMemories().joinToString("\\n") { "- ${it.title}: ${it.content}" }
+                } else ""
+                val stream = if (retry) {
+                    chatRepository.retryLastMessage(
+                        conversationId = context.conversationId,
+                        accountId = context.accountId,
+                        modelId = context.modelId,
+                        settings = context.settings,
+                        memoryContext = memoryContext
+                    )
+                } else if (existingMessage) {
+                    chatRepository.streamExistingMessage(
+                        conversationId = context.conversationId,
+                        accountId = context.accountId,
+                        modelId = context.modelId,
+                        settings = context.settings,
+                        memoryContext = memoryContext
+                    )
+                } else {
+                    chatRepository.streamMessage(
+                        conversationId = context.conversationId,
+                        accountId = context.accountId,
+                        modelId = context.modelId,
+                        message = context.message,
+                        settings = context.settings,
+                        attachmentsJson = context.attachmentsJson,
+                        memoryContext = memoryContext
+                    )
+                }
+                stream.collect { event ->
+                    event.accountId?.let { actualAccountId = it }
+                    if (event.text.isNotEmpty()) streamingText.value += event.text
+                }
+                completed = true
+                if (memoryEnabled && memorySuggestionsEnabled && streamingText.value.isNotBlank()) {
+                    val completedReply = streamingText.value
+                    generationScope.launch {
+                        var suggestionKey: ByteArray? = null
+                        try {
+                            val exchange = localData.observeMessages(context.conversationId).first()
+                            val latestUser = exchange.lastOrNull { it.role == "user" }?.content.orEmpty()
+                            if (latestUser.isNotBlank()) {
+                                suggestionKey = accountRepository.readApiKey(actualAccountId)
+                                usageTracker.recordRequest(actualAccountId, context.modelId)
+                                val suggestions = memorySuggestionGenerator.suggest(
+                                    context.modelId, suggestionKey!!, latestUser, completedReply
+                                )
+                                suggestions.forEach { (title, content) ->
+                                    localData.addMemory(title, content, source = "suggested", status = "pending")
+                                }
+                                if (suggestions.isNotEmpty()) memoryStatus.value = "New memory suggestions are waiting for your approval."
+                            }
+                        } catch (_: Exception) {
+                            // Memory suggestions are optional and must never turn a successful chat into a failure.
+                        } finally {
+                            suggestionKey?.fill(0)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                errorText.value = if (streamingText.value.isNotBlank()) {
+                    "Response stopped. You can save the partial text or retry."
+                } else {
+                    "Generation stopped. You can retry the last message."
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                errorText.value = explainGeminiError(error)
+            } finally {
+                if (completed) {
+                    streamingText.value = ""
+                    retryContext.value = null
+                    partialSaved.value = false
+                    errorText.value = null
+                }
+                isSending.value = false
+                activeJob = null
+            }
+        }
+    }
+
+    fun savePartialResponse() {
+        val context = retryContext.value ?: return
+        val content = streamingText.value
+        if (content.isBlank() || partialSaved.value) return
+        generationScope.launch {
+            try {
+                chatRepository.savePartialResponse(
+                    conversationId = context.conversationId,
+                    modelId = context.modelId,
+                    content = content
+                )
+                partialSaved.value = true
+            } catch (error: Exception) {
+                errorText.value = error.message ?: "Unable to save partial response"
+            }
+        }
+    }
+
+    override fun onCleared() {
+        generationScope.cancel()
+        super.onCleared()
     }
 }

@@ -72,3 +72,80 @@ These items were raised in the initial Gemini review, but the source inspection 
 **Preliminary — not a complete audit.** Six source behaviors/configurations are confirmed, but Z-01, Z-04, and Z-05 require product or release-policy decisions before being classified as defects. Z-02, Z-03, and Z-06 are actionable source defects/risks. Runtime and device verification remain outstanding.
 
 **No application code was changed. No pull request was opened.**
+
+## Ongoing implementation and verification log
+
+This section is maintained as work progresses. A finding is moved to **Completed** only after the relevant change is merged into `main` and the available verification evidence is recorded. A merged code change is not described as device-tested unless the user or a recorded test run confirms that.
+
+| Audit item | Current status | Completion record |
+|---|---|---|
+| Z-02 — Live transcription newline separator | **Completed** | Fixed and merged in PR [#7](https://github.com/ahmed-badr-0111/ZUNO/pull/7), merge commit `5f0b758d`. |
+| Z-03 — HTTP 401 account recovery | **Completed** | Recovery after API-key replacement implemented and merged in PR [#7](https://github.com/ahmed-badr-0111/ZUNO/pull/7), merge commit `5f0b758d`. The PR records passing JVM tests and user-confirmed on-device checks. |
+| Z-06 — Thumbnail bitmap downsampling | **Completed** | Sampled decoding implemented and merged in PR [#7](https://github.com/ahmed-badr-0111/ZUNO/pull/7), merge commit `5f0b758d`. |
+| Image attachment lifecycle during message editing | **Completed** | Original files are retained until edit persistence succeeds; draft cleanup is success-gated. Merged in PR [#8](https://github.com/ahmed-badr-0111/ZUNO/pull/8), merge commit `5d62624f`; JVM lifecycle tests were added. |
+| Conversation-wide Gemini image context budget | **Completed** | Newest-first selection and request-wide 4-image / 12 MB budget merged in PR [#9](https://github.com/ahmed-badr-0111/ZUNO/pull/9), merge commit `91bd4d74`; omitted historical images remain stored. |
+| Compose screen recreation while generation is active | **Investigating — not confirmed** | Source review found relevant transient state in `MyAiApp.kt`: `selectedConversationId`, `isSending`, `streamingText`, `activeSendJob`, and `selectedImages` use ordinary `remember`; generation is launched in `rememberCoroutineScope`. This indicates a plausible recreation/cancellation risk, but the exact user-visible outcome has not yet been reproduced. No code change is authorized by this finding alone. |
+
+### Current investigation: Compose recreation during generation
+
+**Source observations (main, reviewed 2026-12-17):**
+- The active conversation ID and selected image draft are held in ordinary Compose `remember` state, so they are not restored by the normal saved-state mechanism after Activity recreation.
+- Streaming state and the Job handle are also held in ordinary `remember` state.
+- `startStreaming` launches the request in the composition-bound `rememberCoroutineScope`. The code handles `CancellationException` and updates transient UI state, but that state belongs to the composition being destroyed.
+- The user message is appended to local storage before the network stream starts. The assistant response is saved only after the stream completes, so a canceled stream may leave the user turn persisted without the completed assistant turn.
+
+**Not yet established:**
+- The exact device-visible behavior on supported devices (including whether rotation reproduces consistently).
+- Whether any separate lifecycle path restores the relevant conversation/request state before the Compose screen is rebuilt.
+- The exact impact on draft text, selected image files, partial generated text, and retry affordances after recreation.
+
+**Next verification steps:**
+1. **Completed:** inspected the stream client's cancellation path. The callbackFlow's awaitClose cancels its worker and disconnects the HTTP connection.
+2. **Completed:** inspected the repository test tree and app test dependencies. There are JVM unit tests and Android instrumentation tests for Room/Keystore/API-key recovery, but no Compose UI/lifecycle test files or Compose UI test dependencies are currently present. A genuine Activity-recreation test would require additional test infrastructure and likely an emulator.
+3. Confirm the exact user-visible result with a focused device reproduction if required; do not consume emulator Actions minutes without a test that materially proves the behavior.
+4. Only after validation, propose the smallest fix and its regression test. Do not move long-running generation into a new service or redesign the app as part of this finding.
+
+### Audit maintenance rule
+
+For every subsequent audit task, update this log in the same change set as its implementation or verification result:
+- Record the finding as **Completed** only after it is merged into `main`.
+- Record tests and device confirmation separately.
+- Keep unresolved or decision-dependent items open; do not repeat completed items as future work.
+- Preserve the original Gemini finding IDs and clearly label any new investigation that is not itself a confirmed Gemini finding.
+
+
+**Investigation update (2026-12-17):** The streaming client's cancellation path has now been inspected. `callbackFlow.awaitClose` explicitly cancels the IO worker and disconnects the HTTP connection. Combined with the composition-bound Job and transient state in `MyAiApp.kt`, the lifecycle risk is now source-confirmed; device-level reproduction remains pending. This is not marked as a completed fix.
+
+
+**Test-infrastructure check (2026-12-17):** The repository currently has JVM unit tests plus Android instrumentation tests for Room, Keystore, and API-key recovery. No Compose UI/lifecycle tests or Compose UI test dependencies were found. Therefore, a true Activity-recreation regression test cannot honestly be represented by a plain JVM unit test; adding one would require explicit test-infrastructure changes and likely emulator execution. Avoid adding emulator usage until the smallest useful test scope is agreed.
+
+
+
+**Lifecycle architecture review (2026-12-17):** Further source inspection confirms that `MainActivity` does not declare configuration-change handling in the manifest and does not override configuration callbacks; it simply calls `setContent { MyAiApp() }`. The app's streaming coroutine is launched from the composition's `rememberCoroutineScope`, and the Gemini client's `callbackFlow.awaitClose` cancels its IO worker and disconnects the HTTP connection. Therefore, when the Activity is recreated for a configuration change, the old composition is disposed, its scope is cancelled, and the active HTTP stream is cancelled by design. This is a source-level causal chain, not yet a device reproduction.
+
+The send path also has a second composition-bound launch: `startSendingDraft()` launches conversation creation / message preparation in the same scope before it calls `startStreaming()`. The user turn is persisted by the repository before network collection; the assistant turn is persisted only after a completed stream. Cancellation between these stages can leave a persisted user turn without a completed assistant response. The in-memory retry context and partial stream text are also composition state.
+
+**Architecture constraint:** `MyAiApp.kt` currently constructs the database, repositories, image store, API pool, and clients with `remember` inside the composable. `app/build.gradle.kts` has no explicit ViewModel or lifecycle-viewmodel-ktx dependency, and the inspected application package has no existing ViewModel/state-holder class. `rememberSaveable` alone cannot keep an in-flight network stream alive: it restores serializable UI values but does not preserve the cancelled coroutine or HTTP connection. Moving only the visible flags into saved state would therefore be an incomplete fix.
+
+**Recommended minimal direction — proposal only, no code changed:** Introduce one narrowly scoped, Activity-retained generation owner (a ViewModel with `viewModelScope`, created with a small factory using the existing repository dependencies) for the send operation and its durable UI state: active conversation ID, generation status, accumulated partial text, and retry context. The owner should receive the already-created repository/services from the composable rather than trigger a broad dependency-injection rewrite. The composable observes its state and sends start/stop intents. Preserve the existing user-visible stop/partial-save/retry behavior. Keep unsent image draft ownership in the UI initially; do not serialize image bytes into `SavedStateHandle`. After process death, the ViewModel and active HTTP request cannot be assumed to survive; restore the conversation selection from saved state and expose a clear interrupted-generation/retry state rather than claiming the stream continues. A separate decision is still needed on how to represent an interrupted user turn if the process dies after persistence.
+
+**Test strategy proposal:** First add a small JVM-testable generation-state/operation abstraction if it can verify ownership, cancellation, completion, and partial-response state without Android UI dependencies. That test does not prove Activity recreation. A single focused Activity-recreation instrumentation test would ultimately be the only direct automated proof of the rotation behavior; do not add Compose UI test infrastructure or run emulator Actions until the proposed scope and cost are approved.
+
+**Current status:** Source cause and cancellation chain are confirmed; proposed fix is not implemented; device reproduction and Activity-recreation test remain pending. No app source, Gradle file, manifest, or workflow was modified.
+
+
+## Generation lifecycle implementation update — 2026-12-17
+
+**Status: implemented and verified on the audit branch; awaiting explicit approval to open a PR and merge into `main`.**
+
+- Replaced the composition-owned generation job with an Activity-retained `GenerationViewModel` owner. The ViewModel owns its coroutine scope, active send job, selected conversation ID, sending flag, accumulated stream text, retry context, partial-save state, generation error, and memory-suggestion status.
+- Moved draft-send preparation and regeneration preparation into the same retained owner scope so those steps are not cancelled merely because the screen composition is recreated.
+- Kept the existing Gemini repository methods, retry/partial-save behavior, image attachment storage, and API-key ownership unchanged. The ViewModel receives the existing repositories/services through a small factory; no dependency-injection redesign was introduced.
+- `MainActivity` and the manifest were not changed. The implementation relies on the standard Activity ViewModelStore retention behavior during configuration recreation.
+- Added this audit branch to the Android build workflow push filter so the normal JVM unit-test + signed release build can validate this branch. The workflow's emulator/instrumentation step remains opt-in and was not enabled.
+- No process-death continuity is claimed: the ViewModel scope and active HTTP stream do not survive process death. The existing fresh-launch behavior remains; a process-death recovery/retry affordance is still an explicit unresolved follow-up and must not be marked complete.
+- Device verification requested from the user: start a long response, rotate the phone while text is streaming, confirm the same conversation remains selected and the response continues without restarting; then stop a second response after rotation and confirm partial text can still be saved or retried. These tests require no emulator.
+- **CI verification completed:** workflow run [#32](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50064350649) on commit `08cecf26e780000893135a5aec7c1974e7099c756d99031d26f09941199b8433` succeeded. JVM unit tests, signing-secret validation, signed Release APK build, schema upload, and APK upload all passed. The opt-in Android instrumentation step was skipped by workflow configuration.
+- **Device verification completed (user-confirmed 2026-12-17):** user reports all planned phone checks passed, including rotation during active generation, continued response in the same conversation, stop after rotation, partial-response save, and retry. This is user-reported device evidence, not an automated instrumentation result.
+- **Release artifact:** `My-AI-release-apk` uploaded successfully for run #32 (artifact ID `17121773445`; SHA-256 `46ec28875ef825bb5d5d88d6aad1231243b53213dd75dcd6b34fb093cadc66cd`; expires 2026-12-31).
+- **Remaining gate:** implementation and verification are complete on the audit branch, but this item is not complete under the audit's merge policy until the user explicitly approves opening a PR and merging into `main`. No PR opened; `main` unchanged.
