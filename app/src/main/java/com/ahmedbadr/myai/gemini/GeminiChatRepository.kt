@@ -41,38 +41,43 @@ class GeminiChatRepository(
         )
 
         val history = loadHistory(conversationId)
-        val accounts = localData.observeApiAccounts().first()
-        val candidates = apiPool?.candidates(accounts, modelId, accountId)
-            ?: listOfNotNull(accounts.firstOrNull { it.id == accountId })
-        if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for this model.")
-        var answer: String? = null
-        var lastError: Exception? = null
-        for (account in candidates) {
-            val apiKey = apiAccounts.readApiKey(account.id)
-            try {
-                apiPool?.recordAttempt(account.id, modelId)
-                usageTracker.recordRequest(account.id, modelId)
-                answer = client.generate(modelId = modelId, apiKey = apiKey, turns = history, settings = settings)
-                apiPool?.recordSuccess(account.id, modelId)
-                break
-            } catch (error: GeminiApiException) {
-                lastError = error
-                apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
-                if (error.httpStatus !in SAFE_FAILOVER_STATUSES) throw error
-            } finally {
-                apiKey.fill(0)
+        try {
+            val accounts = localData.observeApiAccounts().first()
+            val candidates = apiPool?.candidates(accounts, modelId, accountId)
+                ?: listOfNotNull(accounts.firstOrNull { it.id == accountId })
+            if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for this model.")
+            var answer: String? = null
+            var lastError: Exception? = null
+            for (account in candidates) {
+                val apiKey = apiAccounts.readApiKey(account.id)
+                try {
+                    apiPool?.recordAttempt(account.id, modelId)
+                    usageTracker.recordRequest(account.id, modelId)
+                    answer = client.generate(modelId = modelId, apiKey = apiKey, turns = history, settings = settings)
+                    apiPool?.recordSuccess(account.id, modelId)
+                    break
+                } catch (error: GeminiApiException) {
+                    lastError = error
+                    apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
+                    if (error.httpStatus !in SAFE_FAILOVER_STATUSES) throw error
+                } finally {
+                    apiKey.fill(0)
+                }
             }
-        }
-        val completedAnswer = answer ?: throw (lastError ?: IllegalStateException("No eligible API account is available."))
+            val completedAnswer = answer ?: throw (lastError ?: IllegalStateException("No eligible API account is available."))
 
-        localData.appendMessage(
-            conversationId = conversationId,
-            role = "model",
-            content = completedAnswer,
-            modelId = modelId,
-            status = "complete"
-        )
-        return completedAnswer
+            localData.appendMessage(
+                conversationId = conversationId,
+                role = "model",
+                content = completedAnswer,
+                modelId = modelId,
+                status = "complete"
+            )
+            return completedAnswer
+        } finally {
+            history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
+        }
+
     }
 
     fun streamMessage(
