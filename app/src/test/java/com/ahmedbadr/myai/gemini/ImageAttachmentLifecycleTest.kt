@@ -50,6 +50,34 @@ class ImageAttachmentLifecycleTest {
     }
 
     @Test
+    fun failedEditSaveNeverSchedulesOriginalAttachmentsForDeletion() {
+        val original = image("original.img")
+
+        assertTrue(
+            imagesToDeleteAfterEditSave(
+                saveSucceeded = false,
+                candidates = listOf(original),
+                stillReferencedNames = emptySet()
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun successfulEditSaveDeletesOnlyAttachmentsNoLongerReferenced() {
+        val old = image("old.img")
+        val stillUsed = image("still-used.img")
+
+        assertEquals(
+            listOf(old),
+            imagesToDeleteAfterEditSave(
+                saveSucceeded = true,
+                candidates = listOf(old, stillUsed),
+                stillReferencedNames = setOf(stillUsed.fileName)
+            )
+        )
+    }
+
+    @Test
     fun discardCleanupDoesNotReturnDuplicateFiles() {
         val added = image("added.img")
 
