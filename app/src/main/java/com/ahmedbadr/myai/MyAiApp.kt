@@ -2207,11 +2207,14 @@ private fun SettingsScreen(
                     OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
                         Text("Add API Account")
                     }
+                }
+                if (selectedAccountId != null) {
                     OutlinedButton(
-                        enabled = selectedAccountId != null && !isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBusy,
                         onClick = onUpdateAccountKey
                     ) {
-                        Text("Update selected key")
+                        Text("Update selected API key")
                     }
                 }
             }
