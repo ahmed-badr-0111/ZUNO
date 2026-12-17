@@ -260,3 +260,28 @@ User approved the focused correction after source review. The implementation on 
 - The Android build workflow push filter includes this branch so the regular JVM tests and signed Release APK build can run. Instrumentation remains opt-in and will not be described as passed unless actually run.
 
 **Verification:** GitHub Actions PR workflow #48 completed successfully, including JVM unit tests and signed Release APK build; opt-in Android instrumentation tests were skipped. User confirmed the Release build succeeded and the app works well on their device. No merge to `main` has been authorized or performed.
+
+
+## PR #14 merge and verification update — 2026-12-17
+
+**Status: Completed — merged into `main`.**
+
+- PR [#14](https://github.com/ahmed-badr-0111/ZUNO/pull/14) was squash-merged after explicit user authorization.
+- Merge commit: `8e88cc78c1a744acd0259f5d713d4e8cab5357175c3192bf8fd58c3aecc899cd`.
+- GitHub Actions workflow [#48](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50084677029) completed successfully. JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload all passed. Android instrumentation tests were skipped because the workflow keeps them opt-in; they are not claimed as passed.
+- User confirmed the build succeeded. The user had previously confirmed the app works well on-device after this change.
+- The change moves conversation deletion to a Room-first transaction and only then performs best-effort attachment-file cleanup. Startup reconciliation keeps referenced files and prunes only stale, unreferenced UUID image files older than 24 hours. Malformed metadata causes the startup sweep to be skipped safely.
+- **Final status: Completed.** The PR is closed as merged; no pending merge approval remains.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Image attachment orphan cleanup | **Completed — PR #14 merged.** | No further work unless a device issue is reported. |
+| Z-05 — release shrinking disabled | Confirmed build configuration, not a functional defect by itself. | Leave unchanged absent a concrete APK-size, startup, or release-hardening requirement. |
+| Gemini Live voice lifecycle/races | No race confirmed yet. | Inspect start/mute/stop concurrency and callback ordering; require a reproducible defect before changing behavior. |
+| Gemini stream protocol edge cases | Existing focused tests cover common stream cases. | Inspect multi-candidate/finish-reason and truncated-SSE handling; add fixtures only where the API contract demonstrates a gap. |
+| Edge-to-edge / keyboard insets | No reproducible layout defect established. | Defer pending a supported-device reproduction. |
+| Broader privacy/performance and TTS cleanup | No concrete defect confirmed in this pass. | Continue only where a source path or reproducible issue warrants it. |
+
+**Audit remains open.** PR #14 is complete; the next active review targets are Gemini Live Voice concurrency and Gemini streaming protocol edge cases.
