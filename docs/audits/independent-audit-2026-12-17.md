@@ -164,5 +164,6 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 - Preserve the settings JSON snapshot as stored; do not reinterpret or normalize it during archive import.
 - Add a version 2 round-trip test and a handcrafted version 1 compatibility test.
 - Update README backup-contract documentation.
+- Add this feature branch to the workflow push filter so the JVM tests and signed Release build run without requiring a pull request.
 
-**Verification status:** Source changes prepared on the feature branch. CI and code review are pending; this audit item must not be marked completed until the change is merged into `main`.
+**Verification status:** Source changes are committed on the feature branch. CI and code review are pending; this audit item must not be marked completed until the change is merged into `main`.

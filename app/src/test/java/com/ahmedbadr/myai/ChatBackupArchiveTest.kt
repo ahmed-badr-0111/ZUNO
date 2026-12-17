@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,6 +27,12 @@ class ChatBackupArchiveTest {
             generationSettingsJson = settingsSnapshot
         )
         val archive = ChatBackupArchive.encode(ChatBackup(listOf(BackupConversation(conversation, listOf(message))), emptyMap()))
+
+        val manifest = ZipInputStream(archive.inputStream()).use { zip ->
+            zip.nextEntry
+            JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+        }
+        assertEquals(2, manifest.getInt("version"))
 
         val restored = ChatBackupArchive.decode(archive)
         val restoredConversation = restored.conversations.single().conversation

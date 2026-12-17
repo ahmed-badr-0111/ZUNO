@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ "main", "phase-2a-room-local-data", "phase-2b-api-key-security", "phase-3b-gemini-chat-api", "phase-3c-account-and-conversation-navigation", "phase-3d-model-capability-settings", "phase-3e-chat-streaming", "phase-3f-centralized-settings", "phase-3g-free-model-catalog", "phase-3h-model-usage-dashboard", "feature/**", "port/audit-regression-fixes-2026-12-17", "audit/lifecycle-verification-2026-12-17" ]
+    branches: [ "main", "phase-2a-room-local-data", "phase-2b-api-key-security", "phase-3b-gemini-chat-api", "phase-3c-account-and-conversation-navigation", "phase-3d-model-capability-settings", "phase-3e-chat-streaming", "phase-3f-centralized-settings", "phase-3g-free-model-catalog", "phase-3h-model-usage-dashboard", "feature/**", "port/audit-regression-fixes-2026-12-17", "audit/lifecycle-verification-2026-12-17", "fix/backup-message-generation-settings" ]
     paths:
       - "app/**"
       - "*.gradle.kts"
