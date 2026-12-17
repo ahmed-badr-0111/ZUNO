@@ -285,3 +285,44 @@ User approved the focused correction after source review. The implementation on 
 | Broader privacy/performance and TTS cleanup | No concrete defect confirmed in this pass. | Continue only where a source path or reproducible issue warrants it. |
 
 **Audit remains open.** PR #14 is complete; the next active review targets are Gemini Live Voice concurrency and Gemini streaming protocol edge cases.
+
+
+
+## Gemini Live Voice concurrency review — 2026-12-17
+
+**Status: source-confirmed lifecycle race; fix not implemented.** This supersedes the earlier queue wording that no race had yet been confirmed.
+
+### Finding LV-01 — Stop can race with audio startup
+
+In `GeminiLiveVoiceClient.kt`, `LiveVoiceSession.startAudio()` (around line 413) sets `ready=true` and then performs several blocking/resource-acquisition operations: changes the global audio mode and speaker route, requests audio focus, creates and assigns an `AudioRecord`, creates and assigns an `AudioTrack`, starts both devices, launches capture/playback jobs, and posts `onReady()`. The stop path (around line 651) independently sets `stopped=true` and launches cleanup on the session IO scope. There is no shared mutex or repeated stopped-state check coordinating the complete startup sequence with stop/failure cleanup.
+
+A stop/failure arriving after the initial `stopped.get()` check but while `startAudio()` is still acquiring resources can therefore let cleanup observe null/not-yet-assigned resources and finish before startup subsequently assigns or starts them. That creates a source-level possibility of audio resources or jobs being started after the session has entered its stopped state. This is a concurrency defect in lifecycle coordination; its device frequency/visible impact has not been measured.
+
+### Finding LV-02 — Only the most recent mute transition is joined during stop
+
+`setMuted()` launches a new coroutine for each transition and overwrites the single `muteTransitionJob` field. The mutex serializes the transitions, but does not prevent earlier queued/active jobs from existing. `stop()` and `fail()` cancel/join only the Job currently stored in that field. With rapid mute/unmute calls, an earlier transition can therefore be absent from the tracked Job when cleanup begins. The shared `recorder` and audio effects can then be stopped/released by both paths or touched after cleanup has advanced. The current tests do not exercise this interleaving.
+
+### Existing test coverage reviewed
+
+- `GeminiLiveVoiceClientTest.kt` covers server-message parsing, setup/audio message construction, PCM splitting, and bounded frame/queue constants.
+- Those tests do not instantiate a live session or exercise concurrent `startAudio`, `setMuted`, `stop`, and `fail` operations. The finding is based on source ordering and shared mutable resource ownership, not a claimed device reproduction.
+
+### Minimal correction proposal — not approved or implemented
+
+1. Put the complete audio startup and teardown lifecycle behind one session-level mutex/state machine, with a final stopped check before publishing/starting each acquired resource and before launching capture/playback jobs or dispatching `onReady()`.
+2. Track all mute-transition work under the same lifecycle serialization rather than retaining only the last Job; stop/fail must prevent queued transitions from starting and await any active transition before releasing shared resources.
+3. Keep stop/fail idempotent and make resource ownership transfer explicit so every acquired `AudioRecord`, `AudioTrack`, effect, and audio-focus change is released/restored exactly once.
+4. Add deterministic JVM-testable lifecycle coordination tests using fake resource operations; add a focused Android device stress check for Start/Stop during setup and repeated rapid Mute/Unmute/End.
+
+No application source or test code was changed for this finding. Per the project review-first rule, implementation awaits review/approval of this proposal.
+
+## Gemini stream protocol review — 2026-12-17
+
+**Status: no confirmed SSE parser defect in the reviewed paths; coverage gaps recorded.**
+
+- `GeminiStreamParser.parse()` intentionally selects candidate index 0. The request does not set `candidateCount`, so the API default of one candidate applies in the current request path; handling multiple candidates is not currently a demonstrated product requirement or defect.
+- The SSE reader accumulates consecutive `data:` lines with newline separators, dispatches on blank lines, and flushes a final pending event at EOF. It rejects a stream that ends without either a candidate finish reason or the literal token [DONE], and rejects a response with no visible text. These behaviors are internally consistent with the current single-candidate text-generation request.
+- Existing tests cover ordinary visible text, thought-part filtering, finish reason, API errors, prompt blocking, usage metadata, and a usage-only final chunk. There is no captured fixture for multiline JSON SSE data, [DONE] without a finish reason, or a stream truncated mid-JSON; those remain useful regression cases but are not presently classified as defects.
+- **Separate consistency concern for follow-up:** `GeminiStreamParser.parse()` filters parts with `thought=true`, while `GeminiGenerateContentClient.parseCompleteResponse()` currently concatenates all text parts without that filter. Before changing it, verify whether the non-streaming `generate()` path is used with models/settings that can return thought parts; if so, add a fixture proving the intended user-visible behavior and apply the same filtering rule.
+
+**Current next action:** Review and approve the minimal Live Voice lifecycle correction proposal before implementation. Keep the parser edge cases as test-only follow-up unless a captured API response demonstrates incorrect behavior.
