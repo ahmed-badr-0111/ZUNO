@@ -66,11 +66,6 @@ class SecureApiAccountRepository(
                 "API account secure-key reference is invalid"
             }
             keyVault.store(accountId, apiKey)
-            database.withTransaction {
-                database.apiAccountDao().upsert(
-                    account.copy(updatedAt = System.currentTimeMillis())
-                )
-            }
         } finally {
             apiKey.fill('\u0000')
         }
