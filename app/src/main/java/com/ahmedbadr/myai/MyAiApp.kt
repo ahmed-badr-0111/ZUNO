@@ -217,7 +217,7 @@ fun MyAiApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
-    var memoryStatus by remember { mutableStateOf<String?>(null) }
+    var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
@@ -868,10 +868,7 @@ fun MyAiApp() {
             retry = retry,
             existingMessage = existingMessage,
             memoryEnabled = memoryEnabled,
-            memorySuggestionsEnabled = memorySuggestionsEnabled,
-            onMemorySuggestionsAdded = {
-                memoryStatus = "New memory suggestions are waiting for your approval."
-            }
+            memorySuggestionsEnabled = memorySuggestionsEnabled
         )
     }
 
@@ -2803,6 +2800,7 @@ private class GenerationViewModel(
     val retryContext = mutableStateOf<RetryContext?>(null)
     val partialSaved = mutableStateOf(false)
     val errorText = mutableStateOf<String?>(null)
+    val memoryStatus = mutableStateOf<String?>(null)
 
     private var activeJob: Job? = null
 
@@ -2825,8 +2823,7 @@ private class GenerationViewModel(
         retry: Boolean,
         existingMessage: Boolean = false,
         memoryEnabled: Boolean,
-        memorySuggestionsEnabled: Boolean,
-        onMemorySuggestionsAdded: () -> Unit
+        memorySuggestionsEnabled: Boolean
     ) {
         activeJob?.cancel()
         streamingText.value = ""
@@ -2889,7 +2886,7 @@ private class GenerationViewModel(
                                 suggestions.forEach { (title, content) ->
                                     localData.addMemory(title, content, source = "suggested", status = "pending")
                                 }
-                                if (suggestions.isNotEmpty()) onMemorySuggestionsAdded()
+                                if (suggestions.isNotEmpty()) memoryStatus.value = "New memory suggestions are waiting for your approval."
                             }
                         } catch (_: Exception) {
                             // Memory suggestions are optional and must never turn a successful chat into a failure.
