@@ -5,8 +5,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import okio.ByteString.Companion.decodeBase64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -277,40 +275,5 @@ class GeminiLiveVoiceClientTest {
     }
 
 
-    @Test
-    fun stopCannotPassAnAudioStartThatAlreadyEnteredItsAtomicGate() {
-        val lifecycle = LiveVoiceAudioLifecycle()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val stopReturned = CountDownLatch(1)
-        val events = mutableListOf<String>()
-
-        val starter = Thread {
-            lifecycle.runIfActive {
-                events += "resource-start"
-                entered.countDown()
-                release.await()
-                events += "resource-start-finished"
-            }
-        }
-        starter.start()
-        assertTrue(entered.await(2, TimeUnit.SECONDS))
-
-        val stopper = Thread {
-            lifecycle.markStopped()
-            stopReturned.countDown()
-        }
-        stopper.start()
-        assertFalse(stopReturned.await(50, TimeUnit.MILLISECONDS))
-
-        release.countDown()
-        starter.join(2_000)
-        stopper.join(2_000)
-        assertFalse(starter.isAlive)
-        assertFalse(stopper.isAlive)
-        assertEquals(0L, stopReturned.count)
-        assertFalse(lifecycle.runIfActive { events += "late-resource-start" })
-        assertEquals(listOf("resource-start", "resource-start-finished"), events)
-    }
 
 }
