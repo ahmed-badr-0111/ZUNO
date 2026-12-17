@@ -72,7 +72,7 @@ class SecureApiAccountRepository(
                 )
             }
         } finally {
-            apiKey.fill('\\u0000')
+            apiKey.fill('\u0000')
         }
     }
 
