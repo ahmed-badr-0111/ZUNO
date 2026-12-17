@@ -136,7 +136,7 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 
 ## Generation lifecycle implementation update — 2026-12-17
 
-**Status: code implemented on audit branch; CI/device verification pending.**
+**Status: implemented and verified on the audit branch; awaiting explicit approval to open a PR and merge into `main`.**
 
 - Replaced the composition-owned generation job with an Activity-retained `GenerationViewModel` owner. The ViewModel owns its coroutine scope, active send job, selected conversation ID, sending flag, accumulated stream text, retry context, partial-save state, generation error, and memory-suggestion status.
 - Moved draft-send preparation and regeneration preparation into the same retained owner scope so those steps are not cancelled merely because the screen composition is recreated.
@@ -145,4 +145,7 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 - Added this audit branch to the Android build workflow push filter so the normal JVM unit-test + signed release build can validate this branch. The workflow's emulator/instrumentation step remains opt-in and was not enabled.
 - No process-death continuity is claimed: the ViewModel scope and active HTTP stream do not survive process death. The existing fresh-launch behavior remains; a process-death recovery/retry affordance is still an explicit unresolved follow-up and must not be marked complete.
 - Device verification requested from the user: start a long response, rotate the phone while text is streaming, confirm the same conversation remains selected and the response continues without restarting; then stop a second response after rotation and confirm partial text can still be saved or retried. These tests require no emulator.
-- **Not yet complete:** CI build/JVM tests, phone rotation test, phone stop/partial-save/retry test. No PR opened; `main` unchanged.
+- **CI verification completed:** workflow run [#32](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50064350649) on commit `08cecf26e780000893135a5aec7c1974e7099c756d99031d26f09941199b8433` succeeded. JVM unit tests, signing-secret validation, signed Release APK build, schema upload, and APK upload all passed. The opt-in Android instrumentation step was skipped by workflow configuration.
+- **Device verification completed (user-confirmed 2026-12-17):** user reports all planned phone checks passed, including rotation during active generation, continued response in the same conversation, stop after rotation, partial-response save, and retry. This is user-reported device evidence, not an automated instrumentation result.
+- **Release artifact:** `My-AI-release-apk` uploaded successfully for run #32 (artifact ID `17121773445`; SHA-256 `46ec28875ef825bb5d5d88d6aad1231243b53213dd75dcd6b34fb093cadc66cd`; expires 2026-12-31).
+- **Remaining gate:** implementation and verification are complete on the audit branch, but this item is not complete under the audit's merge policy until the user explicitly approves opening a PR and merging into `main`. No PR opened; `main` unchanged.
