@@ -94,7 +94,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToPx
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -500,8 +502,7 @@ fun MyAiApp() {
                                 override fun onInterim(text: String) { liveInterim = text }
                                 override fun onFinal(text: String, languageCode: String?) {
                                     if (text.isNotBlank()) {
-                                        liveTranscript = if (liveTranscript.isBlank()) text
-                                            else liveTranscript + "\\n" + text
+                                        liveTranscript = appendLiveTranscript(liveTranscript, text)
                                     }
                                     if (!languageCode.isNullOrBlank()) liveLanguageCode = languageCode
                                     liveInterim = ""
@@ -2406,12 +2407,26 @@ private fun ModelPicker(
 
 @Composable
 private fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName) {
+    val targetSizePx = with(LocalDensity.current) { 76.dp.roundToPx().coerceAtLeast(1) }
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = store.read(image)
-                try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                finally { bytes.fill(0) }
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = calculateThumbnailInSampleSize(
+                            bounds.outWidth,
+                            bounds.outHeight,
+                            targetSizePx,
+                            targetSizePx
+                        )
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                } finally {
+                    bytes.fill(0)
+                }
             }.getOrNull()
         }
     }
