@@ -84,7 +84,7 @@ This section is maintained as work progresses. A finding is moved to **Completed
 | Z-06 — Thumbnail bitmap downsampling | **Completed** | Sampled decoding implemented and merged in PR [#7](https://github.com/ahmed-badr-0111/ZUNO/pull/7), merge commit `5f0b758d`. |
 | Image attachment lifecycle during message editing | **Completed** | Original files are retained until edit persistence succeeds; draft cleanup is success-gated. Merged in PR [#8](https://github.com/ahmed-badr-0111/ZUNO/pull/8), merge commit `5d62624f`; JVM lifecycle tests were added. |
 | Conversation-wide Gemini image context budget | **Completed** | Newest-first selection and request-wide 4-image / 12 MB budget merged in PR [#9](https://github.com/ahmed-badr-0111/ZUNO/pull/9), merge commit `91bd4d74`; omitted historical images remain stored. |
-| Compose screen recreation while generation is active | **Investigating — not confirmed** | Source review found relevant transient state in `MyAiApp.kt`: `selectedConversationId`, `isSending`, `streamingText`, `activeSendJob`, and `selectedImages` use ordinary `remember`; generation is launched in `rememberCoroutineScope`. This indicates a plausible recreation/cancellation risk, but the exact user-visible outcome has not yet been reproduced. No code change is authorized by this finding alone. |
+| Compose screen recreation while generation is active | **Completed** | Activity-retained `GenerationViewModel` merged in PR [#11](https://github.com/ahmed-badr-0111/ZUNO/pull/11), merge commit `66f0ed8d`. PR CI #33 passed; user confirmed rotation, continued generation, stop, partial-save, and retry checks on device. Process-death recovery remains out of scope. |
 
 ### Current investigation: Compose recreation during generation
 
@@ -136,7 +136,7 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 
 ## Generation lifecycle implementation update — 2026-12-17
 
-**Status: implemented and verified on the audit branch; awaiting explicit approval to open a PR and merge into `main`.**
+**Status: merged into `main` and verified.**
 
 - Replaced the composition-owned generation job with an Activity-retained `GenerationViewModel` owner. The ViewModel owns its coroutine scope, active send job, selected conversation ID, sending flag, accumulated stream text, retry context, partial-save state, generation error, and memory-suggestion status.
 - Moved draft-send preparation and regeneration preparation into the same retained owner scope so those steps are not cancelled merely because the screen composition is recreated.
@@ -148,4 +148,7 @@ The send path also has a second composition-bound launch: `startSendingDraft()` 
 - **CI verification completed:** workflow run [#32](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50064350649) on commit `08cecf26e780000893135a5aec7c1974e7099c756d99031d26f09941199b8433` succeeded. JVM unit tests, signing-secret validation, signed Release APK build, schema upload, and APK upload all passed. The opt-in Android instrumentation step was skipped by workflow configuration.
 - **Device verification completed (user-confirmed 2026-12-17):** user reports all planned phone checks passed, including rotation during active generation, continued response in the same conversation, stop after rotation, partial-response save, and retry. This is user-reported device evidence, not an automated instrumentation result.
 - **Release artifact:** `My-AI-release-apk` uploaded successfully for run #32 (artifact ID `17121773445`; SHA-256 `46ec28875ef825bb5d5d88d6aad1231243b53213dd75dcd6b34fb093cadc66cd`; expires 2026-12-31).
-- **Remaining gate:** implementation and verification are complete on the audit branch, but this item is not complete under the audit's merge policy until the user explicitly approves opening a PR and merging into `main`. No PR opened; `main` unchanged.
+- **Merge completed:** PR [#11](https://github.com/ahmed-badr-0111/ZUNO/pull/11) was squash-merged into `main` on 2026-12-17 after explicit user approval. Merge commit `66f0ed8d8119f51a49a3728a0064abac138a4e3ea27b58dde2cd09fb2919b453`. PR workflow [#33](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50067102978) completed successfully; JVM tests and signed Release build passed; opt-in instrumentation tests were skipped. The `main` branch head was verified to equal the merge commit.
+
+
+**Audit log correction (2026-12-17):** The earlier lifecycle section recorded the pre-PR state and is superseded by the merge record above. PR #11 is merged; the generation lifecycle item is now **Completed** under the audit maintenance rule. The only stated lifecycle limitation is process-death continuity, which was not part of this fix.
