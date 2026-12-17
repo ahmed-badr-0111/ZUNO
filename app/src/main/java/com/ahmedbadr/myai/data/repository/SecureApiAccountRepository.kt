@@ -55,6 +55,28 @@ class SecureApiAccountRepository(
     }
 
     /**
+     * Replaces the encrypted credential for an existing account without changing
+     * its identity, labels, default status, or usage history.
+     */
+    suspend fun updateApiKey(accountId: String, apiKey: CharArray) {
+        try {
+            val account = database.apiAccountDao().getById(accountId)
+                ?: throw NoSuchElementException("API account does not exist")
+            require(account.secureKeyAlias == keyVault.keyAliasFor(accountId)) {
+                "API account secure-key reference is invalid"
+            }
+            keyVault.store(accountId, apiKey)
+            database.withTransaction {
+                database.apiAccountDao().upsert(
+                    account.copy(updatedAt = System.currentTimeMillis())
+                )
+            }
+        } finally {
+            apiKey.fill('\\u0000')
+        }
+    }
+
+    /**
      * Returns API key bytes for a single request. The caller must zero the
      * returned array in a finally block immediately after request completion.
      */
