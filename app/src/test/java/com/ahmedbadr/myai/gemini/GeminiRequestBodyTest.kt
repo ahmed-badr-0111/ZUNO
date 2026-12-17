@@ -189,4 +189,23 @@ class GeminiRequestBodyTest {
         }.isFailure)
     }
 
+    @Test
+    fun rejectsMoreThanFourImagesAcrossDifferentConversationTurns() {
+        val turns = (0..4).map { index ->
+            GeminiTurn("user", "Image $index", listOf(
+                GeminiImagePart("image/jpeg", byteArrayOf(index.toByte()))
+            ))
+        }
+        val exception = runCatching {
+            client.buildRequestBody(
+                "gemini-3.8-flash",
+                apiKey,
+                turns,
+                ModelCapabilityRegistry.defaultSettings("gemini-3.8-flash")
+            )
+        }.exceptionOrNull()
+
+        assertTrue(exception is IllegalArgumentException)
+    }
+
 }

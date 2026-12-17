@@ -176,7 +176,7 @@ class GeminiGenerateContentClient(
         val capability = ModelCapabilityRegistry.require(modelId)
         val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
         val imageParts = turns.flatMap { it.images }
-        require(turns.all { it.images.size <= MAX_IMAGES_PER_REQUEST }) { "Choose no more than four images per message." }
+        require(imageParts.size <= MAX_IMAGES_PER_REQUEST) { "Choose no more than four images per request." }
         require(imageParts.all { it.mimeType in SUPPORTED_IMAGE_MIME_TYPES && it.data.isNotEmpty() && it.data.size <= MAX_IMAGE_BYTES }) {
             "An image is empty, too large, or uses an unsupported image format."
         }
