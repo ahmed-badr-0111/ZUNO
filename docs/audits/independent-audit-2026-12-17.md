@@ -238,3 +238,10 @@ Evidence reviewed on `main` after PR #13:
 | Broader privacy/performance and TTS cleanup | TTS player is released by a Compose `DisposableEffect`, removes its temporary WAV on completion/error/stop, and clears stale matching files at initialization. No specific defect confirmed in this pass. | Continue only where a concrete source path or reproducible issue warrants it. |
 
 **Audit remains open.** PR #13 is merged and the process-death recovery item is complete; the remaining queue above is not marked complete.
+
+
+**Additional confirmed deletion-order hazard (same image-storage area):**
+- In the conversation-delete confirmation handler in `MyAiApp.kt`, attachment files are deleted first; only afterward does the coroutine call `localData.deleteConversation(deletingId)`, which removes the Room conversation and cascades its messages.
+- If the process is killed or the database deletion fails after the image files have been removed, the conversation can remain in Room while some or all of its referenced attachment files are missing. This is the unsafe direction for a non-transactional database/filesystem operation.
+- **Recommended ordering:** first commit the Room conversation deletion, then best-effort delete the collected image files. If the process dies after the Room commit, the result is only orphaned files, which the proposed startup reconciliation can safely remove; it will not leave a live conversation pointing at deleted images.
+- This should be handled together with orphan-file reconciliation, with regression tests for both ordering and referenced-file preservation. No source code was changed.
