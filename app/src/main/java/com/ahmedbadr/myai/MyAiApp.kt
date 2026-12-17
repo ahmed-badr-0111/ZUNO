@@ -96,7 +96,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.roundToPx
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -2453,7 +2452,7 @@ private fun ModelPicker(
 
 @Composable
 private fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val targetSizePx = with(LocalDensity.current) { 76.dp.roundToPx().coerceAtLeast(1) }
+    val targetSizePx = (76f * LocalDensity.current.density).toInt().coerceAtLeast(1)
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
         value = withContext(Dispatchers.IO) {
             runCatching {
