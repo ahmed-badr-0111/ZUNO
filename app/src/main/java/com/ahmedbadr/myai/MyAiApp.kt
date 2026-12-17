@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -199,6 +200,8 @@ fun MyAiApp() {
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var partialSaved by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
+    var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -500,8 +503,7 @@ fun MyAiApp() {
                                 override fun onInterim(text: String) { liveInterim = text }
                                 override fun onFinal(text: String, languageCode: String?) {
                                     if (text.isNotBlank()) {
-                                        liveTranscript = if (liveTranscript.isBlank()) text
-                                            else liveTranscript + "\\n" + text
+                                        liveTranscript = appendLiveTranscript(liveTranscript, text)
                                     }
                                     if (!languageCode.isNullOrBlank()) liveLanguageCode = languageCode
                                     liveInterim = ""
@@ -1082,6 +1084,12 @@ fun MyAiApp() {
                         },
                         onAccountSelected = { selectedAccountId = it },
                         onAddAccount = { showAccountDialog = true },
+                        onUpdateAccountKey = {
+                            selectedAccountId?.let { accountId ->
+                                apiKeyUpdateAccountId = accountId
+                                showUpdateApiKeyDialog = true
+                            }
+                        },
                         capability = selectedCapability,
                         usageSnapshot = selectedUsageSnapshot,
                         thinkingLevel = thinkingLevel,
@@ -2016,6 +2024,36 @@ fun MyAiApp() {
         }
     }
 
+    if (showUpdateApiKeyDialog) {
+        val accountToUpdate = accounts.firstOrNull { it.id == apiKeyUpdateAccountId }
+        if (accountToUpdate != null) {
+            UpdateApiKeyDialog(
+                accountLabel = accountToUpdate.accountLabel,
+                projectLabel = accountToUpdate.projectLabel,
+                onDismiss = {
+                    showUpdateApiKeyDialog = false
+                    apiKeyUpdateAccountId = null
+                },
+                onSave = { key ->
+                    val targetAccountId = accountToUpdate.id
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                accountRepository.updateApiKey(targetAccountId, key.toCharArray())
+                                smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
+                            }
+                            showUpdateApiKeyDialog = false
+                            apiKeyUpdateAccountId = null
+                            errorText = null
+                        } catch (error: Exception) {
+                            errorText = error.message ?: "Unable to update the API key"
+                        }
+                    }
+                }
+            )
+        }
+    }
+
     if (showAccountDialog) {
         AddApiAccountDialog(
             onDismiss = { showAccountDialog = false },
@@ -2050,6 +2088,7 @@ private fun SettingsScreen(
     onSmartApiPoolEnabledChange: (Boolean) -> Unit,
     onAccountSelected: (String) -> Unit,
     onAddAccount: () -> Unit,
+    onUpdateAccountKey: () -> Unit,
     capability: com.ahmedbadr.myai.gemini.ModelCapability,
     usageSnapshot: ModelUsageSnapshot?,
     thinkingLevel: String,
@@ -2168,6 +2207,15 @@ private fun SettingsScreen(
                     }
                     OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
                         Text("Add API Account")
+                    }
+                }
+                if (selectedAccountId != null) {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBusy,
+                        onClick = onUpdateAccountKey
+                    ) {
+                        Text("Update selected API key")
                     }
                 }
             }
@@ -2406,12 +2454,26 @@ private fun ModelPicker(
 
 @Composable
 private fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName) {
+    val targetSizePx = (76f * LocalDensity.current.density).toInt().coerceAtLeast(1)
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = store.read(image)
-                try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
-                finally { bytes.fill(0) }
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = calculateThumbnailInSampleSize(
+                            bounds.outWidth,
+                            bounds.outHeight,
+                            targetSizePx,
+                            targetSizePx
+                        )
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                } finally {
+                    bytes.fill(0)
+                }
             }.getOrNull()
         }
     }
@@ -2610,6 +2672,47 @@ private fun AddApiAccountDialog(
     )
 }
 
+
+@Composable
+private fun UpdateApiKeyDialog(
+    accountLabel: String,
+    projectLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var key by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Update API Key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Account: $accountLabel · $projectLabel")
+                Text("The existing account and its settings will be kept.")
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("New Gemini API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = key.isNotBlank(),
+                onClick = {
+                    val submittedKey = key
+                    key = ""
+                    onSave(submittedKey)
+                }
+            ) {
+                Text("Save new key")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
 private data class AudioFileSelection(val uri: Uri, val name: String, val mimeType: String, val size: Long)
 
