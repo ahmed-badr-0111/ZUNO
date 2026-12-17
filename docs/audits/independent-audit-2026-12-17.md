@@ -249,7 +249,7 @@ Evidence reviewed on `main` after PR #13:
 
 ## Image attachment cleanup implementation — 2026-12-17
 
-**Status: implementation on feature branch; CI and review pending.**
+**Status: implementation verified; CI successful and user device test confirmed; awaiting review/merge approval.**
 
 User approved the focused correction after source review. The implementation on branch `fix/image-attachment-orphan-cleanup` is scoped to the two confirmed lifecycle hazards:
 
@@ -259,4 +259,4 @@ User approved the focused correction after source review. The implementation on 
 - JVM tests cover preserving referenced files, ignoring recent files and unexpected filenames, selecting an old orphan, database-before-files ordering, and skipping cleanup when the database deletion fails.
 - The Android build workflow push filter includes this branch so the regular JVM tests and signed Release APK build can run. Instrumentation remains opt-in and will not be described as passed unless actually run.
 
-**Verification:** pending GitHub Actions and PR review. No merge to `main` has been authorized or performed.
+**Verification:** GitHub Actions PR workflow #48 completed successfully, including JVM unit tests and signed Release APK build; opt-in Android instrumentation tests were skipped. User confirmed the Release build succeeded and the app works well on their device. No merge to `main` has been authorized or performed.
