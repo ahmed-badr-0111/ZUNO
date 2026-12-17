@@ -185,7 +185,7 @@ fun MyAiApp() {
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val generationOwner = remember(activity, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
-        ViewModelProvider(activity, object : ViewModelProvider.Factory {
+        ViewModelProvider.create(activity, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 if (!modelClass.isAssignableFrom(GenerationViewModel::class.java)) {
