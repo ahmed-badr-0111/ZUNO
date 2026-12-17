@@ -348,3 +348,54 @@ Implemented on `fix/gemini-live-audio-lifecycle`:
 **Verification:** PR [#15](https://github.com/ahmed-badr-0111/ZUNO/pull/15) is open against `main`. GitHub Actions workflow run [#50](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50088907748) was observed in progress during initial verification. Follow-up commits tightened the stop/start checkpoints and kept stop signaling non-blocking; the final branch head still requires a fresh CI result. Android device stress verification is still required for Start/Stop during setup and rapid Mute/Unmute/End. Do not mark complete or merge until CI is green, the user verifies the build/device behavior, and the user separately approves merge.
 
 **Review caveat:** The JVM tests exercise the shared lifecycle coordinator deterministically, not Android's actual `AudioRecord`/`AudioTrack` implementations. Device verification remains necessary.
+
+
+## PR #15 merge and Gemini Live Voice verification — 2026-12-17
+
+**Status: Completed — merged into `main`; CI and user device verification confirmed.**
+
+- PR [#15](https://github.com/ahmed-badr-0111/ZUNO/pull/15) was squash-merged after the user's explicit authorization.
+- Merge commit: `2d87b56006ae0dccfc4c91fdb46cb23e8f85061cf649d0260862d4e273ba673b`.
+- GitHub Actions workflow [#55](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50089569165) completed successfully. JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload passed. Android instrumentation tests were skipped by the workflow's opt-in setting and are not claimed as passed.
+- User explicitly confirmed both the build and phone testing succeeded.
+- The merged change serializes Live Voice audio startup, mute/unmute transitions, and cleanup through a session lifecycle coordinator; stop/failure is marked synchronously, queued transitions are gated, and acquired audio resources are released through the shared cleanup path.
+- Two deterministic JVM lifecycle coordination tests were added. They do not emulate Android AudioRecord/AudioTrack; the user's successful phone test supplies separate device-level verification.
+- **Final status: Completed.** LV-01 and LV-02 are resolved in `main`; no additional work is currently queued for this finding.
+
+**Correction to the earlier pending-status note:** The earlier PR #15 section describes the state before final CI and device verification. This section supersedes its “pending” and “do not merge” status.
+
+## Gemini non-streaming thought-part filtering — follow-up source review (2026-12-17)
+
+**Status: source-confirmed behavior mismatch; minimal fix not yet implemented.**
+
+Reviewed current `main` source after PR #15:
+
+- `GeminiGenerateContentClient.buildRequestBody()` forwards `includeThoughts=true` into `generationConfig.thinkingConfig` for models whose registry capability allows it.
+- `ModelCapabilityRegistry` currently enables `supportsIncludeThoughts` for multiple Gemini chat models, including the 3.x Flash/Flash-Lite entries and the configured 2.5 Flash-Lite entry.
+- The streaming path delegates each response payload to `GeminiStreamParser.parse()`; that parser excludes any part whose `thought` flag is true.
+- The non-streaming `generate()` path instead calls `parseCompleteResponse()`, which currently appends every part's `text` without checking `thought`.
+- Therefore, if the API returns thought-marked text parts on a supported non-streaming request with the option enabled, those parts can enter the persisted/displayed assistant answer. The inconsistency is directly established by source; the exact response fixture and regression test are still missing.
+
+**Smallest proposed correction — review required before implementation:**
+
+1. In `parseCompleteResponse()`, skip a part when `optBoolean("thought", false)` is true, matching the streaming parser.
+2. Add a complete-response JSON fixture containing one thought-marked text part and one visible text part; assert only visible text is returned.
+3. Add/retain a compatibility assertion for a response whose parts omit the `thought` property, ensuring ordinary text remains unchanged.
+4. Keep the change isolated to the non-streaming parser and its unit tests; do not alter request settings, streaming behavior, or model capability declarations.
+
+**Risk/impact:** This is a correctness/privacy-of-reasoning presentation issue, not evidence that hidden reasoning is always returned. It occurs only if the service includes thought-marked parts in the complete response and the non-streaming parser receives them. No captured production response was available during this source pass.
+
+**Current status:** Confirmed source inconsistency; regression fixture not yet added; no code changed and no PR opened. The project review-first rule remains in force.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Gemini Live Voice lifecycle races (LV-01/LV-02) | **Completed — PR #15 merged; workflow #55 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Non-streaming thought-part filtering | Source-confirmed mismatch. | Review/approve the minimal parser correction and fixture before implementation. |
+| Gemini SSE edge cases | No confirmed defect in current single-candidate request path. | Keep multiline SSE, truncated JSON, and [DONE]-only cases as coverage candidates; add only contract-grounded tests. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Defer until a concrete APK-size, startup, or release-hardening requirement exists. |
+| Edge-to-edge / keyboard insets | No reproducible defect established. | Defer pending a supported-device reproduction. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in this pass. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.** The next actionable candidate is the isolated non-streaming thought-part filtering correction; it is not implemented or approved yet.
