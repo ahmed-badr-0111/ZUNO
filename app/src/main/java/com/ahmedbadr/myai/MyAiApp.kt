@@ -130,6 +130,8 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
+import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
+import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
@@ -198,6 +200,7 @@ fun MyAiApp() {
     var errorText by remember { mutableStateOf<String?>(null) }
     var retryContext by remember { mutableStateOf<RetryContext?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
+    var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var partialSaved by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
@@ -966,6 +969,7 @@ fun MyAiApp() {
                     } + oldImages).filterNot { it.fileName in stillReferencedNames }
                     imageStore.delete(orphanedImages.distinctBy { it.fileName })
                     editingMessageId = null
+                    editingOriginalImageNames = emptySet()
                     retryContext = retry
                     startStreaming(retry, retry = false, existingMessage = true)
                 } catch (error: Exception) {
@@ -1029,10 +1033,12 @@ fun MyAiApp() {
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
                             onNewChat = {
+                                imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
                                 selectedConversationId = null
                                 draft = ""
                                 selectedImages = emptyList()
                                 editingMessageId = null
+                                editingOriginalImageNames = emptySet()
                                 retryContext = null
                                 errorText = null
                                 scope.launch { drawerState.close() }
@@ -1284,6 +1290,7 @@ fun MyAiApp() {
                                         editingMessageId = message.id
                                         draft = message.content
                                         selectedImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                                        editingOriginalImageNames = selectedImages.map { it.fileName }.toSet()
                                     },
                                     onRegenerate = { previousUserMessage?.let(::startRegenerating) },
                                     onShare = { sharedText ->
@@ -1360,7 +1367,9 @@ fun MyAiApp() {
                                             ImageAttachmentThumbnail(image, imageStore)
                                             Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
                                             TextButton(onClick = {
-                                                imageStore.delete(listOf(image))
+                                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
+                                                    imageStore.delete(listOf(image))
+                                                }
                                                 selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                                             }) { Text("Remove") }
                                         }
@@ -1525,7 +1534,9 @@ fun MyAiApp() {
                             ) {
                                 Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
                                 TextButton(onClick = {
+                                    imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
                                     editingMessageId = null
+                                    editingOriginalImageNames = emptySet()
                                     draft = ""
                                     selectedImages = emptyList()
                                 }) { Text("Cancel") }
