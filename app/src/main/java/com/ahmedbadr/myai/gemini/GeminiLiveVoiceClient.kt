@@ -20,8 +20,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -289,7 +287,7 @@ class LiveVoiceSession internal constructor(
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val stopped = AtomicBoolean(false)
+    private val audioLifecycle = LiveVoiceAudioLifecycle()
     private val finished = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
@@ -300,7 +298,6 @@ class LiveVoiceSession internal constructor(
     )
     private val playbackGeneration = AtomicLong(0)
     private val audioLock = Any()
-    private val audioStateMutex = Mutex()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val previousAudioMode = audioManager.mode
     private val previousSpeakerphone = audioManager.isSpeakerphoneOn
@@ -316,7 +313,6 @@ class LiveVoiceSession internal constructor(
     private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var captureJob: Job? = null
-    private var muteTransitionJob: Job? = null
     private var playbackJob: Job? = null
     private var setupTimeoutJob: Job? = null
     private var sessionTimeoutJob: Job? = null
@@ -335,7 +331,7 @@ class LiveVoiceSession internal constructor(
                 }
                 setupTimeoutJob = scope.launch {
                     delay(GeminiLiveVoiceClient.SETUP_TIMEOUT_MS)
-                    if (!ready.get() && !stopped.get()) {
+                    if (!ready.get() && !audioLifecycle.isStopped()) {
                         fail("Gemini did not complete voice setup within 15 seconds.")
                     }
                 }
@@ -350,7 +346,7 @@ class LiveVoiceSession internal constructor(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (stopped.get()) return
+                if (audioLifecycle.isStopped()) return
                 val status = response?.code
                 val message = when (status) {
                     401, 403 -> "Google rejected access to Gemini Live. Check the selected API account and model availability."
@@ -363,7 +359,7 @@ class LiveVoiceSession internal constructor(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (!stopped.get()) {
+                if (!audioLifecycle.isStopped()) {
                     val detail = reason.takeIf { it.isNotBlank() }
                     fail(
                         if (code == 1008) {
@@ -385,7 +381,7 @@ class LiveVoiceSession internal constructor(
                 return
             }
         for (event in events) {
-            if (stopped.get()) return
+            if (audioLifecycle.isStopped()) return
             when (event) {
                 VoiceServerEvent.SetupComplete -> startAudio()
                 is VoiceServerEvent.Audio -> enqueuePlayback(event.pcm)
@@ -412,7 +408,97 @@ class LiveVoiceSession internal constructor(
 
     private fun startAudio() {
         setupTimeoutJob?.cancel()
-        if (stopped.get() || !ready.compareAndSet(false, true)) return
+        if (audioLifecycle.isStopped() || !ready.compareAndSet(false, true)) return
+
+        scope.launch {
+            audioLifecycle.withActiveLock {
+                try {
+                    if (audioLifecycle.isStopped()) return@withActiveLock
+                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = true
+                    @Suppress("DEPRECATION")
+                    val focusResult = audioManager.requestAudioFocus(
+                        focusListener,
+                        AudioManager.STREAM_VOICE_CALL,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                    )
+                    if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                        throw IOException("Audio focus is unavailable because another app is using the call audio channel.")
+                    }
+                    if (audioLifecycle.isStopped()) return@withActiveLock
+
+                    val chunkBytes = GeminiLiveVoiceClient.INPUT_SAMPLE_RATE * 2 *
+                        GeminiLiveVoiceClient.CHUNK_MILLIS / 1_000
+                    val record = createRecorder(chunkBytes)
+                    if (audioLifecycle.isStopped()) {
+                        runCatching { record.release() }
+                        releaseRecorderEffects()
+                        return@withActiveLock
+                    }
+                    recorder = record
+
+                    val outputMin = AudioTrack.getMinBufferSize(
+                        GeminiLiveVoiceClient.OUTPUT_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    if (outputMin <= 0) throw IOException("24 kHz audio playback is unavailable.")
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(GeminiLiveVoiceClient.OUTPUT_SAMPLE_RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(maxOf(outputMin, GeminiLiveVoiceClient.OUTPUT_SAMPLE_RATE * 2 / 2))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
+                    if (track.state != AudioTrack.STATE_INITIALIZED) {
+                        track.release()
+                        throw IOException("The speaker could not be initialized.")
+                    }
+                    if (audioLifecycle.isStopped()) {
+                        runCatching { track.release() }
+                        return@withActiveLock
+                    }
+                    player = track
+
+                    if (audioLifecycle.isStopped()) return@withActiveLock
+                    track.play()
+                    if (audioLifecycle.isStopped()) return@withActiveLock
+                    record.startRecording()
+                    if (audioLifecycle.isStopped()) return@withActiveLock
+
+                    playbackJob = scope.launch { playbackLoop(track) }
+                    captureJob = scope.launch { captureLoop(record, chunkBytes) }
+                    setStatus(VoiceStatus.LISTENING)
+                    dispatch {
+                        if (!audioLifecycle.isStopped()) callbacks.onReady()
+                    }
+                    sessionTimeoutJob = scope.launch {
+                        delay(GeminiLiveVoiceClient.SESSION_LIMIT_MS)
+                        stop()
+                    }
+                } catch (error: Exception) {
+                    if (!audioLifecycle.isStopped()) {
+                        fail(error.message ?: "Unable to start live audio.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createRecorder(chunkBytes: Int): AudioRecord {
+        setupTimeoutJob?.cancel()
+        if (audioLifecycle.isStopped() || !ready.compareAndSet(false, true)) return
         try {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             @Suppress("DEPRECATION")
@@ -517,7 +603,7 @@ class LiveVoiceSession internal constructor(
     private suspend fun captureLoop(record: AudioRecord, chunkBytes: Int) {
         val buffer = ByteArray(chunkBytes)
         try {
-            while (scope.isActive && !stopped.get() && !muted.get()) {
+            while (scope.isActive && !audioLifecycle.isStopped() && !muted.get()) {
                 val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
                 if (count > 0) {
                     if (!muted.get()) {
@@ -526,12 +612,12 @@ class LiveVoiceSession internal constructor(
                         ) ?: false
                         if (!sent) throw IOException("Gemini stopped accepting microphone audio.")
                     }
-                } else if (count < 0 && !stopped.get() && !muted.get()) {
+                } else if (count < 0 && !audioLifecycle.isStopped() && !muted.get()) {
                     throw IOException("Microphone read failed ($count).")
                 }
             }
         } catch (error: Exception) {
-            if (!stopped.get() && !muted.get()) fail("Microphone streaming failed. Check microphone permission and audio settings.")
+            if (!audioLifecycle.isStopped() && !muted.get()) fail("Microphone streaming failed. Check microphone permission and audio settings.")
         } finally {
             buffer.fill(0)
         }
@@ -539,18 +625,18 @@ class LiveVoiceSession internal constructor(
 
     private suspend fun playbackLoop(track: AudioTrack) {
         try {
-            while (scope.isActive && !stopped.get()) {
+            while (scope.isActive && !audioLifecycle.isStopped()) {
                 val queued = playbackQueue.poll(100, TimeUnit.MILLISECONDS) ?: continue
                 val chunk = queued.bytes
                 try {
                     var offset = 0
-                    while (offset < chunk.size && !stopped.get() &&
+                    while (offset < chunk.size && !audioLifecycle.isStopped() &&
                         queued.generation == playbackGeneration.get()
                     ) {
                         val written = try {
                             track.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_BLOCKING)
                         } catch (error: Exception) {
-                            if (stopped.get() || queued.generation != playbackGeneration.get()) break
+                            if (audioLifecycle.isStopped() || queued.generation != playbackGeneration.get()) break
                             throw error
                         }
                         if (queued.generation != playbackGeneration.get()) break
@@ -562,12 +648,12 @@ class LiveVoiceSession internal constructor(
                 }
             }
         } catch (error: Exception) {
-            if (!stopped.get()) fail("Audio playback failed. Check your device audio output.")
+            if (!audioLifecycle.isStopped()) fail("Audio playback failed. Check your device audio output.")
         }
     }
 
     private fun enqueuePlayback(pcm: ByteArray) {
-        if (pcm.isEmpty() || stopped.get()) {
+        if (pcm.isEmpty() || audioLifecycle.isStopped()) {
             pcm.fill(0)
             return
         }
@@ -576,7 +662,7 @@ class LiveVoiceSession internal constructor(
         val frames = GeminiLiveVoiceClient.splitPlaybackPcm(pcm)
         pcm.fill(0)
         for (frame in frames) {
-            if (stopped.get() || generation != playbackGeneration.get()) {
+            if (audioLifecycle.isStopped() || generation != playbackGeneration.get()) {
                 frame.fill(0)
                 continue
             }
@@ -603,10 +689,10 @@ class LiveVoiceSession internal constructor(
     }
 
     fun setMuted(mute: Boolean) {
-        if (!ready.get() || stopped.get()) return
-        muteTransitionJob = scope.launch {
-            audioStateMutex.withLock {
-                if (stopped.get() || muted.get() == mute) return@withLock
+        if (!ready.get() || audioLifecycle.isStopped()) return
+        val transition = scope.launch {
+            audioLifecycle.withActiveLock {
+                if (audioLifecycle.isStopped() || muted.get() == mute) return@withActiveLock
                 if (mute) {
                     muted.set(true)
                     socket?.send(GeminiLiveVoiceClient.buildAudioStreamEndMessage())
@@ -616,23 +702,34 @@ class LiveVoiceSession internal constructor(
                     captureJob?.join()
                     captureJob = null
                     runCatching { activeRecorder?.release() }
-                    recorder = null
+                    if (recorder === activeRecorder) recorder = null
                     releaseRecorderEffects()
                 } else {
                     val chunkBytes = GeminiLiveVoiceClient.INPUT_SAMPLE_RATE * 2 *
                         GeminiLiveVoiceClient.CHUNK_MILLIS / 1_000
                     val nextRecorder = createRecorder(chunkBytes)
-                    if (stopped.get()) {
-                        nextRecorder.release()
+                    if (audioLifecycle.isStopped()) {
+                        runCatching { nextRecorder.release() }
                         releaseRecorderEffects()
-                        return@withLock
+                        return@withActiveLock
                     }
                     try {
+                        if (audioLifecycle.isStopped()) {
+                            runCatching { nextRecorder.release() }
+                            releaseRecorderEffects()
+                            return@withActiveLock
+                        }
                         nextRecorder.startRecording()
                     } catch (error: Exception) {
-                        nextRecorder.release()
+                        runCatching { nextRecorder.release() }
                         releaseRecorderEffects()
                         throw error
+                    }
+                    if (audioLifecycle.isStopped()) {
+                        runCatching { nextRecorder.stop() }
+                        runCatching { nextRecorder.release() }
+                        releaseRecorderEffects()
+                        return@withActiveLock
                     }
                     recorder = nextRecorder
                     muted.set(false)
@@ -641,46 +738,53 @@ class LiveVoiceSession internal constructor(
                 }
             }
         }
-        muteTransitionJob?.invokeOnCompletion { error ->
-            if (error != null && !stopped.get()) {
+        transition.invokeOnCompletion { error ->
+            if (error != null && !audioLifecycle.isStopped()) {
                 fail("Unable to change microphone mute state. End the call and try again.")
             }
         }
     }
 
     fun stop() {
-        if (!stopped.compareAndSet(false, true)) return
+        if (!audioLifecycle.markStopped()) return
         setStatus(VoiceStatus.STOPPING)
         sessionTimeoutJob?.cancel()
         setupTimeoutJob?.cancel()
         scope.launch {
-            runCatching { recorder?.stop() }
-            muteTransitionJob?.cancelAndJoin()
-            synchronized(audioLock) {
-                runCatching { player?.pause() }
-                runCatching { player?.flush() }
-            }
-            captureJob?.cancelAndJoin()
-            playbackJob?.cancelAndJoin()
-            runCatching { recorder?.release() }
-            recorder = null
-            releaseRecorderEffects()
-            playbackQueue.forEach { it.bytes.fill(0) }
-            playbackQueue.clear()
-            synchronized(audioLock) {
-                runCatching { player?.pause() }
-                runCatching { player?.flush() }
-                runCatching { player?.release() }
-                player = null
+            audioLifecycle.withCleanupLock {
+                cleanupAudioResources()
             }
             if (ready.get()) {
                 socket?.send(GeminiLiveVoiceClient.buildAudioStreamEndMessage())
                 delay(250)
             }
             socket?.close(1000, "Live voice ended")
-            restoreAudio()
             finish()
         }
+    }
+
+    private suspend fun cleanupAudioResources() {
+        runCatching { recorder?.stop() }
+        synchronized(audioLock) {
+            runCatching { player?.pause() }
+            runCatching { player?.flush() }
+        }
+        captureJob?.cancelAndJoin()
+        captureJob = null
+        playbackJob?.cancelAndJoin()
+        playbackJob = null
+        runCatching { recorder?.release() }
+        recorder = null
+        releaseRecorderEffects()
+        playbackQueue.forEach { it.bytes.fill(0) }
+        playbackQueue.clear()
+        synchronized(audioLock) {
+            runCatching { player?.pause() }
+            runCatching { player?.flush() }
+            runCatching { player?.release() }
+            player = null
+        }
+        restoreAudio()
     }
 
     private fun restoreAudio() {
@@ -696,30 +800,15 @@ class LiveVoiceSession internal constructor(
     }
 
     private fun fail(message: String, httpStatus: Int? = null) {
-        if (!stopped.compareAndSet(false, true)) return
+        if (!audioLifecycle.markStopped()) return
         dispatch { callbacks.onError(message, httpStatus) }
         socket?.cancel()
+        setupTimeoutJob?.cancel()
+        sessionTimeoutJob?.cancel()
         scope.launch {
-            runCatching { recorder?.stop() }
-            muteTransitionJob?.cancelAndJoin()
-            synchronized(audioLock) {
-                runCatching { player?.pause() }
-                runCatching { player?.flush() }
+            audioLifecycle.withCleanupLock {
+                cleanupAudioResources()
             }
-            captureJob?.cancelAndJoin()
-            playbackJob?.cancelAndJoin()
-            runCatching { recorder?.release() }
-            recorder = null
-            releaseRecorderEffects()
-            playbackQueue.forEach { it.bytes.fill(0) }
-            playbackQueue.clear()
-            synchronized(audioLock) {
-                runCatching { player?.pause() }
-                runCatching { player?.flush() }
-                runCatching { player?.release() }
-                player = null
-            }
-            restoreAudio()
             finish()
         }
     }
