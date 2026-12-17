@@ -555,3 +555,31 @@ On an Android 15/16 device, test both gesture and three-button navigation if ava
 **Next targeted change:** retain explicit `adjustResize` and move Compose IME handling to the outer `Scaffold` boundary (`Scaffold(modifier = Modifier.imePadding())`) instead of applying it to the inner chat `Column`. This makes the Scaffold itself lay out within the IME-adjusted area, so its weighted message list and bottom composer share the reduced height; it avoids directly padding/moving only the inner chat column. This is a testable hypothesis, not a verified fix.
 
 **Required device verification:** confirm the composer is immediately above the keyboard, does not jump to an excessive height, remains usable with multiline drafts and long chats, and returns to the normal bottom position after keyboard dismissal. CI success alone does not establish this behavior. No merge until user confirms the new APK and separately authorizes merge.
+
+
+## PR #17 merge and chat composer keyboard verification — 2026-12-17
+
+**Status: Completed — merged into `main`; CI passed; user confirmed successful build and working on-device behavior.**
+
+- PR [#17](https://github.com/ahmed-badr-0111/ZUNO/pull/17) was squash-merged after the user's explicit authorization.
+- Merge commit: `4bd752f2f771381ab5d5c796b8bd11fe11a7bdbd75a09d1f7c6fe9b495a43d07`.
+- Final implementation keeps `android:windowSoftInputMode="adjustResize"` on the Activity and applies Compose `imePadding()` to the outer `Scaffold`, rather than to the inner chat content `Column`.
+- This final placement supersedes two rejected iterations: chat-column IME padding caused the composer to jump too far upward; adjustResize alone left the composer underneath the keyboard. The final Scaffold-boundary revision was confirmed by the user to build successfully and work well on the phone.
+- GitHub Actions workflow [#50116173930](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50116173930) completed successfully. JVM unit tests, signing-secret validation, signed Release APK build, Room schema upload, and APK upload passed.
+- Android Room/API-key security instrumentation tests were **skipped** by the workflow's opt-in condition; they are not claimed as passed.
+- **Final status: Completed.** The chat composer remains usable with the keyboard according to the user's device confirmation. No additional changes are queued for this issue unless a regression is reported.
+
+**Correction to the preceding pending-status notes:** Earlier entries describing PR #17 as unmerged or the Scaffold-level inset placement as an unverified hypothesis are historical. This section records the final implementation, successful CI, user device confirmation, and merge, and supersedes those pending states.
+
+### Updated remaining audit queue
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Chat composer keyboard insets | **Completed — PR #17 merged; workflow #62 passed; user confirmed build and phone behavior.** | No further action unless a regression is reported. |
+| Gemini non-streaming thought-part filtering | **Completed — PR #16 merged; workflow #59 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini Live Voice lifecycle races | **Completed — PR #15 merged; workflow #55 passed; user confirmed phone test.** | No further action unless a regression is reported. |
+| Gemini SSE framing | No confirmed production defect; transport-level regression coverage is missing. | Deferred; only revisit as a separately scoped helper/test change. |
+| Z-05 — release shrinking disabled | Confirmed configuration; no demonstrated product defect. | Deferred absent a concrete size/startup/release-hardening requirement. |
+| Broader privacy/performance and TTS cleanup | No specific defect confirmed in the reviewed scope. | Continue targeted source review only where a concrete risk is found. |
+
+**Audit remains open.** PR #17 is complete; unresolved items remain deferred or require further evidence before implementation.
