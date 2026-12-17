@@ -140,6 +140,7 @@ import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -227,7 +228,6 @@ fun MyAiApp() {
     var errorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var partialSaved by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
