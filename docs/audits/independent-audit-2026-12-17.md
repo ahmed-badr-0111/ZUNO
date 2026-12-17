@@ -208,3 +208,33 @@ The persistence boundary is now clearer from the repository implementation: `Gem
 - CI workflow [#39](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50076922537) succeeded: JVM unit tests, signed Release APK build, signing-secret validation, schema upload, and APK upload passed. Opt-in Android instrumentation tests were skipped.
 - **Device verification completed (user-confirmed 2026-12-17):** user reports the build succeeded and the feature works well. This is user-reported device evidence, not an automated instrumentation result.
 - **Final status: Completed.** The original limitation remains: an interrupted partial response is not automatically persisted; retry starts the turn again using the persisted user message.
+
+
+## Continued audit review — image attachment orphan cleanup (2026-12-17)
+
+**Finding: source-confirmed cleanup gap; implementation not started.**
+
+Evidence reviewed on `main` after PR #13:
+- `GeminiImageAttachmentStore` writes each imported image as a UUID-named `.img` file under the app-private `filesDir/chat-images` directory. The class validates and deletes only explicitly supplied references; it has no directory reconciliation or stale-file pruning method.
+- `MyAiApp.kt` deletes known draft files when the user removes/discards a draft, deletes attachments after conversation deletion, and cleans up attachments removed by edit/regeneration. Backup-import failure also deletes files restored during that failed import.
+- There is no startup sweep in the reviewed app initialization that compares files in `chat-images` with attachment references persisted in Room.
+- A process death after an image is copied into private storage but before its metadata is committed to a message can therefore leave an unreferenced file. A selected image draft is held in Compose memory; process death drops that draft state but does not itself remove its copied file. Repeated abandoned drafts can accumulate private cache-like storage.
+
+**Assessment:** This is a confirmed orphan-file lifecycle gap at the source level. The exact amount of storage accumulated on real devices has not been measured. It does not indicate exposure outside the app sandbox, and it is not evidence that referenced user attachments are deleted.
+
+**Recommended minimal correction — proposal only:** After Room is ready at startup, collect all valid attachment file names referenced by persisted messages, then remove only UUID `.img` files in `chat-images` that are not referenced. Keep the operation on `Dispatchers.IO`, make deletion best-effort, and test that referenced files survive while abandoned/unreferenced files are removed. Do not prune during backup import or while a draft is being created. Consider a small age grace period if initialization can overlap any file-producing workflow.
+
+**Status:** Confirmed by source review; storage impact not profiled; fix not implemented; no PR opened. Per the project rule, no code change is made until the proposed behavior is reviewed and approved.
+
+## Remaining audit queue after PR #13
+
+| Item | Current assessment | Next action |
+|---|---|---|
+| Image attachment orphan cleanup | Source-confirmed gap; see section above. | Review the minimal startup reconciliation proposal before implementation. |
+| Z-05 — release shrinking disabled | Confirmed build configuration, not a functional defect by itself. | Keep unchanged unless APK size, reverse-engineering resistance, or release policy supplies a concrete requirement; compare release artifacts before any R8 change. |
+| Gemini Live voice lifecycle/races | Source contains explicit stop paths for Activity backgrounding, selected-conversation changes, explicit end-call, setup/session timeout, and audio focus loss. JVM tests cover protocol parsing and bounded audio framing, but do not exercise Android audio resource races. No race is confirmed by current source-only evidence. | Continue targeted review of start/mute/stop concurrency and lifecycle behavior; require device reproduction before classifying a user-visible defect. |
+| Gemini stream protocol edge cases | Parser and client have focused unit tests for visible text, thought filtering, final chunks, API errors, prompt blocking, usage metadata, and SSE completion. | Inspect untested multi-candidate/finish-reason and truncated-SSE cases; do not change behavior without an API-contract reason and regression fixture. |
+| Edge-to-edge / keyboard insets | Existing `setDecorFitsSystemWindows(window, true)` is not alone proof of a layout defect. | Defer unless a supported-device layout issue is reproduced. |
+| Broader privacy/performance and TTS cleanup | TTS player is released by a Compose `DisposableEffect`, removes its temporary WAV on completion/error/stop, and clears stale matching files at initialization. No specific defect confirmed in this pass. | Continue only where a concrete source path or reproducible issue warrants it. |
+
+**Audit remains open.** PR #13 is merged and the process-death recovery item is complete; the remaining queue above is not marked complete.
