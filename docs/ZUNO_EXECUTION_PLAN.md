@@ -96,6 +96,32 @@
 
 ---
 
+## ملحق التدقيق المتقاطع الثالث — Live Transcription وTTS وStreaming Parser
+
+> تاريخ المراجعة: 2026-12-17. تمت مراجعة الملفات الثلاثة على `main` ومقاطعتها مع `GeminiGenerateContentClient.kt` و`GeminiChatRepository.kt`. هذا الملحق يوثق مسارات الكود المؤكدة؛ لا يوجد تعديل على كود التطبيق ولا تُعد البنود إصلاحات مكتملة.
+
+### نتائج مؤكدة
+
+- [ ] **CA3-01 — سباق تهيئة المايك مع إيقاف Live Transcription:** في `LiveTranscriptionSession.startCapture()` يُفحص `stopped` مرة واحدة قبل `AudioRecord.getMinBufferSize` وإنشاء `AudioRecord` ثم تعيينه وبدء التسجيل. في المقابل `stop()` و`finish()` يطلقان تنظيفًا غير متزامن قد ينتهي قبل تعيين `recorder`؛ عندها يمكن أن تواصل `startCapture()` فتح المايك بعد الإنهاء، كما قد تُطلق `captureJob` على Scope أُلغي بالفعل. يلزم تسلسل تهيئة/تنظيف الموارد بقفل أو state machine وفحص حالة الإيقاف قبل نشر المورد وتشغيله. اختبارات Stress متزامنة، ثم تحقق على جهاز فعلي من تحرير المايك.
+- [ ] **CA3-02 — Retry-After لا يصل من Live Transcription إلى Pool:** `onFailure()` يقرأ `response?.code` فقط ويمرر HTTP status إلى `fail()`، بينما واجهة `Callbacks.onError` لا تحمل قيمة Retry-After. كما أن `onClosed()` لا يملك Response HTTP في callback، لذلك لا يصح افتراض وجود الهيدر في هذا المسار. أضف تمرير Retry-After من استجابة فشل الـ handshake إلى طبقة Pool عند توفرها، مع اختبار 429 وهيدر Retry-After.
+- [ ] **CA3-03 — finishReason يُختزل إلى Boolean:** `GeminiStreamParser.parse()` يضع `finished=true` لأي `finishReason` غير فارغ وغير `FINISH_REASON_UNSPECIFIED`، لكنه لا يعيد السبب نفسه. `GeminiGenerateContentClient.stream()` يعتبر هذا اكتمالًا طبيعيًا؛ إذا سبق وصول نص ثم انتهى المرشح بـ `SAFETY` أو `RECITATION`، يمكن أن يُغلق التدفق ويُحفظ النص على أنه رد `complete` دون توضيح سبب الإنهاء. وإذا لم يصل نص، تظهر رسالة عامة `Gemini returned no text`. يلزم الاحتفاظ بـ finishReason وتمريره للمستدعي لتمييز MAX_TOKENS عن SAFETY/RECITATION وتحديد حالة الرسالة ورسالة المستخدم. اختبارات لكل سبب مع/بدون نص.
+- [ ] **CA3-04 — إلغاء طلب TTS لا يضمن قطع اتصال HTTP فورًا:** `GeminiTtsClient.synthesize()` يستخدم `withContext(Dispatchers.IO)` حول `HttpURLConnection` blocking، ولا يربط إلغاء Coroutine باستدعاء `connection.disconnect()`؛ كتلة `finally` لا تعمل إلا عند رجوع الاستدعاء. أضف إلغاءً يقطع الاتصال فعليًا (أو انقل التنفيذ إلى OkHttp Call قابل للإلغاء)، واختبر الإلغاء أثناء انتظار الاستجابة.
+- [ ] **CA3-05 — TTS لا يمرر سبب API_KEY_INVALID المنظم:** `GeminiTtsException` يحمل `httpStatus` والرسالة و`retryAfterSeconds`، لكنه لا يحمل حقلًا منظمًا مثل `isInvalidApiKey` أو reason من تفاصيل الخطأ. لا يمكن اعتماد إصلاح Pool قبل مراجعة مستدعي TTS ومعرفة هل يحول الاستثناء أو يمرره مباشرة؛ افحص parsing لـ `error.details[*].reason` ثم اختبر 400 API_KEY_INVALID مقابل 400 عادي.
+ 
+### نتائج صحيحة بالفعل أو تحتاج قرارًا قبل التغيير
+
+- [~] **CA3-06 — استبعاد thought parts مطبق:** `GeminiStreamParser` يتجاوز كل part يحمل `thought=true` قبل إلحاق النص؛ لا حاجة لإعادة تنفيذ هذا السلوك. يلزم إبقاء اختبار انحدار له.
+- [ ] **CA3-07 — مصادقة WebSocket عبر Query Parameter تحتاج تحققًا قبل التغيير:** `GeminiLiveTranscriptionClient.buildWebSocketUrl()` يضع المفتاح في `?key=`، ويذكر تعليق الكلاس أن ذلك مقصود لمصادقة WebSocket. لا تنقل المفتاح إلى Header أو تحذف Query Parameter قبل إثبات أن نقطة Gemini Live تقبل الهيدر في handshake على بيئة فعلية؛ وثّق كذلك مخاطر ظهور URL في سجلات الشبكة وأبقِ URL خارج السجلات.
+- [~] **CA3-08 — TTS يرسل المفتاح في Header ويقرأ Retry-After:** `GeminiTtsClient.synthesize()` يرسل `x-goog-api-key`، ويقرأ `Retry-After` عند استجابة HTTP غير ناجحة، ويحملها في `GeminiTtsException`. لا تكرر إضافة هذين السلوكين؛ المتبقي هو التحقق من ربط الاستثناء بـ Pool ومن إلغاء الاتصال.
+
+### نطاق التحقق المتبقي بعد هذه الجولة
+
+- [ ] مراجعة مستدعي TTS وواجهة Pool لمعرفة معالجة `GeminiTtsException` و`API_KEY_INVALID` وRetry-After.
+- [ ] مراجعة `ModelSettingsPanel.kt` و`ModelSettingsCodec.kt`، ثم Room/DAOs و`MainActivity.kt` وProGuard وMemory Suggestion و`ChatMarkdownParser.kt` وملفات CI.
+- [ ] اختبار فعلي لـ Live Transcription وTTS وAudioRecord cancellation؛ فمراجعة المصدر وحدها لا تثبت سلوك كل أجهزة API 23–36.
+
+---
+
 ## المرحلة 2 — P1: الثبات والحالات الطرفية
 
 - [ ] فحص حذف ملفات Google Files API عند الإلغاء، والتأكد من تنفيذ التنظيف داخل `finally` واستخدام `NonCancellable` عند اللزوم دون إخفاء الخطأ الأصلي.
