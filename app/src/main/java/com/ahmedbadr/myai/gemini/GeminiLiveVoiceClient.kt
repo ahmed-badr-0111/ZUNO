@@ -414,15 +414,21 @@ class LiveVoiceSession internal constructor(
             audioLifecycle.withActiveLock {
                 try {
                     if (audioLifecycle.isStopped()) return@withActiveLock
-                    audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                    if (!audioLifecycle.runIfActive {
+                            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                        }) return@withActiveLock
                     @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
+                    if (!audioLifecycle.runIfActive { audioManager.isSpeakerphoneOn = true }) {
+                        return@withActiveLock
+                    }
                     @Suppress("DEPRECATION")
-                    val focusResult = audioManager.requestAudioFocus(
-                        focusListener,
-                        AudioManager.STREAM_VOICE_CALL,
-                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-                    )
+                    val focusResult = audioLifecycle.valueIfActive {
+                        audioManager.requestAudioFocus(
+                            focusListener,
+                            AudioManager.STREAM_VOICE_CALL,
+                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                        )
+                    } ?: return@withActiveLock
                     if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                         throw IOException("Audio focus is unavailable because another app is using the call audio channel.")
                     }
@@ -471,22 +477,21 @@ class LiveVoiceSession internal constructor(
                     }
                     player = track
 
-                    if (audioLifecycle.isStopped()) return@withActiveLock
-                    track.play()
-                    if (audioLifecycle.isStopped()) return@withActiveLock
-                    record.startRecording()
-                    if (audioLifecycle.isStopped()) return@withActiveLock
-
-                    playbackJob = scope.launch { playbackLoop(track) }
-                    captureJob = scope.launch { captureLoop(record, chunkBytes) }
-                    setStatus(VoiceStatus.LISTENING)
-                    dispatch {
-                        if (!audioLifecycle.isStopped()) callbacks.onReady()
+                    val started = audioLifecycle.runIfActive {
+                        track.play()
+                        record.startRecording()
+                        playbackJob = scope.launch { playbackLoop(track) }
+                        captureJob = scope.launch { captureLoop(record, chunkBytes) }
+                        setStatus(VoiceStatus.LISTENING)
+                        dispatch {
+                            if (!audioLifecycle.isStopped()) callbacks.onReady()
+                        }
+                        sessionTimeoutJob = scope.launch {
+                            delay(GeminiLiveVoiceClient.SESSION_LIMIT_MS)
+                            stop()
+                        }
                     }
-                    sessionTimeoutJob = scope.launch {
-                        delay(GeminiLiveVoiceClient.SESSION_LIMIT_MS)
-                        stop()
-                    }
+                    if (!started) return@withActiveLock
                 } catch (error: Exception) {
                     if (!audioLifecycle.isStopped()) {
                         fail(error.message ?: "Unable to start live audio.")
@@ -648,27 +653,23 @@ class LiveVoiceSession internal constructor(
                         return@withActiveLock
                     }
                     try {
-                        if (audioLifecycle.isStopped()) {
+                        val started = audioLifecycle.runIfActive {
+                            nextRecorder.startRecording()
+                            recorder = nextRecorder
+                            muted.set(false)
+                            captureJob = scope.launch { captureLoop(nextRecorder, chunkBytes) }
+                            setStatus(VoiceStatus.LISTENING)
+                        }
+                        if (!started) {
                             runCatching { nextRecorder.release() }
                             releaseRecorderEffects()
                             return@withActiveLock
                         }
-                        nextRecorder.startRecording()
                     } catch (error: Exception) {
                         runCatching { nextRecorder.release() }
                         releaseRecorderEffects()
                         throw error
                     }
-                    if (audioLifecycle.isStopped()) {
-                        runCatching { nextRecorder.stop() }
-                        runCatching { nextRecorder.release() }
-                        releaseRecorderEffects()
-                        return@withActiveLock
-                    }
-                    recorder = nextRecorder
-                    muted.set(false)
-                    captureJob = scope.launch { captureLoop(nextRecorder, chunkBytes) }
-                    setStatus(VoiceStatus.LISTENING)
                 }
             }
         }
