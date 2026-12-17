@@ -192,3 +192,19 @@ The persistence boundary is now clearer from the repository implementation: `Gem
 - No Room schema, automatic conversation restoration, or automatic partial-text persistence is introduced.
 
 **Verification status:** Implementation committed to the feature branch; PR and CI verification pending. Do not mark complete until CI and review are successful and the change is merged with user approval.
+
+
+## Process-death interrupted-generation recovery — 2026-12-17
+
+**Status: Completed — merged into `main`.**
+
+- User selected Option A: retain the fresh-launch behavior; do not automatically restore the last selected conversation.
+- Added detection of the latest unanswered user turn, including a turn followed by a saved partial assistant response.
+- Added an in-conversation “Response interrupted” notice and Retry action when the saved conversation is reopened.
+- Retry reuses the existing user message and its original model ID, generation-settings snapshot, and attachment metadata; it does not append a duplicate user message. The currently selected API account is used because account identity is not stored per message.
+- No Room schema change, automatic partial-text persistence, or automatic conversation restoration was introduced.
+- Added five JVM regression tests for unanswered turns, saved partial responses, completed responses, empty conversations, and selecting the latest unanswered turn.
+- PR [#13](https://github.com/ahmed-badr-0111/ZUNO/pull/13) merged on 2026-12-17. Merge commit: `297593f877cedc77cfbe18a68a743360dd9c66fcb398f0a81f02a97b7471ff4e`. GitHub confirmed `main` points to this merge commit.
+- CI workflow [#39](https://github.com/ahmed-badr-0111/ZUNO/actions/runs/50076922537) succeeded: JVM unit tests, signed Release APK build, signing-secret validation, schema upload, and APK upload passed. Opt-in Android instrumentation tests were skipped.
+- **Device verification completed (user-confirmed 2026-12-17):** user reports the build succeeded and the feature works well. This is user-reported device evidence, not an automated instrumentation result.
+- **Final status: Completed.** The original limitation remains: an interrupted partial response is not automatically persisted; retry starts the turn again using the persisted user message.
