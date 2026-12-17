@@ -901,7 +901,9 @@ fun MyAiApp() {
         val editingId = editingMessageId
         if (message.isBlank() && selectedImages.isEmpty()) return
         val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
-        val modelId = if (editingId != null) sourceMessage?.modelId ?: selectedModelId else selectedModelId
+        val modelId = if (editingId != null) {
+            ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
+        } else selectedModelId
         val settings = if (modelId == selectedModelId) currentModelSettings
             ?: ModelCapabilityRegistry.defaultSettings(modelId)
             else ModelCapabilityRegistry.defaultSettings(modelId)
