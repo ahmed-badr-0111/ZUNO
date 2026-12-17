@@ -2038,8 +2038,10 @@ fun MyAiApp() {
                     val targetAccountId = accountToUpdate.id
                     scope.launch {
                         try {
-                            accountRepository.updateApiKey(targetAccountId, key.toCharArray())
-                            smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
+                            withContext(Dispatchers.IO) {
+                                accountRepository.updateApiKey(targetAccountId, key.toCharArray())
+                                smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
+                            }
                             showUpdateApiKeyDialog = false
                             apiKeyUpdateAccountId = null
                             errorText = null
