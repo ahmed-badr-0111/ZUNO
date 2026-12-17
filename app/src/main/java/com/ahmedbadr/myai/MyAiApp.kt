@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -184,8 +185,10 @@ fun MyAiApp() {
 
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
-    val generationOwner = remember(activity, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
-        ViewModelProvider.create(activity, object : ViewModelProvider.Factory {
+    val viewModelStoreOwner = activity as? ViewModelStoreOwner
+        ?: error("ZUNO requires a ViewModelStoreOwner Activity.")
+    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
+        ViewModelProvider.create(viewModelStoreOwner, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 if (!modelClass.isAssignableFrom(GenerationViewModel::class.java)) {
