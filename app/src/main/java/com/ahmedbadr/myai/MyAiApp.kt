@@ -1089,7 +1089,10 @@ fun MyAiApp() {
                         selectedModelId = selectedModelId,
                         modelMenuExpanded = modelMenuExpanded,
                         onModelMenuExpandedChange = { modelMenuExpanded = it },
-                        onModelSelected = { selectedModelId = it },
+                        onModelSelected = {
+                            selectedModelId = it
+                            modelMenuExpanded = false
+                        },
                         smartApiPoolEnabled = smartApiPoolEnabled,
                         smartApiPool = smartApiPool,
                         usageTracker = usageTracker,
