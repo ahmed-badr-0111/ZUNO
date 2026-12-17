@@ -95,15 +95,15 @@ This section is maintained as work progresses. A finding is moved to **Completed
 - The user message is appended to local storage before the network stream starts. The assistant response is saved only after the stream completes, so a canceled stream may leave the user turn persisted without the completed assistant turn.
 
 **Not yet established:**
-- Whether rotation or process recreation reliably cancels the active HTTP request on the supported devices and current client implementation.
-- Whether any lifecycle path already restores or resumes the relevant conversation/request state.
+- The exact device-visible behavior on supported devices (including whether rotation reproduces consistently).
+- Whether any separate lifecycle path restores the relevant conversation/request state before the Compose screen is rebuilt.
 - The exact impact on draft text, selected image files, partial generated text, and retry affordances after recreation.
 
 **Next verification steps:**
-1. Inspect the complete streaming client cancellation/finalization path and the existing UI/lifecycle test infrastructure.
-2. Prefer a deterministic JVM-level test for extracted state/operation ownership where it can genuinely prove behavior; do not add an emulator test merely to create the appearance of coverage.
-3. If the behavior cannot be proven without device testing, record that limitation and ask for a focused on-device reproduction rather than claiming a confirmed defect.
-4. Only after evidence, propose the smallest fix and its regression test. Do not move long-running generation into a new service or redesign the app as part of this finding.
+1. **Completed:** inspected the stream client's cancellation path. The callbackFlow's awaitClose cancels its worker and disconnects the HTTP connection.
+2. Inspect the available UI/lifecycle test infrastructure and determine whether a deterministic non-emulator regression test can prove the state ownership behavior.
+3. Confirm the exact user-visible result with a focused device reproduction if required; do not consume emulator Actions minutes without a test that materially proves the behavior.
+4. Only after validation, propose the smallest fix and its regression test. Do not move long-running generation into a new service or redesign the app as part of this finding.
 
 ### Audit maintenance rule
 
@@ -112,3 +112,6 @@ For every subsequent audit task, update this log in the same change set as its i
 - Record tests and device confirmation separately.
 - Keep unresolved or decision-dependent items open; do not repeat completed items as future work.
 - Preserve the original Gemini finding IDs and clearly label any new investigation that is not itself a confirmed Gemini finding.
+
+
+**Investigation update (2026-12-17):** The streaming client's cancellation path has now been inspected. `callbackFlow.awaitClose` explicitly cancels the IO worker and disconnects the HTTP connection. Combined with the composition-bound Job and transient state in `MyAiApp.kt`, the lifecycle risk is now source-confirmed; device-level reproduction remains pending. This is not marked as a completed fix.
