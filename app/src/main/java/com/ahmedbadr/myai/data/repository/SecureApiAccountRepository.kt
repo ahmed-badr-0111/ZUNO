@@ -1,6 +1,8 @@
 package com.ahmedbadr.myai.data.repository
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.security.ApiKeyVault
@@ -26,7 +28,7 @@ class SecureApiAccountRepository(
 
             val accountId = UUID.randomUUID().toString()
             val alias = keyVault.keyAliasFor(accountId)
-            keyVault.store(accountId, apiKey)
+            withContext(Dispatchers.IO) { keyVault.store(accountId, apiKey) }
 
             val now = System.currentTimeMillis()
             val account = ApiAccountEntity(
@@ -65,7 +67,7 @@ class SecureApiAccountRepository(
             require(account.secureKeyAlias == keyVault.keyAliasFor(accountId)) {
                 "API account secure-key reference is invalid"
             }
-            keyVault.store(accountId, apiKey)
+            withContext(Dispatchers.IO) { keyVault.store(accountId, apiKey) }
         } finally {
             apiKey.fill('\u0000')
         }
@@ -81,7 +83,7 @@ class SecureApiAccountRepository(
         require(account.secureKeyAlias == keyVault.keyAliasFor(accountId)) {
             "API account secure-key reference is invalid"
         }
-        return keyVault.read(accountId)
+        return withContext(Dispatchers.IO) { keyVault.read(accountId) }
     }
 
     suspend fun deleteAccount(accountId: String) {
@@ -91,7 +93,7 @@ class SecureApiAccountRepository(
         }
         // Delete the encryption key first: any interrupted cleanup leaves only
         // unreadable ciphertext, never a usable API credential.
-        keyVault.delete(accountId)
+        withContext(Dispatchers.IO) { keyVault.delete(accountId) }
         database.apiAccountDao().deleteById(accountId)
     }
 }

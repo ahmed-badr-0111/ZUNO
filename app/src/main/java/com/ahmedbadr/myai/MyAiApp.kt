@@ -121,6 +121,7 @@ import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
@@ -2957,7 +2958,15 @@ private suspend fun <T> runPooledApiRequest(
     }
     var lastError: Exception? = null
     for (account in candidates) {
-        val apiKey = accountRepository.readApiKey(account.id)
+        val apiKey = try {
+            accountRepository.readApiKey(account.id)
+        } catch (error: Exception) {
+            if (!isRecoverableApiKeyReadFailure(error)) {
+                throw error
+            }
+            lastError = error
+            continue
+        }
         var requestRecorded = false
         val onRequest = {
             if (!requestRecorded) {
