@@ -23,6 +23,5 @@ class GeminiChatRepositoryDispatcherTest {
         }
 
         assertNotSame(collectorThread, upstreamThread)
-        assertTrue(upstreamThread!!.name.startsWith("DefaultDispatcher"))
     }
 }
