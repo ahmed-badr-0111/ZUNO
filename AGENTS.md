@@ -10,7 +10,7 @@
 - Default verification (use this for PRs):
   - JVM unit tests: `gradle --no-daemon :app:testDebugUnitTest`
   - Debug APK build: `gradle --no-daemon :app:assembleDebug`
-  - Signed release APK (CI/when signing env vars exist): `gradle --no-daemon :app:assembleRelease` (requires `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEYSTORE_ALIAS` in env)
+  - Signed release APK (CI/when signing env vars exist): `gradle --no-daemon :app:assembleRelease` (requires `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` in env)
 - Check whether a Gradle wrapper exists before invoking `./gradlew`; use `gradle --no-daemon` when none is present.
 - **Emulator / instrumentation policy (OFF by default):**
   - Do NOT run `bash scripts/run-room-tests.sh` and do NOT dispatch CI with `run_instrumentation=true` unless the user explicitly asks for it in that turn.
