@@ -977,6 +977,16 @@ fun MyAiApp() {
                 throw cancelled
             } catch (error: Exception) {
     
+
+            draft = message
+                selectedImages = imagesBeingSent
+                errorText = error.message ?: "Unable to send this message."
+            } finally {
+                isPreparingSend = false
+            }
+        }
+    }
+
     fun savePrivacyNoticeChoice() {
         if (dontShowPrivacyAgainChecked) {
             privacyNoticePreference = privacyNoticePreference.onContinue(dontShowAgain = true)
@@ -1177,14 +1187,6 @@ fun MyAiApp() {
                                     // Request keys are cleared by the Smart API Pool after each attempt.
                                 }
                             }
-    }
-            draft = message
-                selectedImages = imagesBeingSent
-                errorText = error.message ?: "Unable to send this message."
-            } finally {
-                isPreparingSend = false
-            }
-        }
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
