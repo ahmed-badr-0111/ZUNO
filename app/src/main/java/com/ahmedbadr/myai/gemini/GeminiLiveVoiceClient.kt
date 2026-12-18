@@ -2,6 +2,8 @@ package com.ahmedbadr.myai.gemini
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -9,6 +11,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +70,10 @@ class GeminiLiveVoiceClient(
         fun onSessionEnding()
         fun onError(message: String)
         fun onError(message: String, httpStatus: Int?) { onError(message) }
+        fun onError(message: String, httpStatus: Int?, retryAfterSeconds: Long?) {
+            onError(message, httpStatus)
+        }
+        fun onTokenUsage(totalTokens: Int) {}
         fun onStopped()
     }
 
@@ -80,6 +87,11 @@ class GeminiLiveVoiceClient(
         const val SETUP_TIMEOUT_MS = 15_000L
         const val OUTPUT_FRAME_BYTES = OUTPUT_SAMPLE_RATE * 2 * CHUNK_MILLIS / 1_000
         const val PLAYBACK_QUEUE_CAPACITY = 128
+
+        internal fun isBluetoothCommunicationDeviceType(type: Int): Boolean =
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    type == AudioDeviceInfo.TYPE_BLE_HEADSET)
 
         internal fun splitPlaybackPcm(pcm: ByteArray): List<ByteArray> {
             val alignedSize = pcm.size - (pcm.size % 2)
@@ -299,8 +311,18 @@ class LiveVoiceSession internal constructor(
     private val playbackGeneration = AtomicLong(0)
     private val audioLock = Any()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val previousAudioMode = audioManager.mode
-    private val previousSpeakerphone = audioManager.isSpeakerphoneOn
+    private var previousAudioMode: Int? = null
+    private val audioDeviceCallbackRegistered = AtomicBoolean(false)
+    private var communicationDeviceSelected = false
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            updateCommunicationRouteAsync()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            updateCommunicationRouteAsync()
+        }
+    }
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             stop()
@@ -348,6 +370,7 @@ class LiveVoiceSession internal constructor(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (audioLifecycle.isStopped()) return
                 val status = response?.code
+                val retryAfterSeconds = parseRetryAfterSeconds(response?.header("Retry-After"))
                 val message = when (status) {
                     401, 403 -> "Google rejected access to Gemini Live. Check the selected API account and model availability."
                     409 -> "Gemini Live could not allocate a session. Wait briefly and try again."
@@ -355,7 +378,7 @@ class LiveVoiceSession internal constructor(
                     503 -> "Gemini Live is temporarily unavailable. Try again later."
                     else -> "Gemini Live connection failed. Check your internet connection and try again."
                 }
-                fail(message, status)
+                fail(message, status, retryAfterSeconds)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -399,7 +422,8 @@ class LiveVoiceSession internal constructor(
                     dispatch { callbacks.onSessionEnding() }
                     stop()
                 }
-                is VoiceServerEvent.TokenUsage -> Unit
+                is VoiceServerEvent.TokenUsage ->
+                    dispatch { callbacks.onTokenUsage(event.totalTokens) }
                 is VoiceServerEvent.Error -> fail(mapServerError(event.code, event.message), event.code)
                 VoiceServerEvent.Other -> Unit
             }
@@ -415,12 +439,12 @@ class LiveVoiceSession internal constructor(
                 try {
                     if (audioLifecycle.isStopped()) return@withActiveLock
                     if (!audioLifecycle.runIfActive {
+                            previousAudioMode = audioManager.mode
+                            audioLifecycle.markAudioConfigured()
                             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                         }) return@withActiveLock
-                    @Suppress("DEPRECATION")
-                    if (!audioLifecycle.runIfActive { audioManager.isSpeakerphoneOn = true }) {
-                        return@withActiveLock
-                    }
+                    registerAudioDeviceCallback()
+                    updateCommunicationRoute()
                     @Suppress("DEPRECATION")
                     val focusResult = audioLifecycle.valueIfActive {
                         audioManager.requestAudioFocus(
@@ -703,6 +727,53 @@ class LiveVoiceSession internal constructor(
         }
     }
 
+    private fun registerAudioDeviceCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (audioDeviceCallbackRegistered.compareAndSet(false, true)) {
+            audioManager.registerAudioDeviceCallback(
+                audioDeviceCallback,
+                Handler(Looper.getMainLooper())
+            )
+        }
+    }
+
+    private fun updateCommunicationRouteAsync() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || audioLifecycle.isStopped()) return
+        scope.launch {
+            audioLifecycle.withActiveLock {
+                if (!audioLifecycle.isStopped()) {
+                    runCatching { updateCommunicationRoute() }
+                }
+            }
+        }
+    }
+
+    private fun updateCommunicationRoute() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+
+        val current = audioManager.communicationDevice
+        val currentType = current?.type
+        val currentIsSystemDefault = currentType == null ||
+            currentType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+            currentType == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ||
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(currentType)
+
+        // Prefer a connected Bluetooth communication headset only when Android
+        // is currently using its built-in route; preserve an already selected
+        // wired/other external route.
+        if (!currentIsSystemDefault) return
+
+        val bluetoothDevice = audioManager.availableCommunicationDevices.firstOrNull {
+            it.isSink && GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(it.type)
+        }
+        if (bluetoothDevice != null) {
+            communicationDeviceSelected = audioManager.setCommunicationDevice(bluetoothDevice)
+        } else if (communicationDeviceSelected) {
+            audioManager.clearCommunicationDevice()
+            communicationDeviceSelected = false
+        }
+    }
+
     private suspend fun cleanupAudioResources() {
         runCatching { recorder?.stop() }
         synchronized(audioLock) {
@@ -728,20 +799,31 @@ class LiveVoiceSession internal constructor(
     }
 
     private fun restoreAudio() {
+        if (!audioLifecycle.consumeAudioConfigured()) return
+        if (audioDeviceCallbackRegistered.compareAndSet(true, false)) {
+            runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceSelected) {
+            runCatching { audioManager.clearCommunicationDevice() }
+            communicationDeviceSelected = false
+        }
         runCatching {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusListener)
         }
-        runCatching {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = previousSpeakerphone
-            audioManager.mode = previousAudioMode
+        previousAudioMode?.let { mode ->
+            runCatching { audioManager.mode = mode }
         }
+        previousAudioMode = null
     }
 
-    private fun fail(message: String, httpStatus: Int? = null) {
+    private fun fail(
+        message: String,
+        httpStatus: Int? = null,
+        retryAfterSeconds: Long? = null
+    ) {
         if (!audioLifecycle.markStopped()) return
-        dispatch { callbacks.onError(message, httpStatus) }
+        dispatch { callbacks.onError(message, httpStatus, retryAfterSeconds) }
         socket?.cancel()
         setupTimeoutJob?.cancel()
         sessionTimeoutJob?.cancel()

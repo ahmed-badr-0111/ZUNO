@@ -1,5 +1,7 @@
 package com.ahmedbadr.myai.gemini
 
+import android.media.AudioDeviceInfo
+import android.os.Build
 import org.json.JSONObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.joinAll
@@ -175,6 +177,61 @@ class GeminiLiveVoiceClientTest {
             )
             assertEquals(listOf(VoiceServerEvent.Error(code, "failure")), event)
         }
+    }
+
+    @Test
+    fun parsesLiveVoiceTotalTokenUsageAndIgnoresZeroUsage() {
+        assertEquals(
+            listOf(VoiceServerEvent.TokenUsage(321)),
+            GeminiLiveVoiceClient.parseServerMessage("""{"usageMetadata":{"totalTokenCount":321}}""")
+        )
+        assertEquals(
+            listOf(VoiceServerEvent.Other),
+            GeminiLiveVoiceClient.parseServerMessage("""{"usageMetadata":{"totalTokenCount":0}}""")
+        )
+    }
+
+    @Test
+    fun retryAfterParserAcceptsSecondsAndRejectsInvalidHeaders() {
+        assertEquals(120L, parseRetryAfterSeconds("120"))
+        assertEquals(1L, parseRetryAfterSeconds("0"))
+        assertEquals(null, parseRetryAfterSeconds(null))
+        assertEquals(null, parseRetryAfterSeconds("not-a-date"))
+    }
+
+    @Test
+    fun recognizesOnlyBluetoothCommunicationOutputTypes() {
+        assertTrue(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            )
+        )
+        assertFalse(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            )
+        )
+        assertFalse(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+            )
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue(
+                GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                    AudioDeviceInfo.TYPE_BLE_HEADSET
+                )
+            )
+        }
+    }
+
+    @Test
+    fun audioRestorationIsSkippedBeforeConfigurationAndConsumedOnlyOnce() {
+        val lifecycle = LiveVoiceAudioLifecycle()
+        assertFalse(lifecycle.consumeAudioConfigured())
+        lifecycle.markAudioConfigured()
+        assertTrue(lifecycle.consumeAudioConfigured())
+        assertFalse(lifecycle.consumeAudioConfigured())
     }
 
     @Test

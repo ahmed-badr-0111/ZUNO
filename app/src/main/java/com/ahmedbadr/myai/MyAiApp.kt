@@ -700,16 +700,33 @@ fun MyAiApp() {
                                     liveVoiceError = "Gemini is ending this connection. The current call will stop safely."
                                 }
                                 override fun onError(message: String) {
-                                    onError(message, null)
+                                    onError(message, null, null)
                                 }
                                 override fun onError(message: String, httpStatus: Int?) {
+                                    onError(message, httpStatus, null)
+                                }
+                                override fun onError(
+                                    message: String,
+                                    httpStatus: Int?,
+                                    retryAfterSeconds: Long?
+                                ) {
                                     if (httpStatus != null) {
                                         smartApiPool.recordFailure(
-                                            sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID, httpStatus
+                                            sessionAccount.id,
+                                            GeminiLiveVoiceClient.MODEL_ID,
+                                            httpStatus,
+                                            retryAfterSeconds
                                         )
                                     }
                                     liveVoiceError = message
                                     isLiveVoiceConnecting = false
+                                }
+                                override fun onTokenUsage(totalTokens: Int) {
+                                    usageTracker.recordTokenUsage(
+                                        sessionAccount.id,
+                                        GeminiLiveVoiceClient.MODEL_ID,
+                                        totalTokens
+                                    )
                                 }
                                 override fun onStopped() {
                                     isLiveVoiceConnecting = false
