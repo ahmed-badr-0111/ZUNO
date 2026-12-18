@@ -78,7 +78,7 @@ class GeminiApiFailoverPolicyTest {
     }
 
     @Test
-    fun extractsReasonAndServiceAcrossMultipleDetailEntries() {
+    fun doesNotCombineReasonAndServiceAcrossDifferentDetailEntries() {
         val response = """
             {"error":{"details":[
               {"reason":"API_KEY_INVALID"},
@@ -88,8 +88,8 @@ class GeminiApiFailoverPolicyTest {
 
         val metadata = GeminiGenerateContentClient.parseApiErrorMetadata(response)
 
-        assertTrue(metadata.reason == "API_KEY_INVALID")
-        assertTrue(metadata.service == "generativelanguage.googleapis.com")
+        assertTrue(metadata.reason == null)
+        assertTrue(metadata.service == null)
     }
 
     @Test
