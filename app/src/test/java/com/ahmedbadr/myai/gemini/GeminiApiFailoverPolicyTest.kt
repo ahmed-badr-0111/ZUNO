@@ -95,7 +95,7 @@ class GeminiApiFailoverPolicyTest {
     @Test
     fun missingOrMalformedErrorDetailsDoNotCreateRetryMetadata() {
         assertTrue(
-            GeminiGenerateContentClient.parseApiErrorMetadata("""{"error":{"message":"bad request"}}")
+            GeminiGenerateContentClient.parseApiErrorMetadata("""{"error":{"message":"bad request"}}""")
                 .let { it.reason == null && it.service == null }
         )
         assertTrue(
