@@ -233,10 +233,11 @@ fun MyAiApp() {
     val partialSaved by generationOwner.partialSaved
     val generationErrorText by generationOwner.errorText
     var errorText by remember { mutableStateOf<String?>(null) }
+    var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showAccountDialog by remember { mutableStateOf(false) }
-    var showUpdateApiKeyDialog by remember { mutableStateOf(false) }
+    var addAccountDialogState by remember { mutableStateOf(SettingsDialogState()) }
+    var updateApiKeyDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
@@ -1106,16 +1107,17 @@ fun MyAiApp() {
                         smartApiPoolEnabled = smartApiPoolEnabled,
                         smartApiPool = smartApiPool,
                         usageTracker = usageTracker,
+                        modelSettingsErrorText = modelSettingsErrorText,
                         onSmartApiPoolEnabledChange = { enabled ->
                             smartApiPool.setEnabled(enabled)
                             smartApiPoolEnabled = enabled
                         },
                         onAccountSelected = { selectedAccountId = it },
-                        onAddAccount = { showAccountDialog = true },
+                        onAddAccount = { addAccountDialogState = addAccountDialogState.open() },
                         onUpdateAccountKey = {
                             selectedAccountId?.let { accountId ->
                                 apiKeyUpdateAccountId = accountId
-                                showUpdateApiKeyDialog = true
+                                updateApiKeyDialogState = updateApiKeyDialogState.open()
                             }
                         },
                         capability = selectedCapability,
@@ -1147,6 +1149,7 @@ fun MyAiApp() {
                         safetySettings = safetySettings,
                         onSafetySettingsChange = { safetySettings = it },
                         onSaveModelSettings = { settings ->
+                            modelSettingsErrorText = null
                             scope.launch {
                                 try {
                                     val preservedSettings = settings.copy(
@@ -1163,9 +1166,10 @@ fun MyAiApp() {
                                         selectedModelId,
                                         ModelSettingsCodec.encode(preservedSettings)
                                     )
-                                    errorText = null
+                                    modelSettingsErrorText = null
                                 } catch (error: Exception) {
-                                    errorText = error.message ?: "Unable to save model settings"
+                                    modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "Unable to save model settings"
                                 }
                             }
                         },
@@ -2076,29 +2080,33 @@ fun MyAiApp() {
         }
     }
 
-    if (showUpdateApiKeyDialog) {
+    if (updateApiKeyDialogState.isVisible) {
         val accountToUpdate = accounts.firstOrNull { it.id == apiKeyUpdateAccountId }
         if (accountToUpdate != null) {
             UpdateApiKeyDialog(
                 accountLabel = accountToUpdate.accountLabel,
                 projectLabel = accountToUpdate.projectLabel,
+                errorMessage = updateApiKeyDialogState.errorMessage,
                 onDismiss = {
-                    showUpdateApiKeyDialog = false
+                    updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
                     apiKeyUpdateAccountId = null
                 },
                 onSave = { key ->
                     val targetAccountId = accountToUpdate.id
+                    updateApiKeyDialogState = updateApiKeyDialogState.copy(errorMessage = null)
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
                                 accountRepository.updateApiKey(targetAccountId, key.toCharArray())
                                 smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
                             }
-                            showUpdateApiKeyDialog = false
+                            updateApiKeyDialogState = updateApiKeyDialogState.succeeded()
                             apiKeyUpdateAccountId = null
                             errorText = null
                         } catch (error: Exception) {
-                            errorText = error.message ?: "Unable to update the API key"
+                            updateApiKeyDialogState = updateApiKeyDialogState.failed(
+                                error.message, "Unable to update the API key"
+                            )
                         }
                     }
                 }
@@ -2106,10 +2114,12 @@ fun MyAiApp() {
         }
     }
 
-    if (showAccountDialog) {
+    if (addAccountDialogState.isVisible) {
         AddApiAccountDialog(
-            onDismiss = { showAccountDialog = false },
+            errorMessage = addAccountDialogState.errorMessage,
+            onDismiss = { addAccountDialogState = addAccountDialogState.dismiss() },
             onSave = { label, project, key ->
+                addAccountDialogState = addAccountDialogState.copy(errorMessage = null)
                 scope.launch {
                     try {
                         accountRepository.addAccount(
@@ -2118,10 +2128,12 @@ fun MyAiApp() {
                             apiKey = key.toCharArray(),
                             makeDefault = accounts.isEmpty()
                         )
-                        showAccountDialog = false
+                        addAccountDialogState = addAccountDialogState.succeeded()
                         errorText = null
                     } catch (error: Exception) {
-                        errorText = error.message ?: "Unable to save the account"
+                        addAccountDialogState = addAccountDialogState.failed(
+                            error.message, "Unable to save the account"
+                        )
                     }
                 }
             }
@@ -2137,6 +2149,7 @@ private fun SettingsScreen(
     smartApiPoolEnabled: Boolean,
     smartApiPool: SmartApiPool,
     usageTracker: ModelUsageTracker,
+    modelSettingsErrorText: String?,
     onSmartApiPoolEnabledChange: (Boolean) -> Unit,
     onAccountSelected: (String) -> Unit,
     onAddAccount: () -> Unit,
@@ -2352,6 +2365,7 @@ private fun SettingsScreen(
                 onCreativityChange = onCreativityChange,
                 safetySettings = safetySettings,
                 onSafetySettingsChange = onSafetySettingsChange,
+                errorMessage = modelSettingsErrorText,
                 onSave = onSaveModelSettings
             )
         }
@@ -2675,6 +2689,7 @@ private fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolean
 
 @Composable
 private fun AddApiAccountDialog(
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit
 ) {
@@ -2706,6 +2721,7 @@ private fun AddApiAccountDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true
                 )
+                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
@@ -2729,6 +2745,7 @@ private fun AddApiAccountDialog(
 private fun UpdateApiKeyDialog(
     accountLabel: String,
     projectLabel: String,
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
@@ -2748,6 +2765,7 @@ private fun UpdateApiKeyDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true
                 )
+                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
