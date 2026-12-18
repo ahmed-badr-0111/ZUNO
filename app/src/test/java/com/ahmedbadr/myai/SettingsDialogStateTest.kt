@@ -27,6 +27,14 @@ class SettingsDialogStateTest {
     }
 
     @Test
+    fun lateFailureDoesNotReopenDialogAfterUserDismissesIt() {
+        val state = SettingsDialogState().open().dismiss().failed("Late failure", "Fallback")
+
+        assertEquals(false, state.isVisible)
+        assertEquals("Late failure", state.errorMessage)
+    }
+
+    @Test
     fun successClosesDialogAndClearsError() {
         val state = SettingsDialogState(isVisible = true, errorMessage = "Previous failure")
 
