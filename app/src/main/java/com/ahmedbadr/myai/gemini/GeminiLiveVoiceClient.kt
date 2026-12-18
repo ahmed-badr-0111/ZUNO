@@ -67,6 +67,10 @@ class GeminiLiveVoiceClient(
         fun onSessionEnding()
         fun onError(message: String)
         fun onError(message: String, httpStatus: Int?) { onError(message) }
+        fun onError(message: String, httpStatus: Int?, retryAfterSeconds: Long?) {
+            onError(message, httpStatus)
+        }
+        fun onTokenUsage(totalTokens: Int) {}
         fun onStopped()
     }
 
@@ -299,8 +303,7 @@ class LiveVoiceSession internal constructor(
     private val playbackGeneration = AtomicLong(0)
     private val audioLock = Any()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val previousAudioMode = audioManager.mode
-    private val previousSpeakerphone = audioManager.isSpeakerphoneOn
+    private var previousAudioMode: Int? = null
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             stop()
@@ -348,6 +351,7 @@ class LiveVoiceSession internal constructor(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (audioLifecycle.isStopped()) return
                 val status = response?.code
+                val retryAfterSeconds = parseRetryAfterSeconds(response?.header("Retry-After"))
                 val message = when (status) {
                     401, 403 -> "Google rejected access to Gemini Live. Check the selected API account and model availability."
                     409 -> "Gemini Live could not allocate a session. Wait briefly and try again."
@@ -355,7 +359,7 @@ class LiveVoiceSession internal constructor(
                     503 -> "Gemini Live is temporarily unavailable. Try again later."
                     else -> "Gemini Live connection failed. Check your internet connection and try again."
                 }
-                fail(message, status)
+                fail(message, status, retryAfterSeconds)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -399,7 +403,8 @@ class LiveVoiceSession internal constructor(
                     dispatch { callbacks.onSessionEnding() }
                     stop()
                 }
-                is VoiceServerEvent.TokenUsage -> Unit
+                is VoiceServerEvent.TokenUsage ->
+                    dispatch { callbacks.onTokenUsage(event.totalTokens) }
                 is VoiceServerEvent.Error -> fail(mapServerError(event.code, event.message), event.code)
                 VoiceServerEvent.Other -> Unit
             }
@@ -415,12 +420,10 @@ class LiveVoiceSession internal constructor(
                 try {
                     if (audioLifecycle.isStopped()) return@withActiveLock
                     if (!audioLifecycle.runIfActive {
+                            previousAudioMode = audioManager.mode
+                            audioLifecycle.markAudioConfigured()
                             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
                         }) return@withActiveLock
-                    @Suppress("DEPRECATION")
-                    if (!audioLifecycle.runIfActive { audioManager.isSpeakerphoneOn = true }) {
-                        return@withActiveLock
-                    }
                     @Suppress("DEPRECATION")
                     val focusResult = audioLifecycle.valueIfActive {
                         audioManager.requestAudioFocus(
@@ -728,20 +731,24 @@ class LiveVoiceSession internal constructor(
     }
 
     private fun restoreAudio() {
+        if (!audioLifecycle.consumeAudioConfigured()) return
         runCatching {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusListener)
         }
-        runCatching {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = previousSpeakerphone
-            audioManager.mode = previousAudioMode
+        previousAudioMode?.let { mode ->
+            runCatching { audioManager.mode = mode }
         }
+        previousAudioMode = null
     }
 
-    private fun fail(message: String, httpStatus: Int? = null) {
+    private fun fail(
+        message: String,
+        httpStatus: Int? = null,
+        retryAfterSeconds: Long? = null
+    ) {
         if (!audioLifecycle.markStopped()) return
-        dispatch { callbacks.onError(message, httpStatus) }
+        dispatch { callbacks.onError(message, httpStatus, retryAfterSeconds) }
         socket?.cancel()
         setupTimeoutJob?.cancel()
         sessionTimeoutJob?.cancel()
