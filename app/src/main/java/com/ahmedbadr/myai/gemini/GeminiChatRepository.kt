@@ -281,20 +281,14 @@ class GeminiChatRepository(
                     GeminiImagePart(image.mimeType, bytes)
                 }
 
-                if (stored.content.isBlank() && images.isEmpty()) null
-                else GeminiTurn(role, stored.content, images)
+                val omittedImagesForTurn = metadataByTurn[turnIndex].indices.count { imageIndex ->
+                    GeminiImageReference(turnIndex, imageIndex) !in selection.selected
+                }
+                val turnText = appendGeminiImageOmissionNote(stored.content, omittedImagesForTurn)
+                if (turnText.isBlank() && images.isEmpty()) null
+                else GeminiTurn(role, turnText, images)
             }.toMutableList()
 
-            if (selection.omittedCount > 0) {
-                val latestUserIndex = turns.indexOfLast { it.role == "user" }
-                if (latestUserIndex >= 0) {
-                    val note = "App context note: ${selection.omittedCount} saved image attachment(s) were not included in this request because the image context is limited to four images and 12 MB total. The original attachments remain saved in chat history."
-                    val latestUserTurn = turns[latestUserIndex]
-                    turns[latestUserIndex] = latestUserTurn.copy(
-                        text = listOf(latestUserTurn.text, note).filter { it.isNotBlank() }.joinToString("\n\n")
-                    )
-                }
-            }
             turns
         } catch (error: Exception) {
             loadedImageBytes.forEach { it.fill(0) }

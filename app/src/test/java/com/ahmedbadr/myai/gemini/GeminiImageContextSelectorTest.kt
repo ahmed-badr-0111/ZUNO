@@ -78,4 +78,44 @@ class GeminiImageContextSelectorTest {
         assertTrue(empty is IllegalArgumentException)
         assertTrue(oversized is IllegalArgumentException)
     }
+
+    @Test
+    fun keepsImageOnlyUserTurnWhenEveryImageIsOmitted() {
+        val selection = selectGeminiImageContext(
+            listOf(candidate(0, 0, 1)),
+            maxImages = 0
+        )
+        val userTurnText = appendGeminiImageOmissionNote(
+            text = "",
+            omittedCount = selection.omittedCount
+        )
+
+        assertTrue(userTurnText.isNotBlank())
+        assertTrue(userTurnText.contains("1 saved image attachment(s)"))
+        assertTrue(userTurnText.contains("remain saved in chat history"))
+    }
+
+    @Test
+    fun keepsTextAndExplainsOnlyTheOmittedImagesWhenSelectionIsPartial() {
+        val selection = selectGeminiImageContext(
+            listOf(candidate(0, 0, 1), candidate(0, 1, 1)),
+            maxImages = 1
+        )
+        val userTurnText = appendGeminiImageOmissionNote(
+            text = "Please compare these.",
+            omittedCount = 2 - selection.selected.size
+        )
+
+        assertEquals(1, selection.selected.size)
+        assertTrue(userTurnText.startsWith("Please compare these."))
+        assertTrue(userTurnText.contains("1 saved image attachment(s)"))
+    }
+
+    @Test
+    fun leavesOrdinaryTextTurnsUnchangedWhenNoImagesAreOmitted() {
+        assertEquals(
+            "Hello",
+            appendGeminiImageOmissionNote("Hello", omittedCount = 0)
+        )
+    }
 }
