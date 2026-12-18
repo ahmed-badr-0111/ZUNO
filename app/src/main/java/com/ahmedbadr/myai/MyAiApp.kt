@@ -616,6 +616,13 @@ fun MyAiApp() {
                     try {
                         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                             liveVoiceError = "The app left the foreground before the voice connection started."
+                            val resetState = LiveVoiceLaunchState(
+                                isConnecting = isLiveVoiceConnecting,
+                                conversationId = liveVoiceConversationId
+                            ).afterForegroundExit()
+                            isLiveVoiceConnecting = resetState.isConnecting
+                            liveVoiceStatus = VoiceStatus.STOPPED
+                            liveVoiceConversationId = resetState.conversationId
                             return@launch
                         }
                         liveVoiceSession = liveVoiceClient.start(
