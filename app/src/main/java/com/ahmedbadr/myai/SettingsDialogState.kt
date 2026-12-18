@@ -9,10 +9,7 @@ internal data class SettingsDialogState(
     fun dismiss(): SettingsDialogState = copy(isVisible = false, errorMessage = null)
 
     fun failed(message: String?, fallback: String): SettingsDialogState =
-        copy(
-            isVisible = true,
-            errorMessage = message?.takeIf { it.isNotBlank() } ?: fallback
-        )
+        copy(errorMessage = message?.takeIf { it.isNotBlank() } ?: fallback)
 
     fun succeeded(): SettingsDialogState = copy(isVisible = false, errorMessage = null)
 }
