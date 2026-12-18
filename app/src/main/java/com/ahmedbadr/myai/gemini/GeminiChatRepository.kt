@@ -92,7 +92,7 @@ class GeminiChatRepository(
                 modelId = modelId,
                 status = "complete"
             )
-            return completedAnswer
+            return@withContext completedAnswer
         } finally {
             history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
         }
