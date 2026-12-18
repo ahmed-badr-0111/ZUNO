@@ -120,7 +120,7 @@ class ImageAttachmentLifecycleTest {
     }
 
     @Test
-    fun imageDeletionRunsOnIoDispatcherAndDeletesOnlyFilesInsideItsDirectory() = runBlocking {
+    fun imageDeletionDeletesOnlyFilesInsideItsDirectory() = runBlocking {
         val directory = Files.createTempDirectory("zuno-image-delete").toFile()
         try {
             val target = File(directory, "44444444-4444-4444-4444-444444444444.img")

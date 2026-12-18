@@ -1,6 +1,8 @@
 package com.ahmedbadr.myai.gemini
 
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val UUID_IMAGE_FILE_NAME = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.img")
 
@@ -25,7 +27,7 @@ internal fun eligibleOrphanImageFiles(
 /** Executes filesystem cleanup only after the persistent record deletion has succeeded. */
 internal suspend fun <T> deletePersistedRecordThenCleanup(
     deleteRecord: suspend () -> T,
-    cleanup: (T) -> Unit
+    cleanup: suspend (T) -> Unit
 ): T {
     val deletedRecord = deleteRecord()
     cleanup(deletedRecord)
