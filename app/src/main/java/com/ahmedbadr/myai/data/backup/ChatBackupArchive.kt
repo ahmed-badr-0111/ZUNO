@@ -152,16 +152,19 @@ object ChatBackupArchive {
                 val sourceMessages = item.getJSONArray("messages")
                 val messages = (0 until sourceMessages.length()).map { messageIndex ->
                     val m = sourceMessages.getJSONObject(messageIndex)
+                    val role = m.getString("role")
+                    val status = m.optString("status", "complete")
+                    validateImportedMessageMetadata(role, status)
                     val attachments = m.optString("attachmentsJson").takeIf { it.isNotBlank() && it != "null" }
                     val rewritten = rewriteAttachments(attachments, images, importedImages, imageNameMap)
                     MessageEntity(
                         id = UUID.randomUUID().toString(),
                         conversationId = newConversationId,
-                        role = m.getString("role"),
+                        role = role,
                         content = m.getString("content"),
                         createdAt = m.getLong("createdAt"),
                         modelId = m.optString("modelId").takeIf { it.isNotBlank() && it != "null" },
-                        status = m.optString("status", "complete"),
+                        status = status,
                         attachmentsJson = rewritten,
                         generationSettingsJson = if (version >= 2) {
                             m.optString("generationSettingsJson").takeIf { it.isNotBlank() && it != "null" }
@@ -221,5 +224,16 @@ object ChatBackupArchive {
                 .put("sizeBytes", image.size.toLong()))
         }
         return rewritten.toString()
+    }
+}
+
+
+/** Rejects imported message metadata that the chat UI/repository cannot interpret consistently. */
+internal fun validateImportedMessageMetadata(role: String, status: String) {
+    require(role in setOf("user", "model", "assistant")) {
+        "Backup contains an unsupported message role."
+    }
+    require(status in setOf("complete", "partial")) {
+        "Backup contains an unsupported message status."
     }
 }
