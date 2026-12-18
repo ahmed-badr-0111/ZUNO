@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
@@ -180,6 +181,12 @@ fun MyAiApp() {
     val conversationPreferences = remember(context) {
         context.getSharedPreferences("my_ai_preferences", 0)
     }
+    var privacyNoticePreference by remember(conversationPreferences) {
+        mutableStateOf(PrivacyNoticePreferenceState(
+            suppressNotices = conversationPreferences.getBoolean(PrivacyNoticePreferenceState.KEY, false)
+        ))
+    }
+    var dontShowPrivacyAgainChecked by remember { mutableStateOf(false) }
     val accounts by remember(localData) { localData.observeApiAccounts() }
         .collectAsState(initial = emptyList())
     val memories by remember(localData) { localData.observeMemories() }
@@ -969,13 +976,217 @@ fun MyAiApp() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                draft = message
+    
+
+            draft = message
                 selectedImages = imagesBeingSent
                 errorText = error.message ?: "Unable to send this message."
             } finally {
                 isPreparingSend = false
             }
         }
+    }
+
+    fun savePrivacyNoticeChoice() {
+        if (dontShowPrivacyAgainChecked) {
+            privacyNoticePreference = privacyNoticePreference.onContinue(dontShowAgain = true)
+            conversationPreferences.edit().putBoolean(PrivacyNoticePreferenceState.KEY, true).apply()
+        }
+        dontShowPrivacyAgainChecked = false
+    }
+
+    fun confirmImagePrivacy() {
+        savePrivacyNoticeChoice()
+        showImagePrivacyDialog = false
+        startSendingDraft()
+    }
+
+    fun confirmAudioTranscriptionPrivacy() {
+        savePrivacyNoticeChoice()
+        showAudioPrivacyDialog = false
+        val file = selectedAudioFile ?: return
+                            val accountId = selectedAccountId ?: return
+                            isTranscribing = true
+                            transcriptionError = null
+                            scope.launch {
+                                try {
+                                    val (transcript, _) = runPooledApiRequest(
+                                        pool = smartApiPool,
+                                        accounts = accounts,
+                                        preferredAccountId = accountId,
+                                        modelId = GeminiTranscriptionClient.MODEL_ID,
+                                        accountRepository = accountRepository,
+                                        usageTracker = usageTracker
+                                    ) { requestKey, onRequest ->
+                                        val audioInput = context.contentResolver.openInputStream(file.uri)
+                                            ?: throw IllegalStateException("Unable to open the selected audio file")
+                                        audioInput.use {
+                                            transcriptionClient.transcribe(
+                                                apiKey = requestKey,
+                                                input = it,
+                                                fileSize = file.size,
+                                                fileName = file.name,
+                                                mimeType = file.mimeType,
+                                                languageCode = null,
+                                                onTranscriptionRequest = onRequest
+                                            )
+                                        }
+                                    }
+                                    transcriptionResult = transcript
+                                    transcriptionFileName = file.name
+                                    selectedAudioFile = null
+                                } catch (error: Exception) {
+                                    transcriptionError = when (error) {
+                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
+                                            429 -> "Gemini transcription quota or rate limit reached. Check the Transcribe 1 quota, then try later."
+                                            503 -> "Gemini transcription is temporarily overloaded. Please try again later."
+                                            401 -> "Google rejected the API key. Check the selected account in Settings."
+                                            else -> "Transcription failed (HTTP ${error.httpStatus}): ${error.message}"
+                                        }
+                                        else -> error.message ?: "Unable to transcribe this audio file"
+                                    }
+                                } finally {
+                                    isTranscribing = false
+                                }
+                            }
+    }
+
+    fun confirmAudioAnalysisPrivacy() {
+        savePrivacyNoticeChoice()
+        showAudioAnalysisPrivacyDialog = false
+        val file = selectedAudioFile ?: return
+                            val accountId = selectedAccountId ?: return
+                            val instruction = audioInstruction.trim()
+                            isAnalyzingAudio = true
+                            audioAnalysisError = null
+                            audioAnalysisResult = null
+                            scope.launch {
+                                try {
+                                    val (result, _) = runPooledApiRequest(
+                                        pool = smartApiPool,
+                                        accounts = accounts,
+                                        preferredAccountId = accountId,
+                                        modelId = GeminiAudioUnderstandingClient.MODEL_ID,
+                                        accountRepository = accountRepository,
+                                        usageTracker = usageTracker
+                                    ) { requestKey, onRequest ->
+                                        val audioInput = context.contentResolver.openInputStream(file.uri)
+                                            ?: throw IllegalStateException("Unable to open the selected audio file")
+                                        audioInput.use {
+                                            audioUnderstandingClient.analyze(
+                                                apiKey = requestKey,
+                                                input = it,
+                                                fileSize = file.size,
+                                                fileName = file.name,
+                                                mimeType = file.mimeType,
+                                                instruction = instruction,
+                                                onModelRequest = onRequest
+                                            )
+                                        }
+                                    }
+                                    audioAnalysisResult = result
+                                    transcriptionFileName = file.name
+                                    selectedAudioFile = null
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    audioAnalysisError = when (error) {
+                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
+                                            429 -> "Gemini 3.5 Flash-Lite quota or rate limit reached. Check the model quota, then try later."
+                                            403 -> "Google denied access to Gemini 3.5 Flash-Lite for this project (HTTP 403)."
+                                            401 -> "Google rejected the API key. Check the selected account in Settings."
+                                            503 -> "Gemini is temporarily overloaded. Please try again later."
+                                            else -> "Audio analysis failed (HTTP ${error.httpStatus}): ${error.message}"
+                                        }
+                                        else -> error.message ?: "Unable to analyze this audio file"
+                                    }
+                                } finally {
+                                    isAnalyzingAudio = false
+                                }
+                            }
+    }
+
+    fun confirmLiveVoicePrivacy() {
+        savePrivacyNoticeChoice()
+        showLiveVoicePrivacyDialog = false
+        liveVoiceError = null
+                            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                shouldStartLiveVoiceSession = true
+                            } else {
+                                liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+    }
+
+    fun confirmLiveTranscriptionPrivacy() {
+        savePrivacyNoticeChoice()
+        showLivePrivacyDialog = false
+        liveTranscriptionError = null
+                            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                shouldStartLiveSession = true
+                            } else {
+                                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+    }
+
+    fun confirmTtsPrivacy() {
+        savePrivacyNoticeChoice()
+        showTtsPrivacyDialog = false
+        val message = pendingTtsMessage ?: return
+                            val accountId = selectedAccountId ?: return
+                            pendingTtsMessage = null
+                            ttsJob?.cancel()
+                            ttsPlayer.stop()
+                            ttsPlayingMessageId = null
+                            ttsLoadingMessageId = message.id
+                            ttsError = null
+                            ttsJob = scope.launch {
+                                try {
+                                    val (audio, _) = runPooledApiRequest(
+                                        pool = smartApiPool,
+                                        accounts = accounts,
+                                        preferredAccountId = accountId,
+                                        modelId = GeminiTtsClient.MODEL_ID,
+                                        accountRepository = accountRepository,
+                                        usageTracker = usageTracker
+                                    ) { requestKey, onRequest ->
+                                        onRequest()
+                                        ttsClient.synthesize(apiKey = requestKey, text = message.content)
+                                    }
+                                    ttsPlayer.play(
+                                        wavBytes = audio,
+                                        onStarted = {
+                                            ttsLoadingMessageId = null
+                                            ttsPlayingMessageId = message.id
+                                        },
+                                        onCompleted = {
+                                            ttsPlayingMessageId = null
+                                            ttsLoadingMessageId = null
+                                        },
+                                        onError = { error ->
+                                            ttsPlayingMessageId = null
+                                            ttsLoadingMessageId = null
+                                            ttsError = error.message ?: "Audio playback failed"
+                                        }
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    ttsLoadingMessageId = null
+                                    ttsPlayingMessageId = null
+                                    ttsError = when (error) {
+                                        is GeminiTtsException -> when (error.httpStatus) {
+                                            429 -> "Gemini TTS quota or rate limit reached. Check the TTS quota, then try later."
+                                            403 -> "Google denied TTS access for this project (HTTP 403). Check model and Free Tier eligibility."
+                                            401 -> "Google rejected the API key. Check the selected account in Settings."
+                                            503 -> "Gemini TTS is temporarily overloaded. Please try again later."
+                                            else -> "Speech generation failed (HTTP ${error.httpStatus}): ${error.message}"
+                                        }
+                                        else -> error.message ?: "Unable to generate speech for this reply"
+                                    }
+                                } finally {
+                                    // Request keys are cleared by the Smart API Pool after each attempt.
+                                }
+                            }
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
@@ -1357,7 +1568,7 @@ fun MyAiApp() {
                                     onReadAloud = {
                                         pendingTtsMessage = message
                                         ttsError = null
-                                        showTtsPrivacyDialog = true
+                                        if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
                                     },
                                     onStopSpeech = {
                                         ttsJob?.cancel()
@@ -1436,9 +1647,9 @@ fun MyAiApp() {
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { showAudioPrivacyDialog = true }) { Text("Transcribe") }
+                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
                                         Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                                            onClick = { showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
+                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
                                         TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = { selectedAudioFile = null }) { Text("Remove") }
                                     }
                                 }
@@ -1623,7 +1834,7 @@ fun MyAiApp() {
                                                 !isLiveVoiceConnecting && selectedAccountId != null,
                                             onClick = {
                                                 composerToolsExpanded = false
-                                                showLivePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
                                             }
                                         )
                                         DropdownMenuItem(
@@ -1634,7 +1845,7 @@ fun MyAiApp() {
                                                 !isLiveVoiceConnecting && selectedAccountId != null,
                                             onClick = {
                                                 composerToolsExpanded = false
-                                                showLiveVoicePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
                                             }
                                         )
                                         if (selectedCapability.inputTypes.contains("image")) {
@@ -1705,7 +1916,7 @@ fun MyAiApp() {
                                             if (isSending) {
                                                 generationOwner.cancelGeneration()
                                             } else if (selectedImages.isNotEmpty()) {
-                                                showImagePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
                                             } else {
                                                 startSendingDraft()
                                             }
@@ -1731,191 +1942,101 @@ fun MyAiApp() {
 
     if (showImagePrivacyDialog) {
         AlertDialog(
-            onDismissRequest = { showImagePrivacyDialog = false },
+            onDismissRequest = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
             title = { Text("Send images to Google Gemini?") },
-            text = { Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showImagePrivacyDialog = false
-                    startSendingDraft()
-                }) { Text("Continue") }
+                TextButton(onClick = { confirmImagePrivacy() }) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showImagePrivacyDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
         )
     }
 
     if (showAudioPrivacyDialog) {
         AlertDialog(
-            onDismissRequest = { showAudioPrivacyDialog = false },
+            onDismissRequest = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
             title = { Text("Upload audio to Google?") },
-            text = { Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showAudioPrivacyDialog = false
-                    val file = selectedAudioFile ?: return@TextButton
-                    val accountId = selectedAccountId ?: return@TextButton
-                    isTranscribing = true
-                    transcriptionError = null
-                    scope.launch {
-                        try {
-                            val (transcript, _) = runPooledApiRequest(
-                                pool = smartApiPool,
-                                accounts = accounts,
-                                preferredAccountId = accountId,
-                                modelId = GeminiTranscriptionClient.MODEL_ID,
-                                accountRepository = accountRepository,
-                                usageTracker = usageTracker
-                            ) { requestKey, onRequest ->
-                                val audioInput = context.contentResolver.openInputStream(file.uri)
-                                    ?: throw IllegalStateException("Unable to open the selected audio file")
-                                audioInput.use {
-                                    transcriptionClient.transcribe(
-                                        apiKey = requestKey,
-                                        input = it,
-                                        fileSize = file.size,
-                                        fileName = file.name,
-                                        mimeType = file.mimeType,
-                                        languageCode = null,
-                                        onTranscriptionRequest = onRequest
-                                    )
-                                }
-                            }
-                            transcriptionResult = transcript
-                            transcriptionFileName = file.name
-                            selectedAudioFile = null
-                        } catch (error: Exception) {
-                            transcriptionError = when (error) {
-                                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                    429 -> "Gemini transcription quota or rate limit reached. Check the Transcribe 1 quota, then try later."
-                                    503 -> "Gemini transcription is temporarily overloaded. Please try again later."
-                                    401 -> "Google rejected the API key. Check the selected account in Settings."
-                                    else -> "Transcription failed (HTTP ${error.httpStatus}): ${error.message}"
-                                }
-                                else -> error.message ?: "Unable to transcribe this audio file"
-                            }
-                        } finally {
-                            isTranscribing = false
-                        }
-                    }
-                }) { Text("Continue") }
+                TextButton(onClick = { confirmAudioTranscriptionPrivacy() }) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showAudioPrivacyDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
         )
     }
 
     if (showAudioAnalysisPrivacyDialog) {
         AlertDialog(
-            onDismissRequest = { showAudioAnalysisPrivacyDialog = false },
+            onDismissRequest = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
             title = { Text("Upload audio for AI analysis?") },
-            text = { Text(GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID))
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showAudioAnalysisPrivacyDialog = false
-                    val file = selectedAudioFile ?: return@TextButton
-                    val accountId = selectedAccountId ?: return@TextButton
-                    val instruction = audioInstruction.trim()
-                    isAnalyzingAudio = true
-                    audioAnalysisError = null
-                    audioAnalysisResult = null
-                    scope.launch {
-                        try {
-                            val (result, _) = runPooledApiRequest(
-                                pool = smartApiPool,
-                                accounts = accounts,
-                                preferredAccountId = accountId,
-                                modelId = GeminiAudioUnderstandingClient.MODEL_ID,
-                                accountRepository = accountRepository,
-                                usageTracker = usageTracker
-                            ) { requestKey, onRequest ->
-                                val audioInput = context.contentResolver.openInputStream(file.uri)
-                                    ?: throw IllegalStateException("Unable to open the selected audio file")
-                                audioInput.use {
-                                    audioUnderstandingClient.analyze(
-                                        apiKey = requestKey,
-                                        input = it,
-                                        fileSize = file.size,
-                                        fileName = file.name,
-                                        mimeType = file.mimeType,
-                                        instruction = instruction,
-                                        onModelRequest = onRequest
-                                    )
-                                }
-                            }
-                            audioAnalysisResult = result
-                            transcriptionFileName = file.name
-                            selectedAudioFile = null
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            audioAnalysisError = when (error) {
-                                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                    429 -> "Gemini 3.5 Flash-Lite quota or rate limit reached. Check the model quota, then try later."
-                                    403 -> "Google denied access to Gemini 3.5 Flash-Lite for this project (HTTP 403)."
-                                    401 -> "Google rejected the API key. Check the selected account in Settings."
-                                    503 -> "Gemini is temporarily overloaded. Please try again later."
-                                    else -> "Audio analysis failed (HTTP ${error.httpStatus}): ${error.message}"
-                                }
-                                else -> error.message ?: "Unable to analyze this audio file"
-                            }
-                        } finally {
-                            isAnalyzingAudio = false
-                        }
-                    }
-                }) { Text("Continue") }
+                TextButton(onClick = { confirmAudioAnalysisPrivacy() }) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showAudioAnalysisPrivacyDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
         )
     }
 
     if (showLiveVoicePrivacyDialog) {
         AlertDialog(
-            onDismissRequest = { showLiveVoicePrivacyDialog = false },
+            onDismissRequest = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
             containerColor = Color(0xFF080B12),
             titleContentColor = Color(0xFFEAF2FF),
             textContentColor = Color(0xFFB9CBE0),
             iconContentColor = Color(0xFF38B6FF),
             shape = RoundedCornerShape(24.dp),
             title = { Text("Start live voice conversation?") },
-            text = {
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.")
-            },
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showLiveVoicePrivacyDialog = false
-                    liveVoiceError = null
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        shouldStartLiveVoiceSession = true
-                    } else {
-                        liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
+                TextButton(onClick = { confirmLiveVoicePrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
         )
     }
 
     if (showLivePrivacyDialog) {
         AlertDialog(
-            onDismissRequest = { showLivePrivacyDialog = false },
+            onDismissRequest = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
             containerColor = Color(0xFF080B12),
             titleContentColor = Color(0xFFEAF2FF),
             textContentColor = Color(0xFFB9CBE0),
             iconContentColor = Color(0xFF38B6FF),
             shape = RoundedCornerShape(24.dp),
             title = { Text("Start live transcription?") },
-            text = { Text("ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showLivePrivacyDialog = false
-                    liveTranscriptionError = null
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        shouldStartLiveSession = true
-                    } else {
-                        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
+                TextButton(onClick = { confirmLiveTranscriptionPrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
         )
     }
 
@@ -1924,74 +2045,24 @@ fun MyAiApp() {
             onDismissRequest = {
                 showTtsPrivacyDialog = false
                 pendingTtsMessage = null
+                dontShowPrivacyAgainChecked = false
             },
             title = { Text("Generate speech for this reply?") },
-            text = { Text("The selected assistant reply will be sent to Google Gemini TTS to create audio. Your project dashboard previously showed a limit of 10 TTS requests per day. Free Tier content may be used by Google to improve its products. The generated WAV is kept temporarily in app cache and deleted after playback or when you stop it. Continue only if you are comfortable sharing this reply.") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The selected assistant reply will be sent to Google Gemini TTS to create audio. Your project dashboard previously showed a limit of 10 TTS requests per day. Free Tier content may be used by Google to improve its products. The generated WAV is kept temporarily in app cache and deleted after playback or when you stop it. Continue only if you are comfortable sharing this reply.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
+                    Text("Don’t show privacy notices again")
+                }
+            } },
             confirmButton = {
-                TextButton(onClick = {
-                    showTtsPrivacyDialog = false
-                    val message = pendingTtsMessage ?: return@TextButton
-                    val accountId = selectedAccountId ?: return@TextButton
-                    pendingTtsMessage = null
-                    ttsJob?.cancel()
-                    ttsPlayer.stop()
-                    ttsPlayingMessageId = null
-                    ttsLoadingMessageId = message.id
-                    ttsError = null
-                    ttsJob = scope.launch {
-                        try {
-                            val (audio, _) = runPooledApiRequest(
-                                pool = smartApiPool,
-                                accounts = accounts,
-                                preferredAccountId = accountId,
-                                modelId = GeminiTtsClient.MODEL_ID,
-                                accountRepository = accountRepository,
-                                usageTracker = usageTracker
-                            ) { requestKey, onRequest ->
-                                onRequest()
-                                ttsClient.synthesize(apiKey = requestKey, text = message.content)
-                            }
-                            ttsPlayer.play(
-                                wavBytes = audio,
-                                onStarted = {
-                                    ttsLoadingMessageId = null
-                                    ttsPlayingMessageId = message.id
-                                },
-                                onCompleted = {
-                                    ttsPlayingMessageId = null
-                                    ttsLoadingMessageId = null
-                                },
-                                onError = { error ->
-                                    ttsPlayingMessageId = null
-                                    ttsLoadingMessageId = null
-                                    ttsError = error.message ?: "Audio playback failed"
-                                }
-                            )
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            ttsLoadingMessageId = null
-                            ttsPlayingMessageId = null
-                            ttsError = when (error) {
-                                is GeminiTtsException -> when (error.httpStatus) {
-                                    429 -> "Gemini TTS quota or rate limit reached. Check the TTS quota, then try later."
-                                    403 -> "Google denied TTS access for this project (HTTP 403). Check model and Free Tier eligibility."
-                                    401 -> "Google rejected the API key. Check the selected account in Settings."
-                                    503 -> "Gemini TTS is temporarily overloaded. Please try again later."
-                                    else -> "Speech generation failed (HTTP ${error.httpStatus}): ${error.message}"
-                                }
-                                else -> error.message ?: "Unable to generate speech for this reply"
-                            }
-                        } finally {
-                            // Request keys are cleared by the Smart API Pool after each attempt.
-                        }
-                    }
-                }) { Text("Continue") }
+                TextButton(onClick = { confirmTtsPrivacy() }) { Text("Continue") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showTtsPrivacyDialog = false
                     pendingTtsMessage = null
+                    dontShowPrivacyAgainChecked = false
                 }) { Text("Cancel") }
             }
         )
