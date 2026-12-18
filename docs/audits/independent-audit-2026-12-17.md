@@ -18,7 +18,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 | Area | Current status |
 |---|---|
-| PRs #7–#31 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, and #95 passed for PRs #23–#31 respectively. User device confirmation is recorded for #26–#28; no device/instrumentation result is claimed for #23–#25. |
+| PRs #7–#31 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, and #98 passed for PRs #23–#31 respectively. User device confirmation is recorded for #26–#31; no device/instrumentation result is claimed for #23–#25. |
 | New findings from the two Gemini reviews | G-01–G-19 resolved in PRs #18–#31; G-20–G-24 remain open or deferred. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
