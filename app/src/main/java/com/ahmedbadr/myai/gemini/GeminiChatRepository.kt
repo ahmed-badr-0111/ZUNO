@@ -2,12 +2,16 @@ package com.ahmedbadr.myai.gemini
 
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
+import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal fun isRecoverableApiKeyReadFailure(error: Throwable): Boolean =
+    error is ApiKeyVault.MissingApiKeyException || error is ApiKeyVault.CorruptApiKeyException
 
 /**
  * Sends and persists user turns, streams model text, and saves assistant messages
@@ -49,7 +53,13 @@ class GeminiChatRepository(
             var answer: String? = null
             var lastError: Exception? = null
             for (account in candidates) {
-                val apiKey = apiAccounts.readApiKey(account.id)
+                val apiKey = try {
+                    apiAccounts.readApiKey(account.id)
+                } catch (error: Exception) {
+                    if (!isRecoverableApiKeyReadFailure(error)) throw error
+                    lastError = error
+                    continue
+                }
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
                     usageTracker.recordRequest(account.id, modelId)
@@ -193,7 +203,13 @@ class GeminiChatRepository(
             var usedAccountId: String? = null
             var lastError: Exception? = null
             for (account in candidates) {
-                val apiKey = apiAccounts.readApiKey(account.id)
+                val apiKey = try {
+                    apiAccounts.readApiKey(account.id)
+                } catch (error: Exception) {
+                    if (!isRecoverableApiKeyReadFailure(error)) throw error
+                    lastError = error
+                    continue
+                }
                 var responseStarted = false
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
