@@ -181,8 +181,10 @@ fun MyAiApp() {
     val conversationPreferences = remember(context) {
         context.getSharedPreferences("my_ai_preferences", 0)
     }
-    var privacyNoticesSuppressed by remember(conversationPreferences) {
-        mutableStateOf(conversationPreferences.getBoolean("suppress_privacy_notices", false))
+    var privacyNoticePreference by remember(conversationPreferences) {
+        mutableStateOf(PrivacyNoticePreferenceState(
+            suppressNotices = conversationPreferences.getBoolean(PrivacyNoticePreferenceState.KEY, false)
+        ))
     }
     var dontShowPrivacyAgainChecked by remember { mutableStateOf(false) }
     val accounts by remember(localData) { localData.observeApiAccounts() }
@@ -977,8 +979,8 @@ fun MyAiApp() {
     
     fun savePrivacyNoticeChoice() {
         if (dontShowPrivacyAgainChecked) {
-            conversationPreferences.edit().putBoolean("suppress_privacy_notices", true).apply()
-            privacyNoticesSuppressed = true
+            privacyNoticePreference = privacyNoticePreference.onContinue(dontShowAgain = true)
+            conversationPreferences.edit().putBoolean(PrivacyNoticePreferenceState.KEY, true).apply()
         }
         dontShowPrivacyAgainChecked = false
     }
@@ -1564,7 +1566,7 @@ fun MyAiApp() {
                                     onReadAloud = {
                                         pendingTtsMessage = message
                                         ttsError = null
-                                        if (privacyNoticesSuppressed) confirmTtsPrivacy() else showTtsPrivacyDialog = true
+                                        if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
                                     },
                                     onStopSpeech = {
                                         ttsJob?.cancel()
@@ -1643,9 +1645,9 @@ fun MyAiApp() {
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { if (privacyNoticesSuppressed) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
+                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
                                         Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                                            onClick = { if (privacyNoticesSuppressed) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
+                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
                                         TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = { selectedAudioFile = null }) { Text("Remove") }
                                     }
                                 }
@@ -1830,7 +1832,7 @@ fun MyAiApp() {
                                                 !isLiveVoiceConnecting && selectedAccountId != null,
                                             onClick = {
                                                 composerToolsExpanded = false
-                                                if (privacyNoticesSuppressed) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
                                             }
                                         )
                                         DropdownMenuItem(
@@ -1841,7 +1843,7 @@ fun MyAiApp() {
                                                 !isLiveVoiceConnecting && selectedAccountId != null,
                                             onClick = {
                                                 composerToolsExpanded = false
-                                                if (privacyNoticesSuppressed) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
                                             }
                                         )
                                         if (selectedCapability.inputTypes.contains("image")) {
@@ -1912,7 +1914,7 @@ fun MyAiApp() {
                                             if (isSending) {
                                                 generationOwner.cancelGeneration()
                                             } else if (selectedImages.isNotEmpty()) {
-                                                if (privacyNoticesSuppressed) confirmImagePrivacy() else showImagePrivacyDialog = true
+                                                if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
                                             } else {
                                                 startSendingDraft()
                                             }
