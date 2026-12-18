@@ -1,5 +1,7 @@
 package com.ahmedbadr.myai.gemini
 
+import android.media.AudioDeviceInfo
+import android.os.Build
 import org.json.JSONObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.joinAll
@@ -195,6 +197,32 @@ class GeminiLiveVoiceClientTest {
         assertEquals(1L, parseRetryAfterSeconds("0"))
         assertEquals(null, parseRetryAfterSeconds(null))
         assertEquals(null, parseRetryAfterSeconds("not-a-date"))
+    }
+
+    @Test
+    fun recognizesOnlyBluetoothCommunicationOutputTypes() {
+        assertTrue(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            )
+        )
+        assertFalse(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            )
+        )
+        assertFalse(
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+            )
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue(
+                GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(
+                    AudioDeviceInfo.TYPE_BLE_HEADSET
+                )
+            )
+        }
     }
 
     @Test
