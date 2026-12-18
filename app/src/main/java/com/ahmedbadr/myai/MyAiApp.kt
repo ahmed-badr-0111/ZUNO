@@ -121,6 +121,7 @@ import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
@@ -2960,9 +2961,7 @@ private suspend fun <T> runPooledApiRequest(
         val apiKey = try {
             accountRepository.readApiKey(account.id)
         } catch (error: Exception) {
-            if (error !is ApiKeyVault.MissingApiKeyException &&
-                error !is ApiKeyVault.CorruptApiKeyException
-            ) {
+            if (!isRecoverableApiKeyReadFailure(error)) {
                 throw error
             }
             lastError = error
