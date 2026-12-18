@@ -64,3 +64,14 @@ internal fun selectGeminiImageContext(
         totalBytes = totalBytes
     )
 }
+
+
+/**
+ * Keeps an image-only user turn in model context when its attachments are omitted
+ * by the request budget, so later turns retain their original conversational order.
+ */
+internal fun appendGeminiImageOmissionNote(text: String, omittedCount: Int): String {
+    if (omittedCount <= 0) return text
+    val note = "App context note: $omittedCount saved image attachment(s) from this message were not included in this request because the image context is limited to four images and 12 MB total. The original attachments remain saved in chat history."
+    return listOf(text, note).filter { it.isNotBlank() }.joinToString("\n\n")
+}
