@@ -10,7 +10,7 @@
 
 ## 1. Executive summary
 
-The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. Independent source passes on 2026-12-18 identified G-25–G-27 in account-pool handling, G-28 in the in-app Memory-suggestion privacy disclosure, G-29 in live-transcription audio-buffer cleanup, G-30 in strict HTTP 400 metadata pairing, G-31 in UI handling of local database failures, G-32 in composer-state cleanup after deleting the selected conversation, and G-34 in Live Transcription Retry-After propagation, G-35 in live-session request accounting, G-36 in the OkHttp certificate-blocklist update, and G-37 in Live Transcription token-usage parsing; these are documented as open findings below.
+The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. Independent source passes on 2026-12-18 identified G-25–G-27 in account-pool handling, G-28 in the in-app Memory-suggestion privacy disclosure, G-29 in live-transcription audio-buffer cleanup, G-30 in strict HTTP 400 metadata pairing, G-31 in UI handling of local database failures, G-32 in composer-state cleanup after deleting the selected conversation, and G-34 in Live Transcription Retry-After propagation, G-35 in live-session request accounting, G-36 in the OkHttp certificate-blocklist update, G-37 in Live Transcription token-usage parsing, and G-38 in top-level Live Transcription events; these are documented as open findings below.
 
 The two Gemini reviews produced source-confirmed findings in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PRs #18–#32 resolved G-01–G-24. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
@@ -20,7 +20,7 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 |---|---|
 | PRs #7–#32 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, #98, and #100 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#32; no device/instrumentation result is claimed for #23–#25. |
 | Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |
-| Independent source passes (2026-12-18) | G-25–G-32 and G-34–G-37 newly identified; review only, no application-code changes. |
+| Independent source passes (2026-12-18) | G-25–G-32 and G-34–G-38 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -113,6 +113,12 @@ This pass reviewed the current `main` source after PR #32, focusing on account-k
 | G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
 
 **Review boundary:** these are static source findings, not reproduced network/device failures. No tests were run as part of this read-only pass. Recommended next step is a focused proposal with tests for the three paths; implementation still requires separate approval.
+
+### 3.16 Independent source pass — top-level Live Transcription messages (2026-12-18)
+
+This pass compared the Live Transcription parser with the documented server-message union and the parallel Live Voice parser. The finding is limited to the documented top-level event shape; nested `serverContent` transcription events are already handled.
+
+| G-38 | Medium / transcription reliability | **Live Transcription drops top-level `inputTranscription` server messages.** | `GeminiLiveTranscriptionClient.parseServerMessage()` only reads `inputTranscription` and `interimInputTranscription` from `root.serverContent`. If the server sends the documented top-level `inputTranscription` field on `BidiGenerateContentServerMessage`, the parser returns `ServerEvent.Other` and the text is never delivered to `onFinal()`. The parallel `GeminiLiveVoiceClient.parseServerMessage()` explicitly handles both nested and top-level transcription fields. Google's Live API reference lists `inputTranscription` as a supported top-level server-message field. Source: https://ai.google.dev/api/live |
 
 ### 3.15 Independent source pass — Live Transcription usage metadata (2026-12-18)
 
@@ -311,6 +317,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-35 — live-session request accounting | Source-confirmed local counter undercount on failed/pre-audio live-session attempts; external quota treatment is not asserted. | Record one request attempt after a readable key is obtained and immediately before starting each live client; remove the `onReady`-only count and test success/failure attempts without double counting. |
 | G-36 — OkHttp certificate blocklist update | Source-confirmed dependency version gap; severity limited because Google Play Services already applies an automatic platform update on supported Android devices. | Upgrade the pinned OkHttp dependency to 4.12.1 or a compatible patched release after checking compile/runtime compatibility; retain standard TLS validation and test Live WebSocket connectivity. |
 | G-37 — Live Transcription usage metadata | Source-confirmed parser/callback omission; Google's Live API schema defines usageMetadata with totalTokenCount, and Live Voice already consumes it. | Parse usageMetadata in the transcription client, add a token-usage callback, and record it against the session's account/model; add parser and callback tests. |
+| G-38 — top-level Live Transcription events | Source-confirmed parser omission against Google's documented BidiGenerateContent server-message union; nested events remain supported. | Parse top-level `inputTranscription` (and preserve nested handling), with tests for both message shapes and languageCode. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
@@ -328,6 +335,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. Independent source passes identified G-25–G-32 and G-34–G-37; none are implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. Independent source passes identified G-25–G-32 and G-34–G-38; none are implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 12** — G-25–G-32 and G-34–G-37. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 13** — G-25–G-32 and G-34–G-38. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
