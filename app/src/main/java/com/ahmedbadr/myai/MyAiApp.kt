@@ -2957,7 +2957,17 @@ private suspend fun <T> runPooledApiRequest(
     }
     var lastError: Exception? = null
     for (account in candidates) {
-        val apiKey = accountRepository.readApiKey(account.id)
+        val apiKey = try {
+            accountRepository.readApiKey(account.id)
+        } catch (error: Exception) {
+            if (error !is ApiKeyVault.MissingApiKeyException &&
+                error !is ApiKeyVault.CorruptApiKeyException
+            ) {
+                throw error
+            }
+            lastError = error
+            continue
+        }
         var requestRecorded = false
         val onRequest = {
             if (!requestRecorded) {
