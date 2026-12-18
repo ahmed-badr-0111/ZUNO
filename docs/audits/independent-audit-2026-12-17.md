@@ -10,7 +10,7 @@
 
 ## 1. Executive summary
 
-The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. Independent source passes on 2026-12-18 identified G-25–G-27 in account-pool handling, G-28 in the in-app Memory-suggestion privacy disclosure, G-29 in live-transcription audio-buffer cleanup, G-30 in strict HTTP 400 metadata pairing, G-31 in UI handling of local database failures, G-32 in composer-state cleanup after deleting the selected conversation, and G-34 in Live Transcription Retry-After propagation, G-35 in live-session request accounting, G-36 in the OkHttp certificate-blocklist update, G-37 in Live Transcription token-usage parsing, G-38 in top-level Live Transcription events, G-39 in Live Transcription GoAway handling, and G-40 in stale README known-boundary text; these are documented as open findings below.
+The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. Independent source passes on 2026-12-18 identified G-25–G-27 in account-pool handling, G-28 in the in-app Memory-suggestion privacy disclosure, G-29 in live-transcription audio-buffer cleanup, G-30 in strict HTTP 400 metadata pairing, G-31 in UI handling of local database failures, G-32 in composer-state cleanup after deleting the selected conversation, and G-34 in Live Transcription Retry-After propagation, G-35 in live-session request accounting, G-36 in the OkHttp certificate-blocklist update, G-37 in Live Transcription token-usage parsing, G-38 in top-level Live Transcription events, G-39 in Live Transcription GoAway handling, G-40 in stale README known-boundary text, and G-41 in backup archive memory/limit enforcement; these are documented as open findings below.
 
 The two Gemini reviews produced source-confirmed findings in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PRs #18–#32 resolved G-01–G-24. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
@@ -20,7 +20,7 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 |---|---|
 | PRs #7–#32 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, #98, and #100 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#32; no device/instrumentation result is claimed for #23–#25. |
 | Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |
-| Independent source passes (2026-12-18) | G-25–G-32 and G-34–G-40 newly identified; review only, no application-code changes. |
+| Independent source passes (2026-12-18) | G-25–G-32 and G-34–G-41 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -113,6 +113,12 @@ This pass reviewed the current `main` source after PR #32, focusing on account-k
 | G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
 
 **Review boundary:** these are static source findings, not reproduced network/device failures. No tests were run as part of this read-only pass. Recommended next step is a focused proposal with tests for the three paths; implementation still requires separate approval.
+
+### 3.19 Independent source pass — backup archive memory and limit enforcement (2026-12-18)
+
+This pass compared archive encode/decode memory behavior with the documented 40 MB archive and 32 MB aggregate-image limits. No out-of-memory crash was reproduced; the finding is a source-confirmed risk under large imports/exports.
+
+| G-41 | Medium / backup reliability | **Backup archive size and total-image limits are enforced too late and asymmetrically.** | `ChatBackupArchive.encode()` builds the full manifest, writes the complete ZIP into `ByteArrayOutputStream`, calls `toByteArray()`, and only then checks the 40 MB archive limit. The export path also holds the image-byte map while the ZIP buffer and returned array are allocated. `decode()` requires a complete archive `ByteArray`, buffers every ZIP entry in memory, parses the full manifest into a `JSONObject`, and enforces the 40 MB uncompressed limit, but does not enforce the documented 32 MB total-image limit (only per-image 8 MB and total archive size). Large or adversarial-but-valid archives can therefore create substantial memory amplification on a phone, and import can accept more than the documented aggregate image cap. |
 
 ### 3.18 Independent source pass — stale README known-boundary text (2026-12-18)
 
@@ -332,6 +338,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-38 — top-level Live Transcription events | Source-confirmed parser omission against Google's documented BidiGenerateContent server-message union; nested events remain supported. | Parse top-level `inputTranscription` (and preserve nested handling), with tests for both message shapes and languageCode. |
 | G-39 — Live Transcription GoAway handling | Source-confirmed missing lifecycle handling; Live Voice already processes GoAway and stops cleanly. | Parse GoAway, surface a session-ending status, and run the normal stop/cleanup path before the server closes; test idempotent close handling. |
 | G-40 — stale README known-boundary text | Source-confirmed documentation drift; G-16 was fixed and merged in PR #24, but README still describes it as open. | Remove or rewrite the stale Known boundaries sentence to match the resolved G-16 implementation. |
+| G-41 — backup archive memory/limit enforcement | Source-confirmed full-buffer processing and import/export aggregate-image limit mismatch; no OOM reproduced. | Enforce archive and aggregate-image limits while streaming; avoid duplicate full archive buffers where practical; make import enforce the same 32 MB image total and test near-limit/over-limit archives. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
@@ -349,6 +356,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. Independent source passes identified G-25–G-32 and G-34–G-40; none are implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. Independent source passes identified G-25–G-32 and G-34–G-41; none are implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 15** — G-25–G-32 and G-34–G-40. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 16** — G-25–G-32 and G-34–G-41. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
