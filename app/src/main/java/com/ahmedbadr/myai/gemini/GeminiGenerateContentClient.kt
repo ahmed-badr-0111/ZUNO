@@ -37,8 +37,15 @@ data class GeminiStreamEvent(
 class GeminiApiException(
     val httpStatus: Int,
     message: String,
-    val retryAfterSeconds: Long? = null
+    val retryAfterSeconds: Long? = null,
+    val errorReason: String? = null,
+    val errorService: String? = null
 ) : Exception(message)
+
+internal data class GeminiApiErrorMetadata(
+    val reason: String?,
+    val service: String?
+)
 
 /**
  * Minimal REST client for Gemini GenerateContent.
@@ -278,7 +285,14 @@ class GeminiGenerateContentClient(
             JSONObject(responseText).optJSONObject("error")?.optString("message")
         }.getOrNull().orEmpty().ifBlank { "Gemini request failed (HTTP $status)" }
         val retryAfter = parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
-        return GeminiApiException(status, errorMessage, retryAfter)
+        val metadata = parseApiErrorMetadata(responseText)
+        return GeminiApiException(
+            httpStatus = status,
+            message = errorMessage,
+            retryAfterSeconds = retryAfter,
+            errorReason = metadata.reason,
+            errorService = metadata.service
+        )
     }
 
     internal fun parseCompleteResponse(responseText: String): String {
@@ -312,5 +326,21 @@ class GeminiGenerateContentClient(
         )
         const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         val MODEL_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,128}")
+
+        internal fun parseApiErrorMetadata(responseText: String): GeminiApiErrorMetadata {
+            val error = runCatching { JSONObject(responseText).optJSONObject("error") }.getOrNull()
+                ?: return GeminiApiErrorMetadata(null, null)
+            val details = error.optJSONArray("details") ?: return GeminiApiErrorMetadata(null, null)
+            for (index in 0 until details.length()) {
+                val detail = details.optJSONObject(index) ?: continue
+                val reason = detail.optString("reason").takeIf { it.isNotBlank() }
+                val metadata = detail.optJSONObject("metadata")
+                val service = metadata?.optString("service")?.takeIf { it.isNotBlank() }
+                if (reason != null || service != null) {
+                    return GeminiApiErrorMetadata(reason, service)
+                }
+            }
+            return GeminiApiErrorMetadata(null, null)
+        }
     }
 }
