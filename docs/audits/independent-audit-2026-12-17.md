@@ -10,16 +10,16 @@
 
 ## 1. Executive summary
 
-The audit combines the original independent review, implementation history through PR #27, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. It was reconciled against merged PRs #23–#27 and their GitHub Actions runs on 2026-12-18.
+The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. A separate independent source pass on 2026-12-18 identified G-25–G-27 in account-pool handling; these are documented as open findings below.
 
-The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PR #18 resolved G-09/G-10; PR #19 resolved G-11; PR #20 resolved G-12; PR #21 resolved G-13; PR #22 resolved G-14; PR #23 resolved G-15; PR #24 resolved G-16; PR #26 resolved G-01; PR #27 resolved G-02; and PR #28 resolved G-03. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
+The two Gemini reviews produced source-confirmed findings in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PRs #18–#32 resolved G-01–G-24. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
 ### Current state at a glance
 
 | Area | Current status |
 |---|---|
-| PRs #7–#31 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, and #98 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#31; no device/instrumentation result is claimed for #23–#25. |
-| New findings from the two Gemini reviews | G-01–G-19 resolved in PRs #18–#31; G-20–G-24 resolved in PR #32; performance impact remains unprofiled. |
+| PRs #7–#32 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, #98, and #100 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#32; no device/instrumentation result is claimed for #23–#25. |
+| Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |\n| Independent source pass (2026-12-18) | G-25–G-27 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
