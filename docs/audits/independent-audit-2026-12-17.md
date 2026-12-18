@@ -10,7 +10,7 @@
 
 ## 1. Executive summary
 
-The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. A separate independent source pass on 2026-12-18 identified G-25–G-27 in account-pool handling; these are documented as open findings below.
+The audit combines the original independent review, implementation history through PR #32, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. The G-01–G-24 fixes were reconciled against their merged PRs and GitHub Actions evidence. Independent source passes on 2026-12-18 identified G-25–G-27 in account-pool handling and G-28 in the in-app Memory-suggestion privacy disclosure; these are documented as open findings below.
 
 The two Gemini reviews produced source-confirmed findings in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PRs #18–#32 resolved G-01–G-24. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
@@ -20,7 +20,7 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 |---|---|
 | PRs #7–#32 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, #98, and #100 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#32; no device/instrumentation result is claimed for #23–#25. |
 | Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |
-| Independent source pass (2026-12-18) | G-25–G-27 newly identified; review only, no application-code changes. |
+| Independent source passes (2026-12-18) | G-25–G-28 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -110,8 +110,15 @@ This pass reviewed the current `main` source after PR #32, focusing on account-k
 | G-25 | Medium | **Unreadable stored API keys still abort account rotation in pooled audio/TTS requests.** | `runPooledApiRequest()` reads each account key before entering its `try/catch`. A `MissingApiKeyException` or `CorruptApiKeyException` therefore escapes immediately instead of skipping to the next eligible account. The helper is used by recorded transcription, audio analysis, and TTS. This leaves the G-02 recovery behavior limited to `GeminiChatRepository`; the auxiliary pooled paths do not share it. The chat path also skips the unreadable key only for the current attempt and does not mark the account unavailable, so a round-robin cycle can select it again on later requests. |
 | G-26 | Medium | **Live transcription and Live Voice stop at the first eligible account when its stored key cannot be read.** | Both startup effects select only `candidates(...).firstOrNull()`, then call `readApiKey()` once. A missing/corrupt key is caught by the outer UI error handler, but the remaining eligible accounts are not tried. This is distinct from the streaming chat failover loops and from the pooled helper in G-25. |
 | G-27 | Low / reliability | **The strict HTTP 400 `API_KEY_INVALID` chat failover does not quarantine the invalid account in the pool.** | `isSafeGeminiFailover()` correctly permits retry only for the exact Google `API_KEY_INVALID` reason/service pair. However, `SmartApiPool.recordFailure()` assigns account-wide state only to HTTP 401; HTTP 400 is stored in model scope, and `apiPoolBlockedUntil()` returns no cooldown for 400. The invalid-key account therefore remains eligible on later requests and can be retried repeatedly. `clearInvalidApiKeyBlock()` also clears only the 401 account lock. Generic HTTP 400 must remain non-retryable and must not be treated as an invalid credential. |
+| G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
 
 **Review boundary:** these are static source findings, not reproduced network/device failures. No tests were run as part of this read-only pass. Recommended next step is a focused proposal with tests for the three paths; implementation still requires separate approval.
+
+### 3.7 Independent source pass — Memory privacy disclosure (2026-12-18)
+
+This pass compared the in-app Memory settings text with the actual suggestion request path and the README's privacy description. The finding is limited to user-facing disclosure; pending suggestions still require explicit acceptance before becoming active memories.
+
+| G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
 
 ## 4. Claims retained as risks or requiring additional verification
 
@@ -237,6 +244,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-25 — unreadable keys in pooled audio/TTS requests | Source-confirmed; G-02 credential-read recovery is not shared by this helper. | Add credential-specific skip/fallback handling and regression tests for transcription, audio analysis, and TTS. |
 | G-26 — unreadable keys in Live transcription/Voice startup | Source-confirmed; only the first eligible account is read. | Add safe pre-connection account fallback and tests; do not retry after a live session has begun. |
 | G-27 — HTTP 400 API_KEY_INVALID pool state | Source-confirmed; exact invalid-key 400 is retried but not account-quarantined. | Carry the strict invalid-key classification into pool state; clear it only after credential replacement. Preserve generic 400 behavior. |
+| G-28 — Memory-suggestion privacy disclosure | Source-confirmed in-app disclosure gap; README already documents the additional Google request. Suggestions remain pending until user approval. | Update the in-app Memory-suggestion description/consent copy to state that the latest exchange is sent to Google and uses an additional Gemini request; retain the approval gate. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
@@ -253,6 +261,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. The independent source pass identified G-25–G-27; these are not implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. Independent source passes identified G-25–G-28; none are implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 3** — G-25–G-27. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 4** — G-25–G-28. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
