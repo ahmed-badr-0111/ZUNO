@@ -81,6 +81,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -117,6 +118,7 @@ import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
+import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
@@ -152,6 +154,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -792,10 +795,12 @@ fun MyAiApp() {
     }
     var usageRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(selectedAccountId, selectedModelId) {
-        while (true) {
-            usageRefreshAt = System.currentTimeMillis()
-            delay(1_000)
+    LaunchedEffect(showSettings, selectedAccountId, selectedModelId) {
+        if (showSettings) {
+            while (true) {
+                usageRefreshAt = System.currentTimeMillis()
+                delay(1_000)
+            }
         }
     }
     val selectedUsageSnapshot = remember(selectedAccountId, selectedModelId, usageRefreshAt) {
@@ -889,9 +894,12 @@ fun MyAiApp() {
         conversationPreferences.edit().putString("selected_model_id", selectedModelId).apply()
     }
 
-    LaunchedEffect(conversations) {
-        if (conversations != null) {
-            localData.ensureGeneratedConversationTitles()
+    val titleEligibleConversationIds = remember(conversations) {
+        defaultTitleConversationIds(conversations.orEmpty())
+    }
+    LaunchedEffect(titleEligibleConversationIds) {
+        if (titleEligibleConversationIds.isNotEmpty()) {
+            localData.ensureGeneratedConversationTitles(titleEligibleConversationIds)
         }
     }
 
@@ -1529,6 +1537,9 @@ fun MyAiApp() {
                             }
                         }
 
+                        val previousUserMessages = remember(messages) {
+                            previousUserMessagesByMessageId(messages)
+                        }
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             state = listState,
@@ -1563,8 +1574,7 @@ fun MyAiApp() {
                                 }
                             }
                             itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
-                                val previousUserMessage = if (message.role == "user") null
-                                    else messages.take(index).lastOrNull { it.role == "user" }
+                                val previousUserMessage = previousUserMessages[message.id]
                                 MessageBubble(
                                     message = message,
                                     imageStore = imageStore,
@@ -1617,9 +1627,17 @@ fun MyAiApp() {
                                 }
                             }
                         }
-                        LaunchedEffect(messages.size, streamingText) {
-                            val lastIndex = if (streamingText.isNotEmpty()) messages.size else messages.lastIndex
-                            if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+                        LaunchedEffect(messages.size, streamingText.isNotEmpty()) {
+                            if (streamingText.isNotEmpty()) {
+                                snapshotFlow { streamingText.length }
+                                    .distinctUntilChanged()
+                                    .collect {
+                                        delay(120)
+                                        listState.scrollToItem(messages.size)
+                                    }
+                            } else if (messages.isNotEmpty()) {
+                                listState.animateScrollToItem(messages.lastIndex)
+                            }
                         }
 
                         ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
