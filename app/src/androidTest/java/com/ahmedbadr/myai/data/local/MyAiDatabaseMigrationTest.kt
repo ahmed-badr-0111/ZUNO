@@ -85,6 +85,11 @@ class MyAiDatabaseMigrationTest {
         val message = migrated.messageDao().observeForConversation("conversation-1").first().single()
         assertEquals("Original message", message.content)
         assertEquals(null, message.generationSettingsJson)
+        assertEquals(
+            "{\"temperature\":0.4}",
+            migrated.modelSettingsDao().observeForModel("model-a").first()?.settingsJson
+        )
+        assertEquals("Primary", migrated.apiAccountDao().observeAll().first().single().accountLabel)
 
         val memoriesTableExists = migrated.openHelper.readableDatabase.query(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memories'"
