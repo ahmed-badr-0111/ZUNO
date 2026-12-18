@@ -12,14 +12,14 @@
 
 The audit combines the original independent review, implementation history through PR #27, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source. It was reconciled against merged PRs #23–#27 and their GitHub Actions runs on 2026-12-18.
 
-The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PR #18 resolved G-09/G-10; PR #19 resolved G-11; PR #20 resolved G-12; PR #21 resolved G-13; PR #22 resolved G-14; PR #23 resolved G-15; PR #24 resolved G-16; PR #26 resolved G-01; and PR #27 resolved G-02. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
+The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PR #18 resolved G-09/G-10; PR #19 resolved G-11; PR #20 resolved G-12; PR #21 resolved G-13; PR #22 resolved G-14; PR #23 resolved G-15; PR #24 resolved G-16; PR #26 resolved G-01; PR #27 resolved G-02; and PR #28 resolved G-03. PR #25 added a global preference to suppress repeated privacy notices. Remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
 ### Current state at a glance
 
 | Area | Current status |
 |---|---|
-| PRs #7–#27 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, and #85 passed for PRs #23–#27 respectively. User device confirmation is recorded for #26 and #27; no device/instrumentation result is claimed for #23–#25. |
-| New findings from the two Gemini reviews | G-01/G-02 and G-09–G-16 resolved in PRs #18–#24 and #26–#27; G-03/G-04, G-05–G-08, and G-17–G-24 remain open or deferred. |
+| PRs #7–#28 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, and #88 passed for PRs #23–#28 respectively. User device confirmation is recorded for #26–#28; no device/instrumentation result is claimed for #23–#25. |
+| New findings from the two Gemini reviews | G-01–G-03 and G-09–G-16 resolved in PRs #18–#24 and #26–#28; G-04, G-05–G-08, and G-17–G-24 remain open or deferred. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -42,7 +42,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 ## 3. New findings from the two Gemini reviews
 
-Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01/G-02 were fixed in PRs #26/#27; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24. G-03/G-04 and G-05–G-08 remain open.
+Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01/G-02/G-03 were fixed in PRs #26/#27/#28; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24. G-04 and G-05–G-08 remain open.
 
 ### 3.1 Chat history and API-account failover
 
@@ -50,7 +50,7 @@ Initial review was against `main` on 2026-12-17; status reconciled against `main
 |---|---|---|---|
 | G-01 | High | **An image-only user turn could disappear from request history when its image was omitted by the conversation image budget.** | **Resolved in PR #26**: preserve the originating user turn with an omission placeholder when all its images are omitted, and attach partial-omission notes to the exact originating turn. Added JVM tests for fully omitted image-only turns, partial omission with text, and ordinary turns. Workflow #83 passed; user confirmed successful phone build and app operation. |
 | G-02 | High | **Unreadable stored API credentials could abort automatic account rotation.** | **Resolved in PR #27**: both non-streaming and streaming loops now skip only `ApiKeyVault.MissingApiKeyException` and `CorruptApiKeyException`, then try the next already-eligible account. Cancellation, invalid references, database failures, and unrelated exceptions remain fatal. No API attempt/usage is recorded for an account whose key could not be read. JVM classification tests added; workflow #85 passed; user confirmed successful phone testing. |
-| G-03 | Medium | **Invalid-key failover classification does not include a credential-specific HTTP 400 case.** | `SAFE_FAILOVER_STATUSES` currently contains 401, 403, 429, 500, 502, 503, and 504, but not 400. Do **not** add all HTTP 400 responses to the retry set: malformed requests and invalid model/settings errors must not be treated as another-account credential failures. Inspect Google's structured error status/reason and retry only a positively identified `API_KEY_INVALID` condition. |
+| G-03 | Medium | **Invalid-key failover classification did not include a credential-specific HTTP 400 case.** | **Resolved in PR #28**: parses `error.details[].reason` and `error.details[].metadata.service`; HTTP 400 is retryable only when `reason = API_KEY_INVALID` and `service = generativelanguage.googleapis.com`. Generic/incomplete/malformed 400 responses and unrelated services remain non-retryable. Existing retryable statuses are unchanged. Streaming and non-streaming paths share the strict predicate, and streaming still refuses failover after output begins. JVM tests cover exact match, negative cases, existing statuses, and metadata parsing. PR workflow #88 passed; user confirmed successful phone build and app operation. No Android instrumentation test is claimed. |
 | G-04 | Medium | **Synchronous API-pool and usage-tracker work is performed in the streaming collector context without an explicit IO shift.** | `GenerationViewModel` runs generation on `Dispatchers.Main.immediate`; `streamFromHistory()` calls synchronous `SmartApiPool` and `ModelUsageTracker` methods around account attempts. Those classes read/update SharedPreferences and JSON synchronously. No repository-level `flowOn(Dispatchers.IO)` or local IO context surrounds those operations. Treat this as a main-thread responsiveness risk; verify the complete call context and move only blocking storage work off Main. |
 
 **Important failover constraint:** a failed key read should not silently turn every arbitrary local exception into an account rotation. Distinguish credential-specific failures from cancellation, database failures, and programming errors.
@@ -144,6 +144,7 @@ This register is the single source of truth for completed audit items. Do not re
 | Global preference to suppress repeated privacy notices | **Completed** | PR [#25](https://github.com/ahmed-badr-0111/ZUNO/pull/25), merge `c653ba15b0bb3b813d389c1bd58d52ef76026ff2388daa5c6c3f1f609dba54d6`; workflow #81 passed. Preference covers six privacy-sensitive flows; tests cover save-on-Continue and cancellation semantics. No device/instrumentation test is claimed. |
 | Preserve image-only user turns in Gemini history (G-01) | **Completed** | PR [#26](https://github.com/ahmed-badr-0111/ZUNO/pull/26), merge `6db33de8c7cf89b4b1a8ca04c9944842432e805c27135923f9fec92b8748a9f1`; workflow #83 passed; user confirmed successful phone build and app operation. JVM tests cover fully omitted and partially omitted image turns. |
 | Skip missing/corrupt credentials during Gemini account rotation (G-02) | **Completed** | PR [#27](https://github.com/ahmed-badr-0111/ZUNO/pull/27), squash merge `d2410fb5cf414e7d262245f9f1365d246b04c854b14eba8dfefd408e4d876a2a`; workflow #85 passed; user confirmed successful phone test. JVM tests distinguish credential-specific failures from cancellation and unrelated exceptions. No Android instrumentation test is claimed. |
+| Strict Gemini HTTP 400 invalid-key failover (G-03) | **Completed** | PR [#28](https://github.com/ahmed-badr-0111/ZUNO/pull/28), squash merge `bc7e052512e5e231f703a76aa7e24ece28c49e3b9d0999e8f22b603ae9182ec5`; workflow #88 passed; user confirmed successful phone build and app operation. HTTP 400 failover requires exact `API_KEY_INVALID` reason and `generativelanguage.googleapis.com` service; generic 400 remains non-retryable. JVM regression tests added. Android instrumentation tests were skipped. |
 
 ### Verification caveats
 
@@ -157,6 +158,7 @@ This register is the single source of truth for completed audit items. Do not re
 - PR #25 workflow #81 passed; no device or Android instrumentation test is claimed.
 - PR #26 workflow #83 passed, and the user confirmed successful phone build and app operation; no Android instrumentation test is claimed.
 - PR #27 workflow #85 passed, and the user confirmed successful phone build and functional test; no Android instrumentation test is claimed.
+- PR #28 workflow #88 passed, and the user confirmed successful phone build and app operation; JVM tests passed and Android instrumentation tests were skipped.
 - PR #17's final keyboard placement is the accepted fix; do not reopen its rejected intermediate implementations.
 
 ---
@@ -207,7 +209,8 @@ Only unresolved work appears here. Completed items above are excluded.
 | Item | Current assessment | Next step |
 |---|---|---|
 | G-01–G-02 — chat history and account failover | **Resolved** in PRs #26 and #27 with JVM regression coverage, successful workflows #83/#85, and user phone confirmation. | Completed; no remaining action for these findings. |
-| G-03–G-04 — HTTP invalid-key classification and synchronous tracker work | Source-confirmed risks; no fix started. | Inspect structured Google error payloads before any HTTP 400 retry policy; trace blocking storage work and design focused tests/IO boundaries. |
+| G-03 — strict HTTP 400 invalid-key classification | **Resolved** in PR #28; workflow #88 passed and user confirmed phone build/app operation. | Completed; no remaining action for this finding. |
+| G-04 — synchronous tracker work | Source-confirmed main-thread responsiveness risk; not yet fixed. | Trace blocking storage work and design focused tests/IO boundaries. |
 | G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | Source-confirmed gaps; no fix started. | Agree desired audio routing, then add focused tests for restoration/header/token handling. |
 | G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
@@ -229,4 +232,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01/G-02 and G-09–G-16 are resolved in merged PRs #18–#27 as listed above. G-03/G-04, G-05–G-08, and G-17–G-24 remain open or deferred; performance impact is not fully profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-03 and G-09–G-16 are resolved in merged PRs #18–#28 as listed above. G-04, G-05–G-08, and G-17–G-24 remain open or deferred; performance impact is not fully profiled, and the broader audit is not complete.
+
+**Remaining actionable audit findings: 13** — G-04 (1), G-05–G-08 (4), G-17–G-19 (3), and G-20–G-24 (5). Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
