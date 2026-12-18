@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal fun isSafeGeminiFailover(error: GeminiApiException): Boolean =
+    error.httpStatus in setOf(401, 403, 429, 500, 502, 503, 504) ||
+        (error.httpStatus == 400 &&
+            error.errorReason == "API_KEY_INVALID" &&
+            error.errorService == "generativelanguage.googleapis.com")
+
 internal fun isRecoverableApiKeyReadFailure(error: Throwable): Boolean =
     error is ApiKeyVault.MissingApiKeyException || error is ApiKeyVault.CorruptApiKeyException
 
@@ -69,7 +75,7 @@ class GeminiChatRepository(
                 } catch (error: GeminiApiException) {
                     lastError = error
                     apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
-                    if (error.httpStatus !in SAFE_FAILOVER_STATUSES) throw error
+                    if (!isSafeGeminiFailover(error)) throw error
                 } finally {
                     apiKey.fill(0)
                 }
@@ -234,7 +240,7 @@ class GeminiChatRepository(
                 } catch (error: GeminiApiException) {
                     lastError = error
                     apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
-                    if (responseStarted || error.httpStatus !in SAFE_FAILOVER_STATUSES) throw error
+                    if (responseStarted || !isSafeGeminiFailover(error)) throw error
                 } finally {
                     apiKey.fill(0)
                 }
@@ -310,8 +316,5 @@ class GeminiChatRepository(
             loadedImageBytes.forEach { it.fill(0) }
             throw error
         }
-    }
-    private companion object {
-        val SAFE_FAILOVER_STATUSES = setOf(401, 403, 429, 500, 502, 503, 504)
     }
 }
