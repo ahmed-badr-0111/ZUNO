@@ -7,12 +7,18 @@
 - Stack: Kotlin, Jetpack Compose + Material 3, Room/SQLite (`my_ai_local.db`, schema v3 with migrations 1->2 and 2->3), OkHttp WebSocket + HTTPS REST, Java 17, minSdk 23, compile/targetSdk 36, Gradle 8.13.
 
 ## Build & Test Commands
-- Run JVM unit tests: `gradle --no-daemon :app:testDebugUnitTest`
-- Build debug APK: `gradle --no-daemon :app:assembleDebug`
-- Build signed release APK: `gradle --no-daemon :app:assembleRelease` (requires `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEYSTORE_ALIAS` in env)
-- Instrumentation tests (device/emulator required): `bash scripts/run-room-tests.sh`
+- Default verification (use this for PRs):
+  - JVM unit tests: `gradle --no-daemon :app:testDebugUnitTest`
+  - Debug APK build: `gradle --no-daemon :app:assembleDebug`
+  - Signed release APK (CI/when signing env vars exist): `gradle --no-daemon :app:assembleRelease` (requires `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEYSTORE_ALIAS` in env)
 - Check whether a Gradle wrapper exists before invoking `./gradlew`; use `gradle --no-daemon` when none is present.
+- **Emulator / instrumentation policy (OFF by default):**
+  - Do NOT run `bash scripts/run-room-tests.sh` and do NOT dispatch CI with `run_instrumentation=true` unless the user explicitly asks for it in that turn.
+  - Keep `scripts/run-room-tests.sh` and `app/src/androidTest` intact in the repo (do not delete them unless asked), and do not spend turns trying to debug emulator flakiness.
+  - In PR summaries, report instrumentation tests in one short line: `Instrumentation tests: skipped (emulator disabled by default)`. Never imply they passed.
+  - When a change touches `MyAiDatabase.kt` (Room/migrations) or `ApiKeyVault.kt` (Android Keystore), rely on JVM tests + APK build, then note briefly that the user should verify on a real phone.
 - CI workflows: `.github/workflows/android-build.yml` and `.github/workflows/zuno-source-export.yml`.
+
 
 ## Architecture & Security Invariants
 - Local-first app with no ZUNO backend. Never store API keys in Room, logs, commits, or chat. Keys live encrypted via AES-256-GCM in `noBackupFilesDir` backed by Android Keystore (`ApiKeyVault.kt`).
