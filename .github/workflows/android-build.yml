@@ -76,6 +76,13 @@ jobs:
       - name: Run JVM unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
+      - name: Free disk space for emulator
+        if: github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true
+        run: |
+          df -h / /home
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h / /home
+
       - name: Run Room and API-key security instrumentation tests
         if: github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true
         uses: reactivecircus/android-emulator-runner@v2
