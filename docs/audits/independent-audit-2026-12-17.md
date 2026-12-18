@@ -1,6 +1,6 @@
 # ZUNO — Independent Source Audit
 
-**Last reviewed:** 2026-12-17  
+**Last reviewed:** 2026-12-18  
 **Repository:** `ahmed-badr-0111/ZUNO`  
 **Branch:** `main`  
 **Audit status:** **OPEN — targeted source audit, not a complete security or performance audit**  
@@ -12,14 +12,14 @@
 
 The audit combines the original independent review, implementation history through PR #18, focused privacy/release reviews, and two additional Gemini reviews of the current `main` source.
 
-The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PR #18 resolved G-09/G-10, PR #19 resolved G-11, and PR #20 resolved G-12 and PR #21 resolved G-13; the remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
+The two Gemini reviews produced several **new source-confirmed findings** in chat history construction, account failover, Live Voice audio routing/cleanup, and UI state handling. PR #18 resolved G-09/G-10, PR #19 resolved G-11, and PR #20 resolved G-12, PR #21 resolved G-13, and PR #22 resolved G-14; the remaining claims are retained as **risks or test/performance follow-ups**, not presented as proven runtime failures.
 
 ### Current state at a glance
 
 | Area | Current status |
 |---|---|
-| PRs #7–#21 listed in the completion register | Merged; recorded as completed with the available CI/device evidence |
-| New findings from the two Gemini reviews | G-09/G-10 resolved in PR #18, G-11 in PR #19, G-12 in PR #20, and G-13 in PR #21; remaining findings are open or deferred |
+| PRs #7–#22 listed in the completion register | Merged; recorded as completed with the available CI/device evidence |
+| New findings from the two Gemini reviews | G-09/G-10 resolved in PR #18, G-11 in PR #19, G-12 in PR #20, G-13 in PR #21, and G-14 in PR #22; remaining findings are open or deferred |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -42,7 +42,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 ## 3. New findings from the two Gemini reviews
 
-Reviewed against `main` on 2026-12-17. File paths below are repository-relative. G-09/G-10 were fixed in PR #18, G-11 in PR #19, and G-12 in PR #20; the other findings remain open.
+Reviewed against `main` on 2026-12-17. File paths below are repository-relative. G-09/G-10 were fixed in PR #18, G-11 in PR #19, G-12 in PR #20, G-13 in PR #21, and G-14 in PR #22; the other findings remain open.
 
 ### 3.1 Chat history and API-account failover
 
@@ -75,7 +75,7 @@ Reviewed against `main` on 2026-12-17. File paths below are repository-relative.
 | G-11 | Medium | **The edit-send path trusted the source message's model ID without checking chat-model capability.** | `startSendingDraft()` previously used `sourceMessage?.modelId ?: selectedModelId` and could pass the Live Voice ID `gemini-3.8-live` to `ModelCapabilityRegistry.defaultSettings()`. **Resolved in PR #19**: added `resolveChatModelId(preferredModelId, fallbackModelId)`, which preserves supported chat models and falls back to the selected chat model for unsupported/specialized IDs. JVM tests cover both fallback and preservation. PR #19 squash-merged as `4b56af9b`; PR workflow #67 passed, and the user confirmed the build succeeded and the app launched. Merge-commit workflow #68 was queued at the time of this audit update; no emulator/instrumentation test is claimed. |
 | G-12 | Medium | **Saving a partial response does not clear the transient streaming text.** | **Resolved in PR #20**: after persistence succeeds, transient text is cleared only if it still exactly matches the saved content; failed saves retain the text, and a newer response is not cleared. Added three JVM regression tests for success, failure, and newer-response preservation. Squash merge `4a6201f1`; PR workflow #69 passed; user confirmed the build succeeded and the app launched. No emulator/instrumentation test is claimed. |
 | G-13 | Medium | **Live Voice connecting state can remain stuck on an early lifecycle return.** | **Resolved in PR #21**: on the second foreground-state check, if the app has left `STARTED` before `liveVoiceClient.start()`, reset `isLiveVoiceConnecting=false`, restore `VoiceStatus.STOPPED`, and clear the temporary conversation ID. The fix is limited to this pre-start return and does not stop an already-started session. Added two JVM tests for cleanup and the already-clean state. Squash merge `4ced88a9`; PR workflow #71 passed; user confirmed the build succeeded and the app is running. Merge-push workflow #72 was queued at this audit update; no emulator/instrumentation test is claimed. |
-| G-14 | Medium / architecture risk | **A retained GenerationViewModel can keep older service instances after Activity recreation while the new composition constructs new instances.** | The generation owner retains its injected repository/pool/tracker dependencies, while `MyAiApp` constructs composition-scoped services again after recreation. `SmartApiPool` and `ModelUsageTracker` use `applicationContext`, so the inspected code does not establish an Activity leak. However, their `@Synchronized` locks are instance-local while they update shared preference files; overlapping old/new instances could race or overwrite counters/state. Treat this as a consistency risk, not a proven leak. Prefer one application-scoped instance or add a focused recreation/concurrent-update test before changing architecture. |
+| G-14 | Medium / architecture risk | **A retained GenerationViewModel can keep older service instances after Activity recreation while the new composition constructs new instances.** | **Resolved in PR #22**: replaced instance-local synchronization with process-wide locks shared by every `SmartApiPool` instance and, separately, every `ModelUsageTracker` instance. Read/modify/write operations and snapshots now use those shared monitors; service lifecycle and `GenerationViewModel` architecture were left unchanged. Added a JVM concurrency regression test. Squash merge `3921c27a`; PR workflow #73 passed; user confirmed successful build and app operation. This addresses the identified SharedPreferences consistency race; it does not establish or claim an Activity leak. No Android instrumentation test is claimed. |
 
 ### 3.4 Settings feedback, labels, TTS accounting, and file operations
 
@@ -105,7 +105,7 @@ These are not silently promoted to confirmed runtime defects:
 
 1. **G-01 history-role failure:** add a unit test with an image-only user turn whose attachment is omitted by the context budget, followed by a model response. Assert the exact roles and serialized request. If possible, validate against a captured Gemini request/response.
 2. **G-09 generation overlap:** the ownership guard and JVM regression coverage were added in PR #18. The test suite models an older run's finalizer after a newer run takes ownership; broader coroutine scheduling stress coverage remains a possible future enhancement, not an active fix request.
-3. **G-14 service-instance recreation:** test that a generation continuing across Activity recreation and the newly composed Settings UI observe consistent API-pool and usage state. No Activity leak has been established in the inspected classes.
+3. **G-14 service-instance recreation:** the shared-preference mutation race is addressed by PR #22's process-wide locks and JVM concurrency regression test. A broader end-to-end recreation/UI observation test remains optional follow-up; no Activity leak has been established.
 4. **G-05/G-06 audio routing and restoration:** test wired headset, Bluetooth, earpiece, loudspeaker, and connection failure before audio startup. Confirm another app's/current device route is not overwritten by stale state.
 5. **G-07 Retry-After:** capture a WebSocket handshake failure containing the header and verify the resulting cooldown duration.
 6. **G-08 token usage:** capture a Live Voice usage event and confirm whether its token field is cumulative or per-event before adding it to the local tracker.
@@ -137,7 +137,8 @@ This register is the single source of truth for completed audit items. Do not re
 | Generation ownership and conversation-switch state cleanup (G-09/G-10) | **Completed** | PR [#18](https://github.com/ahmed-badr-0111/ZUNO/pull/18), squash merge `6920062f`; user confirmed successful build and app launch. JVM ownership regression tests were added. Merge-commit CI run #66 was **queued** when its audit entry was written; no emulator/instrumentation test is claimed. |
 | Safe chat-model fallback when editing a Live Voice transcript (G-11) | **Completed** | PR [#19](https://github.com/ahmed-badr-0111/ZUNO/pull/19), squash merge `4b56af9b`; PR workflow #67 passed and user confirmed successful build/app launch. Merge-commit workflow #68 was queued at the prior audit update; no emulator/instrumentation test is claimed. |
 | Clear saved partial-response streaming bubble (G-12) | **Completed** | PR [#20](https://github.com/ahmed-badr-0111/ZUNO/pull/20), squash merge `4a6201f1`; PR workflow #69 passed and user confirmed successful build/app launch. Three JVM regression tests were added; no emulator/instrumentation test is claimed. |
-| Reset Live Voice pre-start state on foreground exit (G-13) | **Completed** | PR [#21](https://github.com/ahmed-badr-0111/ZUNO/pull/21), squash merge `4ced88a9`; PR workflow #71 passed and user confirmed successful build/app launch. Two JVM regression tests were added; merge-push workflow #72 was queued at this audit update. No emulator/instrumentation test is claimed. |
+| Reset Live Voice pre-start state on foreground exit (G-13) | **Completed** | PR [#21](https://github.com/ahmed-badr-0111/ZUNO/pull/21), squash merge `4ced88a9`; PR workflow #71 passed and user confirmed successful build/app launch. Two JVM regression tests were added; no emulator/instrumentation test is claimed. |
+| Shared service synchronization for retained/new instances (G-14) | **Completed** | PR [#22](https://github.com/ahmed-badr-0111/ZUNO/pull/22), squash merge `3921c27a`; PR workflow #73 passed and user confirmed successful build/app operation. Added a JVM concurrency regression test. No Android instrumentation test is claimed. |
 
 ### Verification caveats
 
@@ -196,7 +197,7 @@ Only unresolved work appears here. Completed items above are excluded.
 |---|---|---|
 | G-01–G-04 — chat history and account failover | Source-confirmed defects/risks; no fix started. | Design minimal corrections and deterministic tests; preserve per-account error classification. |
 | G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | Source-confirmed gaps; no fix started. | Agree desired audio routing, then add focused tests for restoration/header/token handling. |
-| G-14 — retained service instances | Architecture/consistency risk remains open; no Activity leak established. | Inspect dependency ownership and test concurrent/recreation behavior before proposing a scoped fix. |
+| G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-19 — Settings errors, model disclosure, TTS accounting, image deletion, import cancellation | Source-confirmed UI/IO/cleanup issues or accounting risk; no fix started. | Add focused UI/coroutine tests and correct error/IO/cancellation handling. |
 | G-20–G-24 — rendering and conversation-list performance | Source-confirmed repeated work; user-visible impact unmeasured. | Profile long chats and active streaming before prioritizing implementation. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
@@ -215,4 +216,4 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** The two Gemini reviews have been incorporated and source-matched. G-09/G-10, G-11, G-12, and G-13 are fixed; remaining findings are not resolved, performance impact is not fully profiled, and the broader audit is not complete.
+**Audit remains OPEN.** The two Gemini reviews have been incorporated and source-matched. G-09/G-10, G-11, G-12, G-13, and G-14 are fixed; remaining findings are not resolved, performance impact is not fully profiled, and the broader audit is not complete.
