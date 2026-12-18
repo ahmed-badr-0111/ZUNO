@@ -173,6 +173,12 @@ class GeminiAudioUnderstandingClient(
     companion object {
         // Selected from the user's Free Tier snapshot: 500 RPD, the highest eligible daily quota shown.
         const val MODEL_ID = "gemini-3.5-flash-lite"
+
+        internal fun audioAnalysisPrivacyDisclosure(modelId: String): String =
+            "The selected audio file and your instruction will be uploaded to Google model $modelId for analysis. " +
+                "Free Tier content may be used by Google to improve products. " +
+                "ZUNO requests deletion of the uploaded file after analysis. " +
+                "Continue only if you are comfortable sharing this recording."
         const val MAX_FILE_BYTES = 2L * 1024L * 1024L * 1024L
         const val MAX_OUTPUT_TOKENS = 8_192
         const val MAX_INSTRUCTION_CHARS = 2_000
