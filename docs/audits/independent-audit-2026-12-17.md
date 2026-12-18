@@ -114,155 +114,12 @@ This pass reviewed the current `main` source after PR #32, focusing on account-k
 
 **Review boundary:** these are static source findings, not reproduced network/device failures. No tests were run as part of this read-only pass. Recommended next step is a focused proposal with tests for the three paths; implementation still requires separate approval.
 
-### 3.33 Independent source pass — conversation ordering index (2026-12-18)
+### 3.7 Independent source pass — Memory privacy disclosure (2026-12-18)
 
-This pass compared the primary conversation-list DAO query with the Room entity indexes. The finding is a source-based scalability concern; no large-dataset benchmark was run.
+This pass compared the in-app Memory settings text with the actual suggestion request path and the README's privacy description. The finding is limited to user-facing disclosure; pending suggestions still require explicit acceptance before becoming active memories.
 
-| G-55 | Low / database performance | **The conversations table has no index for the `updatedAt` ordering used by the main conversation-list query.** | `ConversationDao.observeAll()` orders by `isArchived ASC, updatedAt DESC`, and `ConversationDao.getAll()` orders by `updatedAt DESC`, but `ConversationEntity` declares no indexes. SQLite must scan and sort the table for the main conversation-list query and the backup snapshot query rather than using ordering indexes. The backup format allows up to 10,000 conversations, so the cost can become visible for large local histories. No query-plan benchmark or frame-time measurement was performed. |
+| G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
 
-### 3.32 Independent source pass — recorded-transcription token accounting (2026-12-18)
-
-This pass compared the Interactions API response handling in recorded transcription with Google's current response schema. The finding is conditional on usage metadata being returned by the selected transcription model; no external billing amount is inferred.
-
-| G-54 | Low / usage accuracy | **Recorded audio transcription discards Interactions API usage totals.** | `GeminiTranscriptionClient.createTranscription()` reads the complete Interactions API response but `extractTranscript()` returns only transcript text; `GeminiTtsClient.synthesize()` likewise extracts audio from the Interactions response without exposing its `usage` object. Neither client has a token-usage callback, and their pooled callers record only the request. Google's current Gemini API Interactions documentation shows synchronous responses include `usage.total_tokens` (and input/output breakdowns). When the transcription or TTS model returns this metadata, it is discarded and the local token-usage totals undercount both recorded-transcription and TTS usage. Source: https://ai.google.dev/gemini-api/docs/get-started |
-
-### 3.31 Independent source pass — image-only conversation timestamp update (2026-12-18)
-
-This pass compared the default-title branch in `appendMessage()` with the normal timestamp-update branch. The finding affects ordering only when title generation returns null and no later assistant message updates the timestamp.
-
-| G-53 | Low / conversation ordering | **A user message that cannot generate a default title does not update the conversation timestamp.** | `LocalDataRepository.appendMessage()` branches on `role == "user" && conversation.title == DEFAULT_CONVERSATION_TITLE`; inside that branch it calls `generatedConversationTitle(content)?.let { renameIfDefault(...) }` but does not call `updateTimestamp()` when title generation returns null. Image-only messages and blank/whitespace text with attachments produce no title. If the request fails or is cancelled before an assistant message is appended, the conversation's `updatedAt` remains stale and it may not move to the top of the recent-conversation list despite the newly saved user message. |
-
-### 3.30 Independent source pass — Live Transcription finalization timing (2026-12-18)
-
-This pass traced the stop sequence after the user ends microphone capture. The finding is a source-based race under delayed server processing; no packet-delay reproduction was performed.
-
-| G-52 | Medium / transcription reliability | **Live Transcription closes the WebSocket 700 ms after `audioStreamEnd` without waiting for final transcription.** | `LiveTranscriptionSession.stop()` sends the audio-stream-end message, then launches cleanup with a fixed `delay(700)` before closing the socket and cancelling the session scope. It does not wait for a final `inputTranscription` event, `turnComplete`, or a server-side completion signal. If the final transcript takes longer than 700 ms to arrive after the last audio chunk, the client can close the connection before delivering the final words. |
-
-### 3.29 Independent source pass — audio-analysis token accounting (2026-12-18)
-
-This pass compared the GenerateContent response parser used by audio analysis with the streaming chat parser that records usage metadata. The finding concerns local token visibility; no external billing amount is inferred.
-
-| G-51 | Low / usage accuracy | **Audio analysis discards `GenerateContentResponse.usageMetadata`.** | `GeminiAudioUnderstandingClient.requestAnalysis()` reads the full GenerateContent response body but returns only `extractText(response)`. It does not parse `usageMetadata.totalTokenCount` or expose a token-usage callback, and the `runPooledApiRequest()` caller records only the request count. GenerateContent responses provide usage metadata, so audio-analysis token consumption is absent from the local per-account/model token totals even when Google returns it. |
-
-### 3.28 Independent source pass — usage snapshot main-thread computation (2026-12-18)
-
-This pass traced the one-second Settings refresh into the synchronous usage snapshot implementation. The finding is a source-based performance risk; no measured jank or ANR was reproduced.
-
-| G-50 | Low / UI performance | **The Settings usage snapshot reparses the full 48-hour event history on the main thread every second.** | `LaunchedEffect(showSettings, selectedAccountId, selectedModelId)` updates `usageRefreshAt` every 1,000 ms whenever the Settings state is open. It does not observe Activity lifecycle, so the loop can continue while the app is backgrounded if Settings remains composed. `selectedUsageSnapshot` is then recomputed synchronously in composition via `usageTracker.snapshot()`, which reads/parses the SharedPreferences JSON, iterates every request/token event, and creates a Pacific-time `Calendar` for each event. As the retained event history grows, this repeated main-thread work can cause Settings jank and unnecessary background battery use. No device profiling or measured frame drop is claimed. |
-
-### 3.27 Independent source pass — pooled audio/TTS main-thread I/O (2026-12-18)
-
-This pass traced the Compose coroutine dispatcher into `runPooledApiRequest()` and the synchronous key-vault/content-resolver operations before the clients' IO context. No ANR was reproduced; the issue is source-confirmed dispatcher placement.
-
-| G-49 | Medium / UI responsiveness | **Auxiliary pooled audio/TTS requests perform credential and setup I/O on the main thread.** | `runPooledApiRequest()` calls `accountRepository.readApiKey(account.id)` before entering any `withContext(Dispatchers.IO)` block. Its callers for recorded transcription, audio analysis, and TTS are launched from Compose `rememberCoroutineScope` (Main). The Live Transcription and Live Voice startup effects also call `accountRepository.readApiKey(sessionAccount.id)` directly from `lifecycleOwner.lifecycleScope.launch` on Main, and the background Memory-suggestion coroutine reads its API key and records the request on `generationScope` (Main). `ApiKeyVault.read()` synchronously loads Android Keystore state and reads/decrypts the AtomicFile; recorded-audio lambdas also open the selected `ContentResolver` stream before the client switches to IO, TTS invokes `onRequest()`/usage tracking before `synthesize()` switches to IO, then `TtsAudioPlayer.play()` synchronously creates and writes the temporary WAV file on the caller (Main) thread. This creates main-thread disk/Keystore/content-provider and SharedPreferences work across auxiliary audio/live/Memory/TTS playback paths and can cause jank or an ANR on slow storage/providers. Chat repository key reads already run on IO. |
-
-### 3.26 Independent source pass — recorded-audio cancellation boundary (2026-12-18)
-
-This pass traced cancellation checks across both recorded-audio workflows. The finding applies to cancellation after the upload completes but before the second model request begins; no runtime cancellation race was reproduced.
-
-| G-48 | Medium / cancellation and privacy | **Recorded-audio clients do not re-check coroutine cancellation after upload and before the model request.** | `GeminiTranscriptionClient.transcribe()` and `GeminiAudioUnderstandingClient.analyze()` both call `upload()` and then immediately invoke the transcription/analysis request synchronously. The upload loops call `currentCoroutineContext().ensureActive()` while reading the input, but neither caller checks cancellation after `upload()` returns and before sending the second request. If the coroutine is cancelled at that boundary, the already-uploaded audio may still be sent for transcription/analysis; cleanup runs only after that request completes. |
-
-### 3.25 Independent source pass — backup byte-array cleanup (2026-12-18)
-
-This pass compared the all-conversation export/import cleanup with the single-conversation export path, which already uses `finally`. The finding concerns byte arrays remaining eligible for garbage collection without explicit zeroing after failure/cancellation.
-
-| G-47 | Low / privacy hygiene | **Backup export/import byte arrays are not cleared on all success, failure, and cancellation paths.** | In `MyAiApp.kt`, export-all keeps image bytes in `imageBytes` but has no `finally` that clears the map; its `archive` is cleared only after the destination write succeeds. The single-conversation export path correctly clears both in `finally`. During import, the raw archive `ByteArray` is cleared only after `ChatBackupArchive.decode(raw)` succeeds; if decode throws, the raw bytes remain until garbage collection. After decode, `backup.images` are cleared in a later `finally`, but failures while building `metadataByName` occur before that cleanup block. This is an in-memory data-remanence gap, not disk persistence. |
-
-### 3.24 Independent source pass — Memory duplicate handling (2026-12-18)
-
-This pass compared the Memory DAO query with the manual/suggestion insertion paths. The finding concerns duplicate/status semantics and concurrent inserts; no duplicate row was reproduced at runtime.
-
-| G-46 | Low / memory data consistency | **Manual Memory addition is silently blocked by a matching pending suggestion, and duplicate checking is not atomic.** | `MemoryDao.countActiveByContent()` is implemented as `SELECT COUNT(*) FROM memories WHERE content = :content`, so it counts pending rows as well as active rows despite its name. `LocalDataRepository.addMemory()` returns without changing status when any matching row exists. A manual add of content already present only as a pending suggestion therefore does not create/promote an active memory and gives no feedback. The count and insert are also separate DAO calls, not a transaction or unique constraint, so concurrent manual/suggestion inserts can both pass the count and create duplicates. |
-
-### 3.23 Independent source pass — exact Memory-suggestion exchange pairing (2026-12-18)
-
-This pass traced which user message is paired with the completed assistant reply after the background task is launched. The finding is a race under rapid consecutive messages; no runtime reproduction was performed.
-
-| G-45 | Low / memory data integrity | **The background Memory-suggestion task re-reads the latest user message after the reply instead of capturing the exact completed exchange.** | In `GenerationViewModel.startStreaming()`, the task captures `completedReply` from the finished run, but later calls `localData.observeMessages(context.conversationId).first()` and selects `exchange.lastOrNull { it.role == "user" }`. Because the suggestion task runs independently of the generation job, the user can send another message in the same conversation before this read completes. The task can then pair that newer user message with the previous assistant reply and send the mismatched pair to Gemini for extraction. Pending suggestions still require user approval, but the generated suggestions may be unrelated to the actual completed turn. |
-
-### 3.22 Independent source pass — Memory-suggestion cancellation (2026-12-18)
-
-This pass traced the post-reply suggestion coroutine through the Settings toggles and clear-all callback. The finding concerns a race while background extraction is pending or running; it does not mean suggestions are saved as active memories without approval.
-
-| G-44 | Medium / privacy and memory-control integrity | **Background Memory-suggestion work is not cancelled when Memory/suggestions are disabled or all memories are cleared.** | `GenerationViewModel.startStreaming()` launches the post-reply suggestion task as a separate `generationScope.launch` and does not retain its `Job`. It checks `memoryEnabled` and `memorySuggestionsEnabled` only before launching; the background task later reads conversation history, reads the API key, sends the exchange to Gemini, and inserts pending suggestions without rechecking the current preferences. The Settings callbacks only update Compose state/SharedPreferences, `onClearMemories` deletes Room rows without cancelling this task, and conversation deletion does not cancel suggestion work associated with that conversation. If the user disables either toggle, clears memories, or deletes the source conversation while the task is pending/in flight, the task can still transmit the exchange and/or recreate pending suggestions after the clear/delete operation. |
-
-### 3.21 Independent source pass — co-delivered Live Transcription events (2026-12-18)
-
-This pass checked how the transcription parser handles multiple documented optional fields in one server message. The finding applies only when both fields are present together; separate interim/final messages are already handled.
-
-| G-43 | Low / transcription reliability | **Live Transcription drops a final transcript when interim and final fields occur in the same `serverContent` message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` checks `interimInputTranscription` first and immediately returns `ServerEvent.Interim`; it only checks `inputTranscription` afterward. A valid server message containing both fields therefore loses the final transcript in that message. The current unit tests cover each field separately but do not cover the combined case. Google's Live API schema defines both as optional `BidiGenerateContentServerContent` properties, and the parallel Live Voice parser accumulates multiple events from one server message. Source: https://ai.google.dev/api/live |
-
-### 3.20 Independent source pass — remote audio-file deletion verification (2026-12-18)
-
-This pass checked the cleanup outcome in both recorded-audio workflows. The finding is limited to missing status verification and diagnostics; Google-side automatic retention behavior is not relied upon here.
-
-| G-42 | Low / privacy cleanup assurance | **Recorded-audio remote-file deletion responses are not verified or surfaced.** | Both `GeminiTranscriptionClient.deleteRemoteFile()` and `GeminiAudioUnderstandingClient.deleteRemoteFile()` call `connection.responseCode` but never validate the returned status. Their callers wrap cleanup in `runCatching`, so transport exceptions are also swallowed. A 403/500 response can therefore leave the temporary Google Files API object undeleted without any indication to the user or diagnostic log. The README correctly describes this as a best-effort deletion request; this finding is about confirming/reporting the result, not claiming the app promises guaranteed deletion. |
-
-### 3.19 Independent source pass — backup archive memory and limit enforcement (2026-12-18)
-
-This pass compared archive encode/decode memory behavior with the documented 40 MB archive and 32 MB aggregate-image limits. No out-of-memory crash was reproduced; the finding is a source-confirmed risk under large imports/exports.
-
-| G-41 | Medium / backup reliability | **Backup archive size and total-image limits are enforced too late and asymmetrically.** | `ChatBackupArchive.encode()` builds the full manifest, writes the complete ZIP into `ByteArrayOutputStream`, calls `toByteArray()`, and only then checks the 40 MB archive limit. The export path also holds the image-byte map while the ZIP buffer and returned array are allocated. `decode()` requires a complete archive `ByteArray`, buffers every ZIP entry in memory, parses the full manifest into a `JSONObject`, and enforces the 40 MB uncompressed limit, but does not enforce the documented 32 MB total-image limit (only per-image 8 MB and total archive size). Large or adversarial-but-valid archives can therefore create substantial memory amplification on a phone, and import can accept more than the documented aggregate image cap. |
-
-### 3.18 Independent source pass — stale README known-boundary text (2026-12-18)
-
-This pass compared README known-boundary claims with the resolved findings and merged implementation history. No application behavior is implicated; the mismatch is documentation-only.
-
-| G-40 | Low / documentation accuracy | **README still describes the resolved G-16 audio-analysis disclosure mismatch as an active known issue.** | The README's Known boundaries section says the current audio-analysis privacy dialog names Gemini 3.8 Flash and has stale quota wording. This was corrected in PR #24: the disclosure now reads `GeminiAudioUnderstandingClient.MODEL_ID` directly and the stale quota snapshot figures were removed; G-16 is recorded as resolved in this audit. The README statement is therefore stale and contradicts the current source/audit history. |
-
-### 3.17 Independent source pass — Live Transcription GoAway handling (2026-12-18)
-
-This pass compared server-initiated session-ending behavior in Live Transcription and Live Voice. The finding concerns graceful termination and UI status, not loss of already delivered transcript text.
-
-| G-39 | Low / session lifecycle | **Live Transcription ignores the Live API `goAway` server message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` does not inspect the top-level `goAway` field, and `LiveTranscriptionSession` has no graceful session-ending callback/path. If Google sends `goAway` before closing the WebSocket, the client ignores the notice; the subsequent `onClosed()` treats the server-initiated close as an error because `stopped` is still false. The parallel Live Voice parser handles `goAway`, notifies the UI, and stops cleanly. Google's Live API reference documents `goAway` as a server message indicating the connection will soon be terminated. Source: https://ai.google.dev/api/live |
-
-### 3.16 Independent source pass — top-level Live Transcription messages (2026-12-18)
-
-This pass compared the Live Transcription parser with the documented server-message union and the parallel Live Voice parser. The finding is limited to the documented top-level event shape; nested `serverContent` transcription events are already handled.
-
-| G-38 | Medium / transcription reliability | **Live Transcription drops top-level `inputTranscription` server messages.** | `GeminiLiveTranscriptionClient.parseServerMessage()` only reads `inputTranscription` and `interimInputTranscription` from `root.serverContent`. If the server sends the documented top-level `inputTranscription` field on `BidiGenerateContentServerMessage`, the parser returns `ServerEvent.Other` and the text is never delivered to `onFinal()`. The parallel `GeminiLiveVoiceClient.parseServerMessage()` explicitly handles both nested and top-level transcription fields. Google's Live API reference lists `inputTranscription` as a supported top-level server-message field. Source: https://ai.google.dev/api/live |
-
-### 3.15 Independent source pass — Live Transcription usage metadata (2026-12-18)
-
-This pass compared the two local Live API parsers with Google's current BidiGenerateContent server-message schema. The finding is limited to local usage visibility; no claim is made about a specific billing amount or quota behavior.
-
-| G-37 | Low / usage visibility | **Live Transcription ignores the Live API `usageMetadata` server message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` handles setup, transcription text, and errors, then returns `ServerEvent.Other` for a top-level `usageMetadata` message. Its `Callbacks` interface has no token-usage callback, and `MyAiApp.kt` therefore cannot call `usageTracker.recordTokenUsage()` for Live Transcription. The Live Voice parser already reads `usageMetadata.totalTokenCount`. Google's current Gemini Live API reference documents `usageMetadata` as a supported server message and exposes `totalTokenCount`; the Live Transcription model uses the same BidiGenerateContent WebSocket protocol. The local token-usage panel can consequently remain without token data for this model. Source: https://ai.google.dev/api/live |
-
-### 3.14 Independent source pass — OkHttp TLS certificate blocklist update (2026-12-18)
-
-This pass compared the pinned dependency version with the upstream 4.x changelog and the public certificate-compromise notice. The issue is scoped to AOSP/JVM environments that have not received an equivalent platform trust-store block; Android devices with Google Play Services received an automatic update according to the upstream changelog.
-
-| G-36 | Low / dependency security | **The app pins OkHttp 4.12.0 and misses the 4.12.1 compromised-intermediate-certificate blocklist update.** | `app/build.gradle.kts` directly pins `com.squareup.okhttp3:okhttp:4.12.0`, and both Live WebSocket clients use OkHttp's default TLS client while authenticating with the API key in the WebSocket URL. OkHttp's 4.x changelog states that 4.12.1 (2026-10-22) blocks eight compromised eMudhra intermediate certificates and specifically notes that the update is not necessary on Android devices with Google Play Services because Google issued an automatic update, but protects JVM and AOSP devices. Mozilla's security-policy notice confirms the affected intermediate private keys could issue fraudulent HTTPS certificates. This is a dependency hardening gap for devices without the Google trust-store update, not a claim that the user's current Xiaomi device is exposed. Sources: https://lysine.dev/okhttp/changelogs/changelog_4x/ ; https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/0R3XLJL6FuE/m/0XofdebrAAAJ |
-
-### 3.13 Independent source pass — live-session request accounting (2026-12-18)
-
-This pass compared the live-session accounting callbacks with the REST request accounting paths. The finding is limited to local counter accuracy; the exact Google quota treatment of rejected handshakes is not established here.
-
-| G-35 | Low / usage accuracy | **Live Transcription and Live Voice count requests only after the session reaches `onReady`.** | In `MyAiApp.kt`, both live-session startup paths call `smartApiPool.recordAttempt()` before `client.start()`, but `usageTracker.recordRequest()` is called only inside each client's `onReady()` callback. A WebSocket handshake rejected with HTTP 401/429/503, or a server session accepted before local audio initialization fails, is therefore absent from the local request counter. Other REST request paths record usage immediately before the actual model request. This can understate app-originated live-session attempts in the quota dashboard; no claim is made that every rejected handshake consumes Google's quota. |
-
-### 3.12 Independent source pass — Live Transcription Retry-After propagation (2026-12-18)
-
-This pass compared the Live Transcription WebSocket failure callback with the Live Voice and recorded-audio request paths. The finding concerns only failures where the WebSocket handshake response includes a Retry-After header.
-
-| G-34 | Low / rate-limit reliability | **Live Transcription WebSocket failures do not propagate the server's `Retry-After` value to Smart API Pool.** | `GeminiLiveTranscriptionClient` receives the failed handshake `Response` in `onFailure()` and reads `response?.code`, but does not parse `response.header("Retry-After")`; its callback contract carries only the HTTP status. `MyAiApp.kt` records the failure using `smartApiPool.recordFailure(accountId, modelId, httpStatus)` without a delay, so HTTP 429 uses the pool's default 60-second cooldown even when Google supplies a different value. The Live Voice client and recorded-audio/TTS clients already parse and pass Retry-After. |
-
-### 3.11 Independent source pass — composer state after conversation deletion (2026-12-18)
-
-This pass compared the selected-conversation deletion path with the already-corrected conversation-switch/new-chat cleanup paths. The finding applies only when the deleted conversation is currently selected; no runtime reproduction was performed.
-
-| G-32 | Medium / UX and data integrity | **Deleting the selected conversation does not clear its draft, attachments, edit target, or retry context.** | The drawer's `onDelete` callback only records the target ID and opens the confirmation dialog. After `localData.deleteConversation()` succeeds, the delete handler changes `selectedConversationId` to another conversation but does not discard the current `draft`, `selectedImages`, `editingMessageId`, `editingOriginalImageNames`, or `generationOwner` retry context. This differs from the normal `onSelect` and `onNewChat` paths, which explicitly clear these states. If the deleted conversation was selected, unsent text/images can remain in the composer for the next conversation; an edit can retain an ID for a message that no longer exists, and retry state can point at the deleted conversation. |
-
-### 3.10 Independent source pass — local database operation error handling (2026-12-18)
-
-This pass compared user-triggered Room operations in Settings and conversation deletion with adjacent operations that already surface failures. The finding concerns exception handling at the UI boundary; no database corruption or failure was reproduced.
-
-| G-31 | Medium / reliability | **Several user-triggered Room operations are launched without handling database exceptions.** | In `MyAiApp.kt`, memory delete, accept/reject suggestion, and clear-all callbacks call `localData.deleteMemory()`, `acceptMemorySuggestion()`, or `deleteAllMemories()` inside `scope.launch` without a surrounding `try/catch`; the conversation-delete dialog similarly calls `deletePersistedRecordThenCleanup()` and then reads the conversation list without handling failures. The Add-to-chat actions for recorded transcription, audio analysis, and live-transcription results also call `createConversation()`/`appendMessage()` from `scope.launch` without surfacing database failures. Nearby add/update-memory and rename operations do catch failures and expose status text. Room operations can fail (for example, storage/database errors); these uncaught coroutine exceptions can reach the main-thread exception handler instead of being shown as an operation error. |
-
-### 3.9 Independent source pass — strict API error metadata pairing (2026-12-18)
-
-This pass checked the parser feeding the strict HTTP 400 policy, not just the final Boolean predicate. The concern is limited to responses with multiple detail entries and does not imply that generic HTTP 400 responses are currently retried.
-
-| G-30 | Low / reliability | **HTTP 400 invalid-key classification can combine `reason` and `service` from different error-detail entries.** | `GeminiGenerateContentClient.parseApiErrorMetadata()` independently keeps the first non-empty `reason` and first non-empty `metadata.service` while iterating `error.details[]`; it does not require both values to belong to the same detail object. `GeminiApiFailoverPolicyTest.extractsReasonAndServiceAcrossMultipleDetailEntries()` explicitly accepts a response where `API_KEY_INVALID` and `generativelanguage.googleapis.com` appear in separate entries. The downstream predicate then sees the exact pair and permits failover even though no single detail asserted that pair. This weakens the strict HTTP 400 classification added in G-03. |
 
 ### 3.8 Independent source pass — Live transcription buffer cleanup (2026-12-18)
 
@@ -270,11 +127,180 @@ This pass compared the microphone capture cleanup in Live Transcription with the
 
 | G-29 | Low / privacy hygiene | **Audio capture and recorded-audio upload buffers are not consistently cleared after use.** | `GeminiLiveTranscriptionClient.startCapture()` allocates a reusable `ByteArray(chunkBytes)` for microphone PCM but has no `finally` that overwrites it; the parallel Live Voice capture loop does call `buffer.fill(0)` in `finally`. In addition, `GeminiTranscriptionClient.upload()` and `GeminiAudioUnderstandingClient.upload()` each allocate a reusable audio `ByteArray(DEFAULT_BUFFER_SIZE)` and do not clear it after the upload loop or on exceptions. `GeminiImageAttachmentStore.saveFromUri()` clears its image-copy buffer only after a successful read/write loop, not from `finally`, so an input/output failure can also leave the last image chunk in the buffer. These arrays can remain eligible for garbage collection with their last media chunk in memory. This does not establish disk persistence or data exfiltration; it is a limited in-memory cleanup gap. |
 
-### 3.7 Independent source pass — Memory privacy disclosure (2026-12-18)
 
-This pass compared the in-app Memory settings text with the actual suggestion request path and the README's privacy description. The finding is limited to user-facing disclosure; pending suggestions still require explicit acceptance before becoming active memories.
+### 3.9 Independent source pass — strict API error metadata pairing (2026-12-18)
 
-| G-28 | Medium / privacy transparency | **Enabling Memory suggestions does not clearly disclose the additional Google request in the in-app control.** | `MemoryManagerPanel.kt` describes suggestions as identifying stable facts after a completed reply and says nothing is saved without approval, but does not say that the latest user message and assistant reply are sent to Google or that this creates an additional Gemini API request. `MemorySuggestionGenerator.suggest()` constructs that request using the selected model; `GenerationViewModel.startStreaming()` invokes it after a successful response when Memory and suggestions are enabled, then stores only pending suggestions for user approval. The README does disclose the external transmission and additional request, but the in-app switch is the immediate consent surface. This is a disclosure/consent clarity gap, not evidence that memories are saved without approval. |
+This pass checked the parser feeding the strict HTTP 400 policy, not just the final Boolean predicate. The concern is limited to responses with multiple detail entries and does not imply that generic HTTP 400 responses are currently retried.
+
+| G-30 | Low / reliability | **HTTP 400 invalid-key classification can combine `reason` and `service` from different error-detail entries.** | `GeminiGenerateContentClient.parseApiErrorMetadata()` independently keeps the first non-empty `reason` and first non-empty `metadata.service` while iterating `error.details[]`; it does not require both values to belong to the same detail object. `GeminiApiFailoverPolicyTest.extractsReasonAndServiceAcrossMultipleDetailEntries()` explicitly accepts a response where `API_KEY_INVALID` and `generativelanguage.googleapis.com` appear in separate entries. The downstream predicate then sees the exact pair and permits failover even though no single detail asserted that pair. This weakens the strict HTTP 400 classification added in G-03. |
+
+
+### 3.10 Independent source pass — local database operation error handling (2026-12-18)
+
+This pass compared user-triggered Room operations in Settings and conversation deletion with adjacent operations that already surface failures. The finding concerns exception handling at the UI boundary; no database corruption or failure was reproduced.
+
+| G-31 | Medium / reliability | **Several user-triggered Room operations are launched without handling database exceptions.** | In `MyAiApp.kt`, memory delete, accept/reject suggestion, and clear-all callbacks call `localData.deleteMemory()`, `acceptMemorySuggestion()`, or `deleteAllMemories()` inside `scope.launch` without a surrounding `try/catch`; the conversation-delete dialog similarly calls `deletePersistedRecordThenCleanup()` and then reads the conversation list without handling failures. The Add-to-chat actions for recorded transcription, audio analysis, and live-transcription results also call `createConversation()`/`appendMessage()` from `scope.launch` without surfacing database failures. Nearby add/update-memory and rename operations do catch failures and expose status text. Room operations can fail (for example, storage/database errors); these uncaught coroutine exceptions can reach the main-thread exception handler instead of being shown as an operation error. |
+
+
+### 3.11 Independent source pass — composer state after conversation deletion (2026-12-18)
+
+This pass compared the selected-conversation deletion path with the already-corrected conversation-switch/new-chat cleanup paths. The finding applies only when the deleted conversation is currently selected; no runtime reproduction was performed.
+
+| G-32 | Medium / UX and data integrity | **Deleting the selected conversation does not clear its draft, attachments, edit target, or retry context.** | The drawer's `onDelete` callback only records the target ID and opens the confirmation dialog. After `localData.deleteConversation()` succeeds, the delete handler changes `selectedConversationId` to another conversation but does not discard the current `draft`, `selectedImages`, `editingMessageId`, `editingOriginalImageNames`, or `generationOwner` retry context. This differs from the normal `onSelect` and `onNewChat` paths, which explicitly clear these states. If the deleted conversation was selected, unsent text/images can remain in the composer for the next conversation; an edit can retain an ID for a message that no longer exists, and retry state can point at the deleted conversation. |
+
+
+### 3.12 Independent source pass — Live Transcription Retry-After propagation (2026-12-18)
+
+This pass compared the Live Transcription WebSocket failure callback with the Live Voice and recorded-audio request paths. The finding concerns only failures where the WebSocket handshake response includes a Retry-After header.
+
+| G-34 | Low / rate-limit reliability | **Live Transcription WebSocket failures do not propagate the server's `Retry-After` value to Smart API Pool.** | `GeminiLiveTranscriptionClient` receives the failed handshake `Response` in `onFailure()` and reads `response?.code`, but does not parse `response.header("Retry-After")`; its callback contract carries only the HTTP status. `MyAiApp.kt` records the failure using `smartApiPool.recordFailure(accountId, modelId, httpStatus)` without a delay, so HTTP 429 uses the pool's default 60-second cooldown even when Google supplies a different value. The Live Voice client and recorded-audio/TTS clients already parse and pass Retry-After. |
+
+
+### 3.13 Independent source pass — live-session request accounting (2026-12-18)
+
+This pass compared the live-session accounting callbacks with the REST request accounting paths. The finding is limited to local counter accuracy; the exact Google quota treatment of rejected handshakes is not established here.
+
+| G-35 | Low / usage accuracy | **Live Transcription and Live Voice count requests only after the session reaches `onReady`.** | In `MyAiApp.kt`, both live-session startup paths call `smartApiPool.recordAttempt()` before `client.start()`, but `usageTracker.recordRequest()` is called only inside each client's `onReady()` callback. A WebSocket handshake rejected with HTTP 401/429/503, or a server session accepted before local audio initialization fails, is therefore absent from the local request counter. Other REST request paths record usage immediately before the actual model request. This can understate app-originated live-session attempts in the quota dashboard; no claim is made that every rejected handshake consumes Google's quota. |
+
+
+### 3.14 Independent source pass — OkHttp TLS certificate blocklist update (2026-12-18)
+
+This pass compared the pinned dependency version with the upstream 4.x changelog and the public certificate-compromise notice. The issue is scoped to AOSP/JVM environments that have not received an equivalent platform trust-store block; Android devices with Google Play Services received an automatic update according to the upstream changelog.
+
+| G-36 | Low / dependency security | **The app pins OkHttp 4.12.0 and misses the 4.12.1 compromised-intermediate-certificate blocklist update.** | `app/build.gradle.kts` directly pins `com.squareup.okhttp3:okhttp:4.12.0`, and both Live WebSocket clients use OkHttp's default TLS client while authenticating with the API key in the WebSocket URL. OkHttp's 4.x changelog states that 4.12.1 (2026-10-22) blocks eight compromised eMudhra intermediate certificates and specifically notes that the update is not necessary on Android devices with Google Play Services because Google issued an automatic update, but protects JVM and AOSP devices. Mozilla's security-policy notice confirms the affected intermediate private keys could issue fraudulent HTTPS certificates. This is a dependency hardening gap for devices without the Google trust-store update, not a claim that the user's current Xiaomi device is exposed. Sources: https://lysine.dev/okhttp/changelogs/changelog_4x/ ; https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/0R3XLJL6FuE/m/0XofdebrAAAJ |
+
+
+### 3.15 Independent source pass — Live Transcription usage metadata (2026-12-18)
+
+This pass compared the two local Live API parsers with Google's current BidiGenerateContent server-message schema. The finding is limited to local usage visibility; no claim is made about a specific billing amount or quota behavior.
+
+| G-37 | Low / usage visibility | **Live Transcription ignores the Live API `usageMetadata` server message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` handles setup, transcription text, and errors, then returns `ServerEvent.Other` for a top-level `usageMetadata` message. Its `Callbacks` interface has no token-usage callback, and `MyAiApp.kt` therefore cannot call `usageTracker.recordTokenUsage()` for Live Transcription. The Live Voice parser already reads `usageMetadata.totalTokenCount`. Google's current Gemini Live API reference documents `usageMetadata` as a supported server message and exposes `totalTokenCount`; the Live Transcription model uses the same BidiGenerateContent WebSocket protocol. The local token-usage panel can consequently remain without token data for this model. Source: https://ai.google.dev/api/live |
+
+
+### 3.16 Independent source pass — top-level Live Transcription messages (2026-12-18)
+
+This pass compared the Live Transcription parser with the documented server-message union and the parallel Live Voice parser. The finding is limited to the documented top-level event shape; nested `serverContent` transcription events are already handled.
+
+| G-38 | Medium / transcription reliability | **Live Transcription drops top-level `inputTranscription` server messages.** | `GeminiLiveTranscriptionClient.parseServerMessage()` only reads `inputTranscription` and `interimInputTranscription` from `root.serverContent`. If the server sends the documented top-level `inputTranscription` field on `BidiGenerateContentServerMessage`, the parser returns `ServerEvent.Other` and the text is never delivered to `onFinal()`. The parallel `GeminiLiveVoiceClient.parseServerMessage()` explicitly handles both nested and top-level transcription fields. Google's Live API reference lists `inputTranscription` as a supported top-level server-message field. Source: https://ai.google.dev/api/live |
+
+
+### 3.17 Independent source pass — Live Transcription GoAway handling (2026-12-18)
+
+This pass compared server-initiated session-ending behavior in Live Transcription and Live Voice. The finding concerns graceful termination and UI status, not loss of already delivered transcript text.
+
+| G-39 | Low / session lifecycle | **Live Transcription ignores the Live API `goAway` server message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` does not inspect the top-level `goAway` field, and `LiveTranscriptionSession` has no graceful session-ending callback/path. If Google sends `goAway` before closing the WebSocket, the client ignores the notice; the subsequent `onClosed()` treats the server-initiated close as an error because `stopped` is still false. The parallel Live Voice parser handles `goAway`, notifies the UI, and stops cleanly. Google's Live API reference documents `goAway` as a server message indicating the connection will soon be terminated. Source: https://ai.google.dev/api/live |
+
+
+### 3.18 Independent source pass — stale README known-boundary text (2026-12-18)
+
+This pass compared README known-boundary claims with the resolved findings and merged implementation history. No application behavior is implicated; the mismatch is documentation-only.
+
+| G-40 | Low / documentation accuracy | **README still describes the resolved G-16 audio-analysis disclosure mismatch as an active known issue.** | The README's Known boundaries section says the current audio-analysis privacy dialog names Gemini 3.8 Flash and has stale quota wording. This was corrected in PR #24: the disclosure now reads `GeminiAudioUnderstandingClient.MODEL_ID` directly and the stale quota snapshot figures were removed; G-16 is recorded as resolved in this audit. The README statement is therefore stale and contradicts the current source/audit history. |
+
+
+### 3.19 Independent source pass — backup archive memory and limit enforcement (2026-12-18)
+
+This pass compared archive encode/decode memory behavior with the documented 40 MB archive and 32 MB aggregate-image limits. No out-of-memory crash was reproduced; the finding is a source-confirmed risk under large imports/exports.
+
+| G-41 | Medium / backup reliability | **Backup archive size and total-image limits are enforced too late and asymmetrically.** | `ChatBackupArchive.encode()` builds the full manifest, writes the complete ZIP into `ByteArrayOutputStream`, calls `toByteArray()`, and only then checks the 40 MB archive limit. The export path also holds the image-byte map while the ZIP buffer and returned array are allocated. `decode()` requires a complete archive `ByteArray`, buffers every ZIP entry in memory, parses the full manifest into a `JSONObject`, and enforces the 40 MB uncompressed limit, but does not enforce the documented 32 MB total-image limit (only per-image 8 MB and total archive size). Large or adversarial-but-valid archives can therefore create substantial memory amplification on a phone, and import can accept more than the documented aggregate image cap. |
+
+
+### 3.20 Independent source pass — remote audio-file deletion verification (2026-12-18)
+
+This pass checked the cleanup outcome in both recorded-audio workflows. The finding is limited to missing status verification and diagnostics; Google-side automatic retention behavior is not relied upon here.
+
+| G-42 | Low / privacy cleanup assurance | **Recorded-audio remote-file deletion responses are not verified or surfaced.** | Both `GeminiTranscriptionClient.deleteRemoteFile()` and `GeminiAudioUnderstandingClient.deleteRemoteFile()` call `connection.responseCode` but never validate the returned status. Their callers wrap cleanup in `runCatching`, so transport exceptions are also swallowed. A 403/500 response can therefore leave the temporary Google Files API object undeleted without any indication to the user or diagnostic log. The README correctly describes this as a best-effort deletion request; this finding is about confirming/reporting the result, not claiming the app promises guaranteed deletion. |
+
+
+### 3.21 Independent source pass — co-delivered Live Transcription events (2026-12-18)
+
+This pass checked how the transcription parser handles multiple documented optional fields in one server message. The finding applies only when both fields are present together; separate interim/final messages are already handled.
+
+| G-43 | Low / transcription reliability | **Live Transcription drops a final transcript when interim and final fields occur in the same `serverContent` message.** | `GeminiLiveTranscriptionClient.parseServerMessage()` checks `interimInputTranscription` first and immediately returns `ServerEvent.Interim`; it only checks `inputTranscription` afterward. A valid server message containing both fields therefore loses the final transcript in that message. The current unit tests cover each field separately but do not cover the combined case. Google's Live API schema defines both as optional `BidiGenerateContentServerContent` properties, and the parallel Live Voice parser accumulates multiple events from one server message. Source: https://ai.google.dev/api/live |
+
+
+### 3.22 Independent source pass — Memory-suggestion cancellation (2026-12-18)
+
+This pass traced the post-reply suggestion coroutine through the Settings toggles and clear-all callback. The finding concerns a race while background extraction is pending or running; it does not mean suggestions are saved as active memories without approval.
+
+| G-44 | Medium / privacy and memory-control integrity | **Background Memory-suggestion work is not cancelled when Memory/suggestions are disabled or all memories are cleared.** | `GenerationViewModel.startStreaming()` launches the post-reply suggestion task as a separate `generationScope.launch` and does not retain its `Job`. It checks `memoryEnabled` and `memorySuggestionsEnabled` only before launching; the background task later reads conversation history, reads the API key, sends the exchange to Gemini, and inserts pending suggestions without rechecking the current preferences. The Settings callbacks only update Compose state/SharedPreferences, `onClearMemories` deletes Room rows without cancelling this task, and conversation deletion does not cancel suggestion work associated with that conversation. If the user disables either toggle, clears memories, or deletes the source conversation while the task is pending/in flight, the task can still transmit the exchange and/or recreate pending suggestions after the clear/delete operation. |
+
+
+### 3.23 Independent source pass — exact Memory-suggestion exchange pairing (2026-12-18)
+
+This pass traced which user message is paired with the completed assistant reply after the background task is launched. The finding is a race under rapid consecutive messages; no runtime reproduction was performed.
+
+| G-45 | Low / memory data integrity | **The background Memory-suggestion task re-reads the latest user message after the reply instead of capturing the exact completed exchange.** | In `GenerationViewModel.startStreaming()`, the task captures `completedReply` from the finished run, but later calls `localData.observeMessages(context.conversationId).first()` and selects `exchange.lastOrNull { it.role == "user" }`. Because the suggestion task runs independently of the generation job, the user can send another message in the same conversation before this read completes. The task can then pair that newer user message with the previous assistant reply and send the mismatched pair to Gemini for extraction. Pending suggestions still require user approval, but the generated suggestions may be unrelated to the actual completed turn. |
+
+
+### 3.24 Independent source pass — Memory duplicate handling (2026-12-18)
+
+This pass compared the Memory DAO query with the manual/suggestion insertion paths. The finding concerns duplicate/status semantics and concurrent inserts; no duplicate row was reproduced at runtime.
+
+| G-46 | Low / memory data consistency | **Manual Memory addition is silently blocked by a matching pending suggestion, and duplicate checking is not atomic.** | `MemoryDao.countActiveByContent()` is implemented as `SELECT COUNT(*) FROM memories WHERE content = :content`, so it counts pending rows as well as active rows despite its name. `LocalDataRepository.addMemory()` returns without changing status when any matching row exists. A manual add of content already present only as a pending suggestion therefore does not create/promote an active memory and gives no feedback. The count and insert are also separate DAO calls, not a transaction or unique constraint, so concurrent manual/suggestion inserts can both pass the count and create duplicates. |
+
+
+### 3.25 Independent source pass — backup byte-array cleanup (2026-12-18)
+
+This pass compared the all-conversation export/import cleanup with the single-conversation export path, which already uses `finally`. The finding concerns byte arrays remaining eligible for garbage collection without explicit zeroing after failure/cancellation.
+
+| G-47 | Low / privacy hygiene | **Backup export/import byte arrays are not cleared on all success, failure, and cancellation paths.** | In `MyAiApp.kt`, export-all keeps image bytes in `imageBytes` but has no `finally` that clears the map; its `archive` is cleared only after the destination write succeeds. The single-conversation export path correctly clears both in `finally`. During import, the raw archive `ByteArray` is cleared only after `ChatBackupArchive.decode(raw)` succeeds; if decode throws, the raw bytes remain until garbage collection. After decode, `backup.images` are cleared in a later `finally`, but failures while building `metadataByName` occur before that cleanup block. This is an in-memory data-remanence gap, not disk persistence. |
+
+
+### 3.26 Independent source pass — recorded-audio cancellation boundary (2026-12-18)
+
+This pass traced cancellation checks across both recorded-audio workflows. The finding applies to cancellation after the upload completes but before the second model request begins; no runtime cancellation race was reproduced.
+
+| G-48 | Medium / cancellation and privacy | **Recorded-audio clients do not re-check coroutine cancellation after upload and before the model request.** | `GeminiTranscriptionClient.transcribe()` and `GeminiAudioUnderstandingClient.analyze()` both call `upload()` and then immediately invoke the transcription/analysis request synchronously. The upload loops call `currentCoroutineContext().ensureActive()` while reading the input, but neither caller checks cancellation after `upload()` returns and before sending the second request. If the coroutine is cancelled at that boundary, the already-uploaded audio may still be sent for transcription/analysis; cleanup runs only after that request completes. |
+
+
+### 3.27 Independent source pass — pooled audio/TTS main-thread I/O (2026-12-18)
+
+This pass traced the Compose coroutine dispatcher into `runPooledApiRequest()` and the synchronous key-vault/content-resolver operations before the clients' IO context. No ANR was reproduced; the issue is source-confirmed dispatcher placement.
+
+| G-49 | Medium / UI responsiveness | **Auxiliary pooled audio/TTS requests perform credential and setup I/O on the main thread.** | `runPooledApiRequest()` calls `accountRepository.readApiKey(account.id)` before entering any `withContext(Dispatchers.IO)` block. Its callers for recorded transcription, audio analysis, and TTS are launched from Compose `rememberCoroutineScope` (Main). The Live Transcription and Live Voice startup effects also call `accountRepository.readApiKey(sessionAccount.id)` directly from `lifecycleOwner.lifecycleScope.launch` on Main, and the background Memory-suggestion coroutine reads its API key and records the request on `generationScope` (Main). `ApiKeyVault.read()` synchronously loads Android Keystore state and reads/decrypts the AtomicFile; recorded-audio lambdas also open the selected `ContentResolver` stream before the client switches to IO, TTS invokes `onRequest()`/usage tracking before `synthesize()` switches to IO, then `TtsAudioPlayer.play()` synchronously creates and writes the temporary WAV file on the caller (Main) thread. This creates main-thread disk/Keystore/content-provider and SharedPreferences work across auxiliary audio/live/Memory/TTS playback paths and can cause jank or an ANR on slow storage/providers. Chat repository key reads already run on IO. |
+
+
+### 3.28 Independent source pass — usage snapshot main-thread computation (2026-12-18)
+
+This pass traced the one-second Settings refresh into the synchronous usage snapshot implementation. The finding is a source-based performance risk; no measured jank or ANR was reproduced.
+
+| G-50 | Low / UI performance | **The Settings usage snapshot reparses the full 48-hour event history on the main thread every second.** | `LaunchedEffect(showSettings, selectedAccountId, selectedModelId)` updates `usageRefreshAt` every 1,000 ms whenever the Settings state is open. It does not observe Activity lifecycle, so the loop can continue while the app is backgrounded if Settings remains composed. `selectedUsageSnapshot` is then recomputed synchronously in composition via `usageTracker.snapshot()`, which reads/parses the SharedPreferences JSON, iterates every request/token event, and creates a Pacific-time `Calendar` for each event. As the retained event history grows, this repeated main-thread work can cause Settings jank and unnecessary background battery use. No device profiling or measured frame drop is claimed. |
+
+
+### 3.29 Independent source pass — audio-analysis token accounting (2026-12-18)
+
+This pass compared the GenerateContent response parser used by audio analysis with the streaming chat parser that records usage metadata. The finding concerns local token visibility; no external billing amount is inferred.
+
+| G-51 | Low / usage accuracy | **Audio analysis discards `GenerateContentResponse.usageMetadata`.** | `GeminiAudioUnderstandingClient.requestAnalysis()` reads the full GenerateContent response body but returns only `extractText(response)`. It does not parse `usageMetadata.totalTokenCount` or expose a token-usage callback, and the `runPooledApiRequest()` caller records only the request count. GenerateContent responses provide usage metadata, so audio-analysis token consumption is absent from the local per-account/model token totals even when Google returns it. |
+
+
+### 3.30 Independent source pass — Live Transcription finalization timing (2026-12-18)
+
+This pass traced the stop sequence after the user ends microphone capture. The finding is a source-based race under delayed server processing; no packet-delay reproduction was performed.
+
+| G-52 | Medium / transcription reliability | **Live Transcription closes the WebSocket 700 ms after `audioStreamEnd` without waiting for final transcription.** | `LiveTranscriptionSession.stop()` sends the audio-stream-end message, then launches cleanup with a fixed `delay(700)` before closing the socket and cancelling the session scope. It does not wait for a final `inputTranscription` event, `turnComplete`, or a server-side completion signal. If the final transcript takes longer than 700 ms to arrive after the last audio chunk, the client can close the connection before delivering the final words. |
+
+
+### 3.31 Independent source pass — image-only conversation timestamp update (2026-12-18)
+
+This pass compared the default-title branch in `appendMessage()` with the normal timestamp-update branch. The finding affects ordering only when title generation returns null and no later assistant message updates the timestamp.
+
+| G-53 | Low / conversation ordering | **A user message that cannot generate a default title does not update the conversation timestamp.** | `LocalDataRepository.appendMessage()` branches on `role == "user" && conversation.title == DEFAULT_CONVERSATION_TITLE`; inside that branch it calls `generatedConversationTitle(content)?.let { renameIfDefault(...) }` but does not call `updateTimestamp()` when title generation returns null. Image-only messages and blank/whitespace text with attachments produce no title. If the request fails or is cancelled before an assistant message is appended, the conversation's `updatedAt` remains stale and it may not move to the top of the recent-conversation list despite the newly saved user message. |
+
+
+### 3.32 Independent source pass — recorded-transcription token accounting (2026-12-18)
+
+This pass compared the Interactions API response handling in recorded transcription with Google's current response schema. The finding is conditional on usage metadata being returned by the selected transcription model; no external billing amount is inferred.
+
+| G-54 | Low / usage accuracy | **Recorded audio transcription discards Interactions API usage totals.** | `GeminiTranscriptionClient.createTranscription()` reads the complete Interactions API response but `extractTranscript()` returns only transcript text; `GeminiTtsClient.synthesize()` likewise extracts audio from the Interactions response without exposing its `usage` object. Neither client has a token-usage callback, and their pooled callers record only the request. Google's current Gemini API Interactions documentation shows synchronous responses include `usage.total_tokens` (and input/output breakdowns). When the transcription or TTS model returns this metadata, it is discarded and the local token-usage totals undercount both recorded-transcription and TTS usage. Source: https://ai.google.dev/gemini-api/docs/get-started |
+
+
+### 3.33 Independent source pass — conversation ordering index (2026-12-18)
+
+This pass compared the primary conversation-list DAO query with the Room entity indexes. The finding is a source-based scalability concern; no large-dataset benchmark was run.
+
+| G-55 | Low / database performance | **The conversations table has no index for the `updatedAt` ordering used by the main conversation-list query.** | `ConversationDao.observeAll()` orders by `isArchived ASC, updatedAt DESC`, and `ConversationDao.getAll()` orders by `updatedAt DESC`, but `ConversationEntity` declares no indexes. SQLite must scan and sort the table for the main conversation-list query and the backup snapshot query rather than using ordering indexes. The backup format allows up to 10,000 conversations, so the cost can become visible for large local histories. No query-plan benchmark or frame-time measurement was performed. |
 
 ## 4. Claims retained as risks or requiring additional verification
 
@@ -399,11 +425,6 @@ Only unresolved work appears here. Completed items above are excluded.
 
 | Item | Current assessment | Next step |
 |---|---|---|
-| G-01–G-02 — chat history and account failover | **Resolved** in PRs #26 and #27 with JVM regression coverage, successful workflows #83/#85, and user phone confirmation. | Completed; no remaining action for these findings. |
-| G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | **Resolved** in PR #30; workflow #95 passed and user confirmed successful on-device voice routing after the Bluetooth correction. | Completed; routing, guarded restoration, Retry-After propagation, and token-usage tracking are merged. |
-| G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
-| G-17–G-19 — TTS accounting, image deletion, import cancellation | **Resolved** in PR #31; workflow #98 passed and user confirmed phone build/app operation. | Completed; local TTS validation precedes accounting, image deletion runs on IO, and backup cleanup survives cancellation while preserving cancellation semantics. |
-| G-20–G-24 — rendering and conversation-list performance | **Resolved** in PR #32; user confirmed phone build and operation, workflow #100 passed. Comparative profiling remains optional. | Completed; no remaining fix action. |
 | G-25 — unreadable keys in pooled audio/TTS requests | Source-confirmed; G-02 credential-read recovery is not shared by this helper. | Normalize account-specific Keystore read failures into a recoverable credential error, add credential-specific skip/fallback handling, and test missing/corrupt/Keystore-failure cases across transcription, audio analysis, and TTS. |
 | G-26 — unreadable keys in Live transcription/Voice startup | Source-confirmed; only the first eligible account is read. | Add safe pre-connection account fallback and tests; do not retry after a live session has begun. |
 | G-27 — HTTP 400 API_KEY_INVALID pool state | Source-confirmed; chat may retry exact invalid-key 400, while auxiliary/live paths do not classify it; no path applies account-level quarantine. | Carry the strict invalid-key classification through chat, pooled audio/TTS, and Live WebSocket error paths into account-level pool state; clear it only after credential replacement. Preserve generic 400 non-retry behavior. |
