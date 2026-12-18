@@ -337,9 +337,10 @@ fun MyAiApp() {
         if (uri != null) scope.launch {
             backupBusy = true
             backupStatus = null
+            val imageBytes = linkedMapOf<String, ByteArray>()
+            var archive: ByteArray? = null
             try {
                 val snapshot = withContext(Dispatchers.IO) { localData.snapshotConversations() }
-                val imageBytes = linkedMapOf<String, ByteArray>()
                 var totalImageBytes = 0L
                 snapshot.flatMap { it.messages }.forEach { message ->
                     if (!message.attachmentsJson.isNullOrBlank()) {
@@ -352,19 +353,20 @@ fun MyAiApp() {
                         }
                     }
                 }
-                val archive = withContext(Dispatchers.IO) {
+                archive = withContext(Dispatchers.IO) {
                     ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes))
                 }
                 withContext(Dispatchers.IO) {
                     val output = context.contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Unable to create the selected backup file.")
-                    output.use { it.write(archive) }
-                    archive.fill(0)
+                    output.use { it.write(archive!!) }
                 }
                 backupStatus = "Backup exported successfully."
             } catch (error: Exception) {
                 backupStatus = error.message ?: "Unable to export chats."
             } finally {
+                archive?.fill(0)
+                imageBytes.values.forEach { it.fill(0) }
                 backupBusy = false
             }
         }
