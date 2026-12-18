@@ -12,4 +12,5 @@ Rules:
 <!-- - [ ] [chat-state] Short title — `path/File.kt` -->
 
 ## P3 — Meaningful Perf / Docs / Hardening
-<!-- - [ ] [ui-perf-docs] Short title — `path/File.kt` -->
+- [ ] [ci-security] Align documented release alias variable with Gradle/CI (`ANDROID_KEY_ALIAS`) — `AGENTS.md`
+- [ ] [data-backup] Clear image-byte buffers on all-chat export success and failure — `app/src/main/java/com/ahmedbadr/myai/MyAiApp.kt`
