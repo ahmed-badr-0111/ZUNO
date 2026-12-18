@@ -1912,7 +1912,7 @@ fun MyAiApp() {
                                             if (isSending) {
                                                 generationOwner.cancelGeneration()
                                             } else if (selectedImages.isNotEmpty()) {
-                                                if (privacyNoticesSuppressed) startSendingDraft() else showImagePrivacyDialog = true
+                                                if (privacyNoticesSuppressed) confirmImagePrivacy() else showImagePrivacyDialog = true
                                             } else {
                                                 startSendingDraft()
                                             }
