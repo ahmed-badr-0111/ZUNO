@@ -7,8 +7,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal fun <T> Flow<T>.flowOnGenerationIo(): Flow<T> = flowOn(Dispatchers.IO)
 
 internal fun isSafeGeminiFailover(error: GeminiApiException): Boolean =
     error.httpStatus in setOf(401, 403, 429, 500, 502, 503, 504) ||
@@ -38,7 +41,7 @@ class GeminiChatRepository(
         modelId: String,
         message: String,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val cleanMessage = message.trim()
         require(cleanMessage.isNotEmpty()) { "Message must not be empty" }
 
@@ -89,11 +92,10 @@ class GeminiChatRepository(
                 modelId = modelId,
                 status = "complete"
             )
-            return completedAnswer
+            return@withContext completedAnswer
         } finally {
             history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
         }
-
     }
 
     fun streamMessage(
@@ -117,7 +119,7 @@ class GeminiChatRepository(
             generationSettingsJson = ModelSettingsCodec.encode(settings)
         )
         emitAll(streamFromHistory(conversationId, accountId, modelId, settings, memoryContext = memoryContext))
-    }
+    }.flowOnGenerationIo()
 
     /** Streams a new answer for an already-persisted user turn (edit/regenerate). */
     fun streamExistingMessage(
@@ -136,7 +138,7 @@ class GeminiChatRepository(
         } finally {
             history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
         }
-    }
+    }.flowOnGenerationIo()
 
     /**
      * Retries the last persisted user turn without appending it a second time.
@@ -158,7 +160,7 @@ class GeminiChatRepository(
         } finally {
             history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
         }
-    }
+    }.flowOnGenerationIo()
 
     /** Persists incomplete output only after an explicit user action. */
     suspend fun savePartialResponse(
