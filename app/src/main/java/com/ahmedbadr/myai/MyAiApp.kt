@@ -700,7 +700,10 @@ fun MyAiApp() {
                                     liveVoiceError = "Gemini is ending this connection. The current call will stop safely."
                                 }
                                 override fun onError(message: String) {
-                                    onError(message, null)
+                                    onError(message, null, null)
+                                }
+                                override fun onError(message: String, httpStatus: Int?) {
+                                    onError(message, httpStatus, null)
                                 }
                                 override fun onError(
                                     message: String,
