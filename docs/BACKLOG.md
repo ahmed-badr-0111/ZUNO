@@ -9,8 +9,6 @@ Rules:
 <!-- - [ ] [ci-security] Short title — `path/File.kt` -->
 
 ## P2 — Broken UX / State / Main-Thread / Accuracy
-- [ ] [pool-usage] Move `ApiKeyVault` reads/writes off the main thread in `SecureApiAccountRepository` — `data/repository/SecureApiAccountRepository.kt`
-- [ ] [audio-live] Skip accounts with missing/corrupt keys and continue failover in pooled audio requests — `MyAiApp.kt`
 - [ ] [chat-state] Add a token-aware context window for text history while preserving the full local conversation — `gemini/GeminiChatRepository.kt`
 - [ ] [pool-usage] Replace repeated full-JSON usage-tracker scans/rewrites and main-thread snapshots with bounded aggregation — `gemini/ModelUsageTracker.kt`
 - [ ] [data-backup] Preserve Room schema snapshots and add migration-path tests for versions 1→2→3 — `data/local/MyAiDatabase.kt`
