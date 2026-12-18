@@ -22,7 +22,7 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 | Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |
 | Independent source passes (2026-12-18) | G-25–G-32 and G-34–G-59 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
-| API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
+| API-key storage and TTS temporary-file lifecycle | No new credential-exposure issue found; one narrow TTS write-failure cleanup gap is recorded as G-59 |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
 | Broader privacy/performance review | Still open and not exhaustive |
 
@@ -414,10 +414,10 @@ Focused source review covered `AndroidManifest.xml`, `ApiKeyVault.kt`, `SecureAp
 - Room account metadata stores a secure-key alias rather than the API key.
 - The vault clears caller-supplied `CharArray` values on success/failure; inspected request paths clear retrieved key byte arrays in `finally`.
 - Existing instrumentation tests cover encrypted persistence, per-account separation, tamper detection, and deletion. Their existence does not mean they ran during this audit.
-- TTS WAV output is kept in app cache and cleanup paths exist for completion, stop, error, player release, and startup stale-file cleanup.
+- TTS WAV output is kept in app cache; cleanup paths exist for completion, stop, errors after `currentFile` assignment, player release, and startup stale-file cleanup. G-59 records the narrower failure between temp-file creation and successful write/assignment.
 - Audio understanding attempts remote-file deletion in a `finally` path after upload.
 
-**Limitations:** this is a focused source spot check, not a penetration test or runtime memory-forensics exercise. No new credential-exposure or TTS temporary-file cleanup defect was established in those inspected paths. G-17 is a separate request-accounting concern.
+**Limitations:** this is a focused source spot check, not a penetration test or runtime memory-forensics exercise. No new credential-exposure issue was established in those inspected paths. The narrow TTS temp-file write-failure cleanup gap is recorded as G-59; G-17 is a separate request-accounting concern.
 
 ### 6.3 Release APK size and R8/resource shrinking
 
