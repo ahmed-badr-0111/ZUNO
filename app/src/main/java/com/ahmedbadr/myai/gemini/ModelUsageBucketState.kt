@@ -28,8 +28,8 @@ internal data class ModelUsageBucketState(
             requestsToday = (if (sameDay) requestsToday else 0L) + 1L,
             tokensToday = if (sameDay) tokensToday else 0L,
             requestCountsBySecond = prune(requestCountsBySecond + (second to ((requestCountsBySecond[second] ?: 0L) + 1L)), nowMillis),
-            tokenCountsBySecond = prune(if (sameDay) tokenCountsBySecond else emptyMap(), nowMillis),
-            lastTokenAt = if (sameDay) lastTokenAt else null
+            tokenCountsBySecond = prune(tokenCountsBySecond, nowMillis),
+            lastTokenAt = lastTokenAt
         )
     }
 
@@ -42,7 +42,7 @@ internal data class ModelUsageBucketState(
             dayKey = currentDay,
             requestsToday = if (sameDay) requestsToday else 0L,
             tokensToday = (if (sameDay) tokensToday else 0L) + totalTokens,
-            requestCountsBySecond = prune(if (sameDay) requestCountsBySecond else emptyMap(), nowMillis),
+            requestCountsBySecond = prune(requestCountsBySecond, nowMillis),
             tokenCountsBySecond = prune(tokenCountsBySecond + (second to ((tokenCountsBySecond[second] ?: 0L) + totalTokens)), nowMillis),
             lastTokenAt = nowMillis
         )
