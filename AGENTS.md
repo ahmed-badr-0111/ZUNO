@@ -14,11 +14,10 @@
 - Check whether a Gradle wrapper exists before invoking `./gradlew`; use `gradle --no-daemon` when none is present.
 - **Emulator / instrumentation policy (OFF by default):**
   - Do NOT run `bash scripts/run-room-tests.sh` and do NOT dispatch CI with `run_instrumentation=true` unless the user explicitly asks for it in that turn.
-  - Keep `scripts/run-room-tests.sh` and `app/src/androidTest` intact in the repo (do not delete them unless asked), and do not spend turns trying to debug emulator flakiness.
+  - Keep `scripts/run-room-tests.sh` and `app/src/androidTest` intact in the repo (do not delete them unless asked), and do not spend turns debugging emulator flakiness.
   - In PR summaries, report instrumentation tests in one short line: `Instrumentation tests: skipped (emulator disabled by default)`. Never imply they passed.
   - When a change touches `MyAiDatabase.kt` (Room/migrations) or `ApiKeyVault.kt` (Android Keystore), rely on JVM tests + APK build, then note briefly that the user should verify on a real phone.
 - CI workflows: `.github/workflows/android-build.yml` and `.github/workflows/zuno-source-export.yml`.
-
 
 ## Architecture & Security Invariants
 - Local-first app with no ZUNO backend. Never store API keys in Room, logs, commits, or chat. Keys live encrypted via AES-256-GCM in `noBackupFilesDir` backed by Android Keystore (`ApiKeyVault.kt`).
@@ -30,7 +29,8 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Tracking & Batching Rules
-- Do NOT maintain a giant narrative audit file in the repo. Track active work as concise Open GitHub Issues (preferred) or a short, one-line-per-item `docs/BACKLOG.md`. Remove/close completed items instead of keeping a huge historical register — merged PRs and git log are the history.
+- Do NOT maintain a giant narrative audit file in the repo. Track active work strictly in `docs/BACKLOG.md` (one short line per item).
+- Delete completed items from `docs/BACKLOG.md` once their PR is merged — merged PRs and git log are the archive.
 - Group related small/medium fixes into one focused PR (typically 3-5 items) by subsystem bucket:
   - `ci-security` (workflow triggers, secret exposure, scanners, dependency pins)
   - `data-backup` (Room queries, backup export/import, orphan cleanup, migrations)
@@ -39,7 +39,7 @@
   - `pool-usage` (SmartApiPool, ApiKeyVault, usage/token accounting)
   - `ui-perf-docs` (Compose recomposition, error feedback, README sync)
 - Separate into a dedicated PR whenever a change touches Room schema/migrations, release signing/secrets, or introduces a risky refactor.
-- When opening a PR, list included items/issue IDs (`Closes #...`), tests run, and any unverified areas in one concise summary.
+- In every PR summary, list included backlog items, tests run, and any unverified areas in a few short lines.
 - Update `README.md` only when user-visible behavior changes — keep it aligned with `main`, not aspirations.
 
 ## Audit Cap (Anti-Paranoia)
