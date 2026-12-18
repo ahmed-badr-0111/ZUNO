@@ -7,6 +7,11 @@ on:
     branches: [ "main" ]
     paths:
       - "app/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "buildSrc/**"
+      - "gradlew"
+      - "gradlew.bat"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-build.yml"
@@ -18,9 +23,15 @@ on:
         type: boolean
         default: false
   push:
-    branches: [ "main", "phase-2a-room-local-data", "phase-2b-api-key-security", "phase-3b-gemini-chat-api", "phase-3c-account-and-conversation-navigation", "phase-3d-model-capability-settings", "phase-3e-chat-streaming", "phase-3f-centralized-settings", "phase-3g-free-model-catalog", "phase-3h-model-usage-dashboard", "feature/**", "port/audit-regression-fixes-2026-12-17", "audit/lifecycle-verification-2026-12-17", "fix/backup-message-generation-settings", "fix/image-attachment-orphan-cleanup" ]
+    branches:
+      - '**'
     paths:
       - "app/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "buildSrc/**"
+      - "gradlew"
+      - "gradlew.bat"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-build.yml"
@@ -31,6 +42,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # The GitHub repository uses SHA-256 object IDs. Ensure actions/checkout
     # initializes its temporary clone with the matching object format.
     env:
@@ -40,6 +52,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -60,6 +73,9 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Run JVM unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Run Room and API-key security instrumentation tests
         if: github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true
         uses: reactivecircus/android-emulator-runner@v2
@@ -75,16 +91,12 @@ jobs:
           disable-animations: true
           script: bash scripts/run-room-tests.sh
 
-      - name: Run JVM unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest
-
       - name: Validate signing secrets
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
