@@ -78,6 +78,21 @@ class GeminiApiFailoverPolicyTest {
     }
 
     @Test
+    fun extractsReasonAndServiceAcrossMultipleDetailEntries() {
+        val response = """
+            {"error":{"details":[
+              {"reason":"API_KEY_INVALID"},
+              {"metadata":{"service":"generativelanguage.googleapis.com"}}
+            ]}}
+        """.trimIndent()
+
+        val metadata = GeminiGenerateContentClient.parseApiErrorMetadata(response)
+
+        assertTrue(metadata.reason == "API_KEY_INVALID")
+        assertTrue(metadata.service == "generativelanguage.googleapis.com")
+    }
+
+    @Test
     fun missingOrMalformedErrorDetailsDoNotCreateRetryMetadata() {
         assertTrue(
             GeminiGenerateContentClient.parseApiErrorMetadata("""{"error":{"message":"bad request"}}")
