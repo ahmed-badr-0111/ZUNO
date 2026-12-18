@@ -65,6 +65,7 @@ internal fun ModelSettingsPanel(
     onCreativityChange: (String) -> Unit,
     safetySettings: List<ModelSafetySetting>,
     onSafetySettingsChange: (List<ModelSafetySetting>) -> Unit,
+    errorMessage: String?,
     onSave: (ModelGenerationSettings) -> Unit
 ) {
     val output = maxOutputTokens.toIntOrNull() ?: ModelCapabilityRegistry.DEFAULT_MAX_OUTPUT_TOKENS
@@ -112,6 +113,8 @@ internal fun ModelSettingsPanel(
                 Text("Less restrictive settings may be subject to Google review or project restrictions.",
                     style = MaterialTheme.typography.bodySmall)
             } else Text("Custom Gemini safety filters are not exposed for this model.")
+
+            errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             Button(
                 enabled = output in 1..capability.maxOutputTokens &&
