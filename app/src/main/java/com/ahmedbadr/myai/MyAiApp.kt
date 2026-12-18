@@ -1807,7 +1807,7 @@ fun MyAiApp() {
         AlertDialog(
             onDismissRequest = { showAudioAnalysisPrivacyDialog = false },
             title = { Text("Upload audio for AI analysis?") },
-            text = { Text("The selected audio file and your instruction will be uploaded to Google Gemini 3.8 Flash for analysis. Your AI Studio dashboard snapshot showed 5 requests per minute, 250,000 tokens per minute, and 20 requests per day for this model. Free Tier content may be used by Google to improve products. ZUNO requests deletion of the uploaded file after analysis. Continue only if you are comfortable sharing this recording.") },
+            text = { Text(GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID)) },
             confirmButton = {
                 TextButton(onClick = {
                     showAudioAnalysisPrivacyDialog = false

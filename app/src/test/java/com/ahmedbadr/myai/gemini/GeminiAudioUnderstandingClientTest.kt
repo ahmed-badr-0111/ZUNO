@@ -56,6 +56,20 @@ class GeminiAudioUnderstandingClientTest {
     }
 
     @Test
+    fun audioAnalysisPrivacyDisclosureUsesActualModelAndOmitsUnverifiedQuotaNumbers() {
+        val disclosure = GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(
+            GeminiAudioUnderstandingClient.MODEL_ID
+        )
+
+        org.junit.Assert.assertTrue(disclosure.contains(GeminiAudioUnderstandingClient.MODEL_ID))
+        org.junit.Assert.assertFalse(disclosure.contains("Gemini 3.8 Flash"))
+        org.junit.Assert.assertFalse(disclosure.contains("250,000"))
+        org.junit.Assert.assertFalse(disclosure.contains("20 requests per day"))
+        org.junit.Assert.assertTrue(disclosure.contains("Free Tier content may be used by Google"))
+        org.junit.Assert.assertTrue(disclosure.contains("ZUNO requests deletion"))
+    }
+
+    @Test
     fun selectsTheHighestDailyQuotaModelFromTheUsersDashboard() {
         assertEquals("gemini-3.5-flash-lite", GeminiAudioUnderstandingClient.MODEL_ID)
         assertEquals(8_192, GeminiAudioUnderstandingClient.MAX_OUTPUT_TOKENS)
