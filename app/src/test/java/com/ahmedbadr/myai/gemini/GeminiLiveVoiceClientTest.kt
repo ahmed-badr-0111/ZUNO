@@ -178,6 +178,35 @@ class GeminiLiveVoiceClientTest {
     }
 
     @Test
+    fun parsesLiveVoiceTotalTokenUsageAndIgnoresZeroUsage() {
+        assertEquals(
+            listOf(VoiceServerEvent.TokenUsage(321)),
+            GeminiLiveVoiceClient.parseServerMessage("""{"usageMetadata":{"totalTokenCount":321}}""")
+        )
+        assertEquals(
+            listOf(VoiceServerEvent.Other),
+            GeminiLiveVoiceClient.parseServerMessage("""{"usageMetadata":{"totalTokenCount":0}}""")
+        )
+    }
+
+    @Test
+    fun retryAfterParserAcceptsSecondsAndRejectsInvalidHeaders() {
+        assertEquals(120L, parseRetryAfterSeconds("120"))
+        assertEquals(1L, parseRetryAfterSeconds("0"))
+        assertEquals(null, parseRetryAfterSeconds(null))
+        assertEquals(null, parseRetryAfterSeconds("not-a-date"))
+    }
+
+    @Test
+    fun audioRestorationIsSkippedBeforeConfigurationAndConsumedOnlyOnce() {
+        val lifecycle = LiveVoiceAudioLifecycle()
+        assertFalse(lifecycle.consumeAudioConfigured())
+        lifecycle.markAudioConfigured()
+        assertTrue(lifecycle.consumeAudioConfigured())
+        assertFalse(lifecycle.consumeAudioConfigured())
+    }
+
+    @Test
     fun ignoresUnknownServerFieldsAndRejectsMalformedJsonAtCallerBoundary() {
         assertEquals(
             listOf(VoiceServerEvent.Other),
