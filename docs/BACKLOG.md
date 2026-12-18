@@ -9,7 +9,7 @@ Rules:
 <!-- - [ ] [ci-security] Short title — `path/File.kt` -->
 
 ## P2 — Broken UX / State / Main-Thread / Accuracy
-<!-- - [ ] [chat-state] Short title — `path/File.kt` -->
+- [ ] [pool-usage] Require HTTP 400 API-key reason and service to come from the same Google error detail before failover — `GeminiGenerateContentClient.kt`, `GeminiApiFailoverPolicyTest.kt`
 
 ## P3 — Meaningful Perf / Docs / Hardening
 - [ ] [ci-security] Align documented release alias variable with Gradle/CI (`ANDROID_KEY_ALIAS`) — `AGENTS.md`
