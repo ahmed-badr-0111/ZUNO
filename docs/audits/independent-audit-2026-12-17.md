@@ -26,7 +26,7 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
 | Broader privacy/performance review | Still open and not exhaustive |
 
-**The review-only spot checks did not change source or release artifacts.** Subsequent approved PRs #23–#27 changed application code/tests and documentation as recorded below; no claim is made that those changes were part of the original review-only phase.
+**The review-only spot checks did not change source or release artifacts.** Subsequent approved PRs #23–#32 changed application code/tests and documentation as recorded below; no claim is made that those changes were part of the original review-only phase.
 
 ---
 
@@ -400,10 +400,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | Item | Current assessment | Next step |
 |---|---|---|
 | G-01–G-02 — chat history and account failover | **Resolved** in PRs #26 and #27 with JVM regression coverage, successful workflows #83/#85, and user phone confirmation. | Completed; no remaining action for these findings. |
-| G-03 — strict HTTP 400 invalid-key classification | **Resolved** in PR #28; workflow #88 passed and user confirmed phone build/app operation. | Completed; no remaining action for this finding. |
-| G-04 — synchronous tracker/persistence work | **Resolved** in PR #29; workflow #90 passed and user confirmed phone build/app operation. | Completed; repository operations and streaming upstream work moved to IO while downstream collection context is preserved. |
 | G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | **Resolved** in PR #30; workflow #95 passed and user confirmed successful on-device voice routing after the Bluetooth correction. | Completed; routing, guarded restoration, Retry-After propagation, and token-usage tracking are merged. |
-| G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
 | G-17–G-19 — TTS accounting, image deletion, import cancellation | **Resolved** in PR #31; workflow #98 passed and user confirmed phone build/app operation. | Completed; local TTS validation precedes accounting, image deletion runs on IO, and backup cleanup survives cancellation while preserving cancellation semantics. |
 | G-20–G-24 — rendering and conversation-list performance | **Resolved** in PR #32; user confirmed phone build and operation, workflow #100 passed. Comparative profiling remains optional. | Completed; no remaining fix action. |
