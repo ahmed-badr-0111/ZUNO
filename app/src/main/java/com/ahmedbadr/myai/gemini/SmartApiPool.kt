@@ -28,32 +28,28 @@ class SmartApiPool(context: Context) {
     )
 
     val isEnabled: Boolean
-        get() = synchronized(SharedPreferencesMutationLocks.smartApiPool) {
- preferences.getBoolean(KEY_ENABLED, true) 
-        }
+        get() = synchronized(SharedPreferencesMutationLocks.smartApiPool) { preferences.getBoolean(KEY_ENABLED, true) }
 
     fun setEnabled(enabled: Boolean) {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
+            preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
 
         }
     }
 
-        fun candidates(
+    fun candidates(
         accounts: List<ApiAccountEntity>,
         modelId: String,
         preferredAccountId: String?
     ): List<ApiAccountEntity> {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    if (accounts.isEmpty()) return emptyList()
+            if (accounts.isEmpty()) return emptyList()
             if (!isEnabled) {
                 return accounts.firstOrNull { it.id == preferredAccountId }?.let(::listOf)
                     ?: accounts.firstOrNull { it.isDefault }?.let(::listOf)
                     ?: listOf(accounts.first())
             }
-    
+
             val now = System.currentTimeMillis()
             val usable = accounts.filter { account ->
                 val accountState = readState(account.id, ACCOUNT_SCOPE)
@@ -70,19 +66,17 @@ class SmartApiPool(context: Context) {
         }
     }
 
-        fun recordAttempt(accountId: String, modelId: String) {
+    fun recordAttempt(accountId: String, modelId: String) {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val key = cursorKey()
+            val key = cursorKey()
             preferences.edit().putString(key, accountId).apply()
 
         }
     }
 
-        fun recordSuccess(accountId: String, modelId: String) {
+    fun recordSuccess(accountId: String, modelId: String) {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val state = readState(accountId, modelId)
+            val state = readState(accountId, modelId)
             state.put("blockedUntil", 0L)
             state.put("lastStatus", 200)
             state.put("successes", state.optInt("successes", 0) + 1)
@@ -92,15 +86,14 @@ class SmartApiPool(context: Context) {
         }
     }
 
-        fun recordFailure(
+    fun recordFailure(
         accountId: String,
         modelId: String,
         httpStatus: Int,
         retryAfterSeconds: Long? = null
     ) {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val now = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
             val scope = if (httpStatus == 401) ACCOUNT_SCOPE else modelId
             val state = readState(accountId, scope)
             val blockedUntil = apiPoolBlockedUntil(httpStatus, now, retryAfterSeconds)
@@ -119,10 +112,9 @@ class SmartApiPool(context: Context) {
      * A newly stored credential makes only the account-wide HTTP 401 lock stale.
      * Model-specific cooldowns (including HTTP 429) and counters are preserved.
      */
-        fun clearInvalidApiKeyBlock(accountId: String): Boolean {
+    fun clearInvalidApiKeyBlock(accountId: String): Boolean {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val state = readState(accountId, ACCOUNT_SCOPE)
+            val state = readState(accountId, ACCOUNT_SCOPE)
             if (!shouldClearInvalidApiKeyBlock(state.optInt("lastStatus"))) return false
             state.remove("blockedUntil")
             state.put("lastStatus", 0)
@@ -136,8 +128,7 @@ class SmartApiPool(context: Context) {
 
     fun status(accountId: String, modelId: String): String {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val accountState = readState(accountId, ACCOUNT_SCOPE)
+            val accountState = readState(accountId, ACCOUNT_SCOPE)
             val modelState = readState(accountId, modelId)
             val now = System.currentTimeMillis()
             val accountUntil = accountState.optLong("blockedUntil", 0L)
@@ -154,8 +145,7 @@ class SmartApiPool(context: Context) {
 
     fun snapshot(accountId: String, modelId: String): ApiPoolAccountSnapshot {
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-    val accountState = readState(accountId, ACCOUNT_SCOPE)
+            val accountState = readState(accountId, ACCOUNT_SCOPE)
             val modelState = readState(accountId, modelId)
             val accountBlocked = accountState.optLong("blockedUntil", 0L)
             val modelBlocked = modelState.optLong("blockedUntil", 0L)
@@ -172,13 +162,11 @@ class SmartApiPool(context: Context) {
     }
 
     fun blockedUntil(accountId: String, modelId: String): Long = synchronized(SharedPreferencesMutationLocks.smartApiPool) {
-
-maxOf(
-    readState(accountId, ACCOUNT_SCOPE).optLong("blockedUntil", 0L),
-    readState(accountId, modelId).optLong("blockedUntil", 0L)
-)
-    
-        }
+        maxOf(
+            readState(accountId, ACCOUNT_SCOPE).optLong("blockedUntil", 0L),
+            readState(accountId, modelId).optLong("blockedUntil", 0L)
+        )
+    }
 
     private fun readState(accountId: String, scope: String): JSONObject {
         val state = runCatching {
