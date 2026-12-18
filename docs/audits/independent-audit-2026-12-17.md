@@ -19,7 +19,8 @@ The two Gemini reviews produced source-confirmed findings in chat history constr
 | Area | Current status |
 |---|---|
 | PRs #7–#32 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, #98, and #100 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#32; no device/instrumentation result is claimed for #23–#25. |
-| Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |\n| Independent source pass (2026-12-18) | G-25–G-27 newly identified; review only, no application-code changes. |
+| Findings from the two Gemini reviews | G-01–G-24 resolved in PRs #18–#32; performance impact remains unprofiled. |
+| Independent source pass (2026-12-18) | G-25–G-27 newly identified; review only, no application-code changes. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
