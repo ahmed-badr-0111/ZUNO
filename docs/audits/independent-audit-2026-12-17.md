@@ -251,6 +251,16 @@ Focused source review covered `AndroidManifest.xml`, `ApiKeyVault.kt`, `SecureAp
 
 ---
 
+### 6.4 Room schema migration upgrade-test coverage
+
+**Result:** a test-coverage gap is present; no migration failure is established.
+
+- `MyAiDatabase` defines migrations `MIGRATION_1_2` and `MIGRATION_2_3` and currently uses schema version 3.
+- The current `MyAiDatabaseTest` creates/reopens a database using the latest schema. It does not construct a version-1 or version-2 database and run the migration chain.
+- No committed Room schema snapshots or `MigrationTestHelper` upgrade tests appear in the current source tree. CI may export generated schema artifacts, but artifact upload is not a migration regression test.
+
+**Decision:** deferred test-only gap, not counted as an active production defect. Before the next database schema change, retain versioned schema snapshots and add upgrade tests for 1→2→3, including preservation of conversations/messages and creation of the memories table.
+
 ## 7. Active audit queue
 
 Only unresolved work appears here. Completed items above are excluded.
@@ -276,6 +286,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
+| Room migration upgrade tests | Deferred test-only coverage gap; no migration failure confirmed. | Before the next schema change, add versioned Room schema snapshots and MigrationTestHelper coverage for 1→2→3. Excluded from the actionable finding count. |
 
 ---
 
