@@ -18,8 +18,8 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 | Area | Current status |
 |---|---|
-| PRs #7–#29 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, and #88 passed for PRs #23–#29 respectively. User device confirmation is recorded for #26–#28; no device/instrumentation result is claimed for #23–#25. |
-| New findings from the two Gemini reviews | G-01–G-04 and G-09–G-16 resolved in PRs #18–#24 and #26–#29; G-05–G-08 and G-17–G-24 remain open or deferred. |
+| PRs #7–#30 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, and #95 passed for PRs #23–#30 respectively. User device confirmation is recorded for #26–#28; no device/instrumentation result is claimed for #23–#25. |
+| New findings from the two Gemini reviews | G-01–G-08 and G-09–G-16 resolved in PRs #18–#30; G-17–G-24 remain open or deferred. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -42,7 +42,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 ## 3. New findings from the two Gemini reviews
 
-Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01/G-02/G-03 were fixed in PRs #26/#27/#28; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24. G-04 and G-05–G-08 remain open.
+Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01–G-04 were fixed in PRs #26–#29; G-05–G-08 in PR #30; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24.
 
 ### 3.1 Chat history and API-account failover
 
@@ -59,10 +59,10 @@ Initial review was against `main` on 2026-12-17; status reconciled against `main
 
 | ID | Priority | Finding | Source evidence and assessment |
 |---|---|---|---|
-| G-05 | Medium | **Live Voice forces the speakerphone route on.** | `GeminiLiveVoiceClient.startAudio()` sets `audioManager.isSpeakerphoneOn = true`. This can override the expected wired/Bluetooth headset route and send call audio through the phone speaker. Confirm expected routing on wired, Bluetooth, earpiece, and loudspeaker paths before choosing a route policy. |
-| G-06 | Medium | **Audio restoration uses a snapshot captured when the client is constructed, and restoration runs even if audio was never configured.** | `previousAudioMode` and `previousSpeakerphone` are captured in the session/client initialization fields, while `restoreAudio()` restores them during cleanup. A WebSocket failure or timeout before `startAudio()` can therefore restore stale values and change the device's current audio state. Capture the prior state immediately before configuring audio and guard restoration with an `audioConfigured` flag. |
-| G-07 | Medium | **Live Voice does not propagate the response's `Retry-After` header into the API-pool cooldown.** | The WebSocket `onFailure()` callback reads the HTTP status and passes it to failure handling, but does not parse `response.header("Retry-After")`. The UI callback later records only the status in `SmartApiPool.recordFailure()`. Respect the server's retry delay when a response supplies it. |
-| G-08 | Low / usage accuracy | **Parsed Live Voice token usage is discarded.** | The frame parser emits `VoiceServerEvent.TokenUsage`, but `handleServerFrame()` handles it as `TokenUsage -> Unit`. The token count is therefore not added to `ModelUsageTracker`. Confirm the server's token-usage semantics and record the count if it represents billable/trackable usage. |
+| G-05 | Medium | **Live Voice forced speakerphone and did not explicitly select a Bluetooth communication route.** | **Resolved in PR #30**: removed forced speakerphone routing; on API 31+, the client selects an available Bluetooth SCO/BLE communication device using `setCommunicationDevice()`, monitors device additions/removals, preserves an already-selected wired/other external route, and clears an app-selected Bluetooth route during cleanup. User confirmed the corrected build routes voice successfully on the device. Workflow #95 passed. |
+| G-06 | Medium | **Audio restoration used a stale snapshot and ran even when audio was never configured.** | **Resolved in PR #30**: capture the prior audio state immediately before setup and guard restoration with an `audioConfigured` flag, avoiding stale restoration after early connection failures. Workflow #95 passed; user confirmed the updated app works on-device. |
+| G-07 | Medium | **Live Voice did not propagate `Retry-After` into the API-pool cooldown.** | **Resolved in PR #30**: parse the WebSocket failure response's `Retry-After` header and pass the parsed delay to `SmartApiPool.recordFailure()`. Workflow #95 passed; user confirmed the updated app works on-device. |
+| G-08 | Low / usage accuracy | **Parsed Live Voice token usage was discarded.** | **Resolved in PR #30**: positive `usageMetadata.totalTokenCount` values are forwarded to `ModelUsageTracker` using the exact account ID and Live Voice model ID captured when the session starts. Workflow #95 passed; user confirmed the updated app works on-device. |
 
 **Positive result retained:** PR #15's shared lifecycle coordinator still addresses the earlier start/stop/mute race findings LV-01/LV-02. The new routing/restoration/usage findings above are separate and do not reopen the completed PR #15 lifecycle fix.
 
@@ -106,9 +106,6 @@ These are not silently promoted to confirmed runtime defects:
 1. **G-01 history-role failure — resolved in PR #26:** regression tests cover fully omitted image-only turns, partial omission with accompanying text, and ordinary turns. Workflow #83 passed; user confirmed phone build and operation. No separate captured production API transcript is recorded.
 2. **G-09 generation overlap:** the ownership guard and JVM regression coverage were added in PR #18. The test suite models an older run's finalizer after a newer run takes ownership; broader coroutine scheduling stress coverage remains a possible future enhancement, not an active fix request.
 3. **G-14 service-instance recreation:** the shared-preference mutation race is addressed by PR #22's process-wide locks and JVM concurrency regression test. A broader end-to-end recreation/UI observation test remains optional follow-up; no Activity leak has been established.
-4. **G-05/G-06 audio routing and restoration:** test wired headset, Bluetooth, earpiece, loudspeaker, and connection failure before audio startup. Confirm another app's/current device route is not overwritten by stale state.
-5. **G-07 Retry-After:** capture a WebSocket handshake failure containing the header and verify the resulting cooldown duration.
-6. **G-08 token usage:** capture a Live Voice usage event and confirm whether its token field is cumulative or per-event before adding it to the local tracker.
 7. **G-17 TTS accounting:** inspect the shared pooled-request callback semantics and test an over-limit text input. Do not count a request that never reaches the network.
 8. **G-20–G-24 performance:** these are source-level optimization opportunities. Profile a long conversation and active stream before assigning user-visible severity or making broad rendering changes.
 9. **G-15 settings errors — resolved in PR #23:** operation-specific feedback is now shown in Settings and account dialogs; JVM state-transition tests and workflow #76 passed. No device/instrumentation verification is claimed.
@@ -146,6 +143,7 @@ This register is the single source of truth for completed audit items. Do not re
 | Skip missing/corrupt credentials during Gemini account rotation (G-02) | **Completed** | PR [#27](https://github.com/ahmed-badr-0111/ZUNO/pull/27), squash merge `d2410fb5cf414e7d262245f9f1365d246b04c854b14eba8dfefd408e4d876a2a`; workflow #85 passed; user confirmed successful phone test. JVM tests distinguish credential-specific failures from cancellation and unrelated exceptions. No Android instrumentation test is claimed. |
 | Strict Gemini HTTP 400 invalid-key failover (G-03) | **Completed** | PR [#28](https://github.com/ahmed-badr-0111/ZUNO/pull/28), squash merge `bc7e052512e5e231f703a76aa7e24ece28c49e3b9d0999e8f22b603ae9182ec5`; workflow #88 passed; user confirmed successful phone build and app operation. HTTP 400 failover requires exact `API_KEY_INVALID` reason and `generativelanguage.googleapis.com` service; generic 400 remains non-retryable. JVM regression tests added. Android instrumentation tests were skipped. |
 | Move Gemini chat persistence and pool bookkeeping off Main (G-04) | **Completed** | PR [#29](https://github.com/ahmed-badr-0111/ZUNO/pull/29), squash merge `5900ead04883f09d9a48eb7dc763d716a3b65ad657fcdd747a5f996682bb111a`; workflow #90 passed; user confirmed successful phone build and app operation. JVM dispatcher regression test added; Android instrumentation tests were not claimed. |
+| Live Voice routing, audio restoration, Retry-After, and usage tracking (G-05–G-08) | **Completed** | PR [#30](https://github.com/ahmed-badr-0111/ZUNO/pull/30), squash merge `32b19c4a8a465cc6a2f499205bd4ef6700c66ddcf7bb1dce5463db67e7242bb8`; workflow #95 passed, including JVM unit tests and signed Release APK build/upload. User confirmed the updated app works on-device after the Bluetooth routing correction. Android instrumentation tests were skipped and are not claimed. |
 
 ### Verification caveats
 
@@ -160,6 +158,8 @@ This register is the single source of truth for completed audit items. Do not re
 - PR #26 workflow #83 passed, and the user confirmed successful phone build and app operation; no Android instrumentation test is claimed.
 - PR #27 workflow #85 passed, and the user confirmed successful phone build and functional test; no Android instrumentation test is claimed.
 - PR #28 workflow #88 passed, and the user confirmed successful phone build and app operation; JVM tests passed and Android instrumentation tests were skipped.
+- PR #29 workflow #90 passed, and the user confirmed successful phone build and app operation; JVM dispatcher regression test passed; Android instrumentation tests were not claimed.
+- PR #30 workflow #95 passed, including JVM unit tests and signed Release APK build/upload. The user confirmed the updated app works on-device after the Bluetooth routing correction. Android instrumentation tests were skipped and are not claimed.
 - PR #17's final keyboard placement is the accepted fix; do not reopen its rejected intermediate implementations.
 
 ---
@@ -212,7 +212,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-01–G-02 — chat history and account failover | **Resolved** in PRs #26 and #27 with JVM regression coverage, successful workflows #83/#85, and user phone confirmation. | Completed; no remaining action for these findings. |
 | G-03 — strict HTTP 400 invalid-key classification | **Resolved** in PR #28; workflow #88 passed and user confirmed phone build/app operation. | Completed; no remaining action for this finding. |
 | G-04 — synchronous tracker/persistence work | **Resolved** in PR #29; workflow #90 passed and user confirmed phone build/app operation. | Completed; repository operations and streaming upstream work moved to IO while downstream collection context is preserved. |
-| G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | Source-confirmed gaps; no fix started. | Agree desired audio routing, then add focused tests for restoration/header/token handling. |
+| G-05–G-08 — Live Voice routing, restore, Retry-After, token usage | **Resolved** in PR #30; workflow #95 passed and user confirmed successful on-device voice routing after the Bluetooth correction. | Completed; routing, guarded restoration, Retry-After propagation, and token-usage tracking are merged. |
 | G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
 | G-17–G-19 — TTS accounting, image deletion, import cancellation | Source-confirmed accounting/IO/cleanup concerns remain open. | Add focused tests and correct request accounting, IO dispatch, and cancellation-safe cleanup only after scope review. |
@@ -233,6 +233,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-04 and G-09–G-16 are resolved in merged PRs #18–#29 as listed above. G-05–G-08 and G-17–G-24 remain open or deferred; performance impact is not fully profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-16 are resolved in merged PRs #18–#30 as listed above. G-17–G-24 remain open or deferred; performance impact is not fully profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 12** — G-05–G-08 (4), G-17–G-19 (3), and G-20–G-24 (5). Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 8** — G-17–G-19 (3) and G-20–G-24 (5). Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
