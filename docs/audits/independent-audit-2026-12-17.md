@@ -99,6 +99,19 @@ Initial review was against `main` on 2026-12-17; status reconciled against `main
 
 ---
 
+
+### 3.6 Independent source pass — API account pool (2026-12-18)
+
+This pass reviewed the current `main` source after PR #32, focusing on account-key lifecycle and the non-chat Gemini request paths. The findings below are source-confirmed behavior gaps; no application code, branch, or PR was created.
+
+| ID | Priority | Finding | Source evidence and assessment |
+|---|---|---|---|
+| G-25 | Medium | **Unreadable stored API keys still abort account rotation in pooled audio/TTS requests.** | `runPooledApiRequest()` reads each account key before entering its `try/catch`. A `MissingApiKeyException` or `CorruptApiKeyException` therefore escapes immediately instead of skipping to the next eligible account. The helper is used by recorded transcription, audio analysis, and TTS. This leaves the G-02 recovery behavior limited to `GeminiChatRepository`; the auxiliary pooled paths do not share it. The chat path also skips the unreadable key only for the current attempt and does not mark the account unavailable, so a round-robin cycle can select it again on later requests. |
+| G-26 | Medium | **Live transcription and Live Voice stop at the first eligible account when its stored key cannot be read.** | Both startup effects select only `candidates(...).firstOrNull()`, then call `readApiKey()` once. A missing/corrupt key is caught by the outer UI error handler, but the remaining eligible accounts are not tried. This is distinct from the streaming chat failover loops and from the pooled helper in G-25. |
+| G-27 | Low / reliability | **The strict HTTP 400 `API_KEY_INVALID` chat failover does not quarantine the invalid account in the pool.** | `isSafeGeminiFailover()` correctly permits retry only for the exact Google `API_KEY_INVALID` reason/service pair. However, `SmartApiPool.recordFailure()` assigns account-wide state only to HTTP 401; HTTP 400 is stored in model scope, and `apiPoolBlockedUntil()` returns no cooldown for 400. The invalid-key account therefore remains eligible on later requests and can be retried repeatedly. `clearInvalidApiKeyBlock()` also clears only the 401 account lock. Generic HTTP 400 must remain non-retryable and must not be treated as an invalid credential. |
+
+**Review boundary:** these are static source findings, not reproduced network/device failures. No tests were run as part of this read-only pass. Recommended next step is a focused proposal with tests for the three paths; implementation still requires separate approval.
+
 ## 4. Claims retained as risks or requiring additional verification
 
 These are not silently promoted to confirmed runtime defects:
@@ -219,7 +232,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
 | G-17–G-19 — TTS accounting, image deletion, import cancellation | **Resolved** in PR #31; workflow #98 passed and user confirmed phone build/app operation. | Completed; local TTS validation precedes accounting, image deletion runs on IO, and backup cleanup survives cancellation while preserving cancellation semantics. |
-| G-20–G-24 — rendering and conversation-list performance | **Resolved** in PR #32; user confirmed phone build and operation, workflow #100 passed. Comparative profiling remains optional. | Completed; no remaining fix action. |
+| G-20–G-24 — rendering and conversation-list performance | **Resolved** in PR #32; user confirmed phone build and operation, workflow #100 passed. Comparative profiling remains optional. | Completed; no remaining fix action. |\n| G-25 — unreadable keys in pooled audio/TTS requests | Source-confirmed; G-02 credential-read recovery is not shared by this helper. | Add credential-specific skip/fallback handling and regression tests for transcription, audio analysis, and TTS. |\n| G-26 — unreadable keys in Live transcription/Voice startup | Source-confirmed; only the first eligible account is read. | Add safe pre-connection account fallback and tests; do not retry after a live session has begun. |\n| G-27 — HTTP 400 API_KEY_INVALID pool state | Source-confirmed; exact invalid-key 400 is retried but not account-quarantined. | Carry the strict invalid-key classification into pool state; clear it only after credential replacement. Preserve generic 400 behavior. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
@@ -236,6 +249,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32 as listed above. Performance impact has not been comparatively profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32. The independent source pass identified G-25–G-27; these are not implemented. Performance impact has not been comparatively profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 0.** Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 3** — G-25–G-27. Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
