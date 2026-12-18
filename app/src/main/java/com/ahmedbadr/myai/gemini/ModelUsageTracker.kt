@@ -24,69 +24,72 @@ class ModelUsageTracker(context: Context) {
         "model_usage_stats", Context.MODE_PRIVATE
     )
 
-    @Synchronized
-    fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
+        fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-            val key = key(accountId, modelId)
-                    val root = read(key)
-                    val requests = root.optJSONArray("requests") ?: JSONArray()
-                    requests.put(nowMillis)
-                    pruneRequests(requests, nowMillis)
-                    root.put("requests", requests)
-                    root.put("updatedAt", nowMillis)
-                    preferences.edit().putString(key, root.toString()).apply()
+
+    val key = key(accountId, modelId)
+            val root = read(key)
+            val requests = root.optJSONArray("requests") ?: JSONArray()
+            requests.put(nowMillis)
+            pruneRequests(requests, nowMillis)
+            root.put("requests", requests)
+            root.put("updatedAt", nowMillis)
+            preferences.edit().putString(key, root.toString()).apply()
+
         }
     }
 
-    @Synchronized
-    fun recordTokenUsage(
+        fun recordTokenUsage(
         accountId: String,
         modelId: String,
         totalTokens: Int,
         nowMillis: Long = System.currentTimeMillis()
     ) {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-            if (totalTokens <= 0) return
-                    val key = key(accountId, modelId)
-                    val root = read(key)
-                    val usages = root.optJSONArray("tokens") ?: JSONArray()
-                    usages.put(JSONObject().put("at", nowMillis).put("count", totalTokens))
-                    pruneTokens(usages, nowMillis)
-                    root.put("tokens", usages)
-                    root.put("updatedAt", nowMillis)
-                    preferences.edit().putString(key, root.toString()).apply()
+
+    if (totalTokens <= 0) return
+            val key = key(accountId, modelId)
+            val root = read(key)
+            val usages = root.optJSONArray("tokens") ?: JSONArray()
+            usages.put(JSONObject().put("at", nowMillis).put("count", totalTokens))
+            pruneTokens(usages, nowMillis)
+            root.put("tokens", usages)
+            root.put("updatedAt", nowMillis)
+            preferences.edit().putString(key, root.toString()).apply()
+
         }
     }
 
-    @Synchronized
-    fun snapshot(
+        fun snapshot(
         accountId: String,
         modelId: String,
         nowMillis: Long = System.currentTimeMillis()
     ): ModelUsageSnapshot {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-            val root = read(key(accountId, modelId))
-                    val requests = root.optJSONArray("requests") ?: JSONArray()
-                    val usages = root.optJSONArray("tokens") ?: JSONArray()
-                    val minuteAgo = nowMillis - WINDOW_MILLIS
-                    val today = Calendar.getInstance(PACIFIC_ZONE).apply { timeInMillis = nowMillis }
-                    var requestsLastMinute = 0
-                    var requestsToday = 0
-                    for (index in 0 until requests.length()) {
-                        val at = requests.optLong(index)
-                        if (at >= minuteAgo && at <= nowMillis) requestsLastMinute++
-                        if (samePacificDay(at, today.get(Calendar.YEAR), today.get(Calendar.DAY_OF_YEAR))) requestsToday++
-                    }
-                    var tokensLastMinute = 0L
-                    var tokensToday = 0L
-                    for (index in 0 until usages.length()) {
-                        val item = usages.optJSONObject(index) ?: continue
-                        val at = item.optLong("at")
-                        val count = item.optInt("count").coerceAtLeast(0).toLong()
-                        if (at >= minuteAgo && at <= nowMillis) tokensLastMinute += count
-                        if (samePacificDay(at, today.get(Calendar.YEAR), today.get(Calendar.DAY_OF_YEAR))) tokensToday += count
-                    }
-                    return ModelUsageSnapshot(requestsLastMinute, requestsToday, tokensLastMinute, tokensToday, usages.length() > 0)
+
+    val root = read(key(accountId, modelId))
+            val requests = root.optJSONArray("requests") ?: JSONArray()
+            val usages = root.optJSONArray("tokens") ?: JSONArray()
+            val minuteAgo = nowMillis - WINDOW_MILLIS
+            val today = Calendar.getInstance(PACIFIC_ZONE).apply { timeInMillis = nowMillis }
+            var requestsLastMinute = 0
+            var requestsToday = 0
+            for (index in 0 until requests.length()) {
+                val at = requests.optLong(index)
+                if (at >= minuteAgo && at <= nowMillis) requestsLastMinute++
+                if (samePacificDay(at, today.get(Calendar.YEAR), today.get(Calendar.DAY_OF_YEAR))) requestsToday++
+            }
+            var tokensLastMinute = 0L
+            var tokensToday = 0L
+            for (index in 0 until usages.length()) {
+                val item = usages.optJSONObject(index) ?: continue
+                val at = item.optLong("at")
+                val count = item.optInt("count").coerceAtLeast(0).toLong()
+                if (at >= minuteAgo && at <= nowMillis) tokensLastMinute += count
+                if (samePacificDay(at, today.get(Calendar.YEAR), today.get(Calendar.DAY_OF_YEAR))) tokensToday += count
+            }
+            return ModelUsageSnapshot(requestsLastMinute, requestsToday, tokensLastMinute, tokensToday, usages.length() > 0)
+
         }
     }
 
