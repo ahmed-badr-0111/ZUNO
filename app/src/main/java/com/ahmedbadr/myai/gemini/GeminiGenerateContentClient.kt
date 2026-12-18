@@ -331,16 +331,21 @@ class GeminiGenerateContentClient(
             val error = runCatching { JSONObject(responseText).optJSONObject("error") }.getOrNull()
                 ?: return GeminiApiErrorMetadata(null, null)
             val details = error.optJSONArray("details") ?: return GeminiApiErrorMetadata(null, null)
+            var reason: String? = null
+            var service: String? = null
             for (index in 0 until details.length()) {
                 val detail = details.optJSONObject(index) ?: continue
-                val reason = detail.optString("reason").takeIf { it.isNotBlank() }
-                val metadata = detail.optJSONObject("metadata")
-                val service = metadata?.optString("service")?.takeIf { it.isNotBlank() }
-                if (reason != null || service != null) {
-                    return GeminiApiErrorMetadata(reason, service)
+                if (reason == null) {
+                    reason = detail.optString("reason").takeIf { it.isNotBlank() }
                 }
+                if (service == null) {
+                    service = detail.optJSONObject("metadata")
+                        ?.optString("service")
+                        ?.takeIf { it.isNotBlank() }
+                }
+                if (reason != null && service != null) break
             }
-            return GeminiApiErrorMetadata(null, null)
+            return GeminiApiErrorMetadata(reason, service)
         }
     }
 }
