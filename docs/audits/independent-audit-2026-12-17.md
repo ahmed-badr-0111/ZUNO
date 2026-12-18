@@ -18,8 +18,8 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 | Area | Current status |
 |---|---|
-| PRs #7–#31 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, and #98 passed for PRs #23–#31 respectively. User device confirmation is recorded for #26–#31; no device/instrumentation result is claimed for #23–#25. |
-| New findings from the two Gemini reviews | G-01–G-19 resolved in PRs #18–#31; G-20–G-24 remain open or deferred. |
+| PRs #7–#31 listed in the completion register | Merged; PR workflows #76, #78, #81, #83, #85, #88, #90, #95, and #98 passed for PRs #23–#32 respectively. User device confirmation is recorded for #26–#31; no device/instrumentation result is claimed for #23–#25. |
+| New findings from the two Gemini reviews | G-01–G-19 resolved in PRs #18–#31; G-20–G-24 resolved in PR #32; performance impact remains unprofiled. |
 | Gemini SSE transport-loop tests | Coverage gap only; deferred pending approval |
 | API-key storage and TTS temporary-file lifecycle | Focused source spot check found no defect in the inspected paths |
 | Release R8/resource shrinking | Reviewed against an actual Release APK; deferred, not currently actionable |
@@ -42,7 +42,7 @@ The two Gemini reviews produced several **new source-confirmed findings** in cha
 
 ## 3. New findings from the two Gemini reviews
 
-Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01–G-04 were fixed in PRs #26–#29; G-05–G-08 in PR #30; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24.
+Initial review was against `main` on 2026-12-17; status reconciled against `main` on 2026-12-18. File paths below are repository-relative. G-01–G-04 were fixed in PRs #26–#29; G-05–G-08 in PR #30; G-20–G-24 in PR #32; G-09/G-10 in #18; G-11 in #19; G-12 in #20; G-13 in #21; G-14 in #22; G-15 in #23; and G-16 in #24.
 
 ### 3.1 Chat history and API-account failover
 
@@ -87,15 +87,15 @@ Initial review was against `main` on 2026-12-17; status reconciled against `main
 | G-18 | Medium / responsiveness | **Synchronous image-file deletion ran from several UI callback paths.** | **Resolved in PR #31**: image-store deletion is now suspendable and the filesystem loop runs on `Dispatchers.IO`; Compose callbacks launch cleanup without blocking the UI, while suspend workflows can await cleanup. Canonical-directory validation is retained and regression coverage was added. Workflow #98 passed; user confirmed successful phone build and app operation. Android instrumentation tests were skipped. |
 | G-19 | Medium / cleanup reliability | **Backup-import failure cleanup was not protected from coroutine cancellation.** | **Resolved in PR #31**: cleanup of restored images now runs in a `NonCancellable` context, best-effort on cancellation and ordinary import failure; cancellation is rethrown and is not converted into a normal import error. Added a regression test verifying cleanup completes and cancellation remains observable. Workflow #98 passed; user confirmed successful phone build and app operation. Android instrumentation tests were skipped. |
 
-### 3.5 Performance follow-ups (source-confirmed patterns; impact not profiled)
+### 3.5 Performance follow-ups (source-confirmed patterns; implemented, impact not profiled)
 
 | ID | Priority | Finding | Assessment |
 |---|---|---|---|
-| G-20 | Low / performance | **Usage refresh timer runs every second regardless of whether Settings is visible.** | `usageRefreshAt` is updated in an always-running `LaunchedEffect(selectedAccountId, selectedModelId)`; this recomputes the usage snapshot and triggers recomposition while the user is in chat. Scope the timer to the UI that displays the snapshot. |
-| G-21 | Low / performance | **Markdown parsing is repeated on recomposition.** | `MarkdownMessage()` calls `ChatMarkdownParser.parse(markdown)` without memoizing the result. Consider `remember(markdown)`; profile before treating it as a user-visible performance defect. |
-| G-22 | Low / performance | **Auto-scroll animation is keyed to every streaming-text change.** | `LaunchedEffect(messages.size, streamingText)` calls `animateScrollToItem()`; streaming text changes with tokens, so this can repeatedly launch animations. Consider throttling/coalescing or using a non-animated scroll while a response is streaming. |
-| G-23 | Low / performance | **The message list performs a prefix scan for each composed item.** | `messages.take(index).lastOrNull { it.role == "user" }` copies/scans the prefix for each non-user row. This can become quadratic if many rows are composed; account for LazyColumn's visible-item behavior and measure before choosing a cached/indexed alternative. |
-| G-24 | Low / performance | **Generated conversation titles are reconsidered on every conversations-flow emission.** | `LaunchedEffect(conversations)` invokes `ensureGeneratedConversationTitles()`. Message updates can emit a new conversation list and retrigger the work. Confirm the repository method's query/work cost and gate it to actual title-eligible conversations or a narrower trigger. |
+| G-20 | Low / performance | **Usage refresh timer runs every second regardless of whether Settings is visible.** | `usageRefreshAt` is updated in an always-running `LaunchedEffect(selectedAccountId, selectedModelId)`; this recomputes the usage snapshot and triggers recomposition while the user is in chat. **Resolved in PR #32**: the one-second refresh loop now runs only while Settings is visible. Workflow #100 passed; user confirmed successful phone build and operation. |
+| G-21 | Low / performance | **Markdown parsing is repeated on recomposition.** | `MarkdownMessage()` calls `ChatMarkdownParser.parse(markdown)` without memoizing the result. **Resolved in PR #32**: parsed Markdown blocks are memoized by exact Markdown content using `remember(markdown)`. Workflow #100 passed; user confirmed successful phone build and operation. |
+| G-22 | Low / performance | **Auto-scroll animation is keyed to every streaming-text change.** | `LaunchedEffect(messages.size, streamingText)` calls `animateScrollToItem()`; streaming text changes with tokens, so this can repeatedly launch animations. **Resolved in PR #32**: streaming scroll changes are coalesced at 120 ms and use immediate scrolling during generation; animated scrolling is retained after streaming ends. Workflow #100 passed; user confirmed successful phone build and operation. |
+| G-23 | Low / performance | **The message list performs a prefix scan for each composed item.** | `messages.take(index).lastOrNull { it.role == "user" }` copies/scans the prefix for each non-user row. This can become quadratic if many rows are composed; **Resolved in PR #32**: a remembered O(n) previous-user-message index replaces repeated prefix scans. Added JVM tests for prior-user mapping. Workflow #100 passed; user confirmed successful phone build and operation. |
+| G-24 | Low / performance | **Generated conversation titles are reconsidered on every conversations-flow emission.** | `LaunchedEffect(conversations)` invokes `ensureGeneratedConversationTitles()`. Message updates can emit a new conversation list and retrigger the work. **Resolved in PR #32**: only conversations with the default title are selected and passed to the repository method; non-eligible IDs are not revisited. Added JVM eligibility tests. Workflow #100 passed; user confirmed successful phone build and operation. |
 
 ---
 
@@ -147,6 +147,8 @@ This register is the single source of truth for completed audit items. Do not re
 | TTS accounting, IO image deletion, and cancellation-safe backup cleanup (G-17–G-19) | **Completed** | PR [#31](https://github.com/ahmed-badr-0111/ZUNO/pull/31), squash merge `3d3768bcfe76c7586fb2b70f75ff444039e563deb609d1cb22ef802c62f866f9`; workflow #98 passed (JVM tests and signed Release APK build/upload). User confirmed successful phone build and app operation. Android instrumentation tests were skipped and are not claimed. |
 
 ### Verification caveats
+
+- PR #32 workflow #100 passed, including the configured JVM checks and signed Release APK build/upload. The user confirmed the phone build succeeded and the app worked. Android instrumentation tests were skipped and are not claimed. Performance profiling comparisons were not run.
 
 - Android instrumentation tests are opt-in in the CI workflow. Where the recorded PR workflow skipped them, they are **not** described as passed.
 - User-confirmed device tests are separate from automated CI results.
@@ -217,7 +219,7 @@ Only unresolved work appears here. Completed items above are excluded.
 | G-14 — retained service instances | **Resolved**: process-wide locks now serialize shared-preference access across service instances; no Activity leak was established. | Completed in PR #22; optional broader recreation observation is not an active fix. |
 | G-15–G-16 — Settings errors and audio model disclosure | **Resolved** in PRs #23 and #24; workflows #76/#78 passed. | Completed; no remaining action for these findings. |
 | G-17–G-19 — TTS accounting, image deletion, import cancellation | **Resolved** in PR #31; workflow #98 passed and user confirmed phone build/app operation. | Completed; local TTS validation precedes accounting, image deletion runs on IO, and backup cleanup survives cancellation while preserving cancellation semantics. |
-| G-20–G-24 — rendering and conversation-list performance | Source-confirmed repeated work; user-visible impact unmeasured. | Profile long chats and active streaming before prioritizing implementation. |
+| G-20–G-24 — rendering and conversation-list performance | **Resolved** in PR #32; user confirmed phone build and operation, workflow #100 passed. Comparative profiling remains optional. | Completed; no remaining fix action. |
 | Gemini SSE transport-loop tests | No production defect confirmed; test coverage gap only. | Deferred until separately approved as helper/test-only work. |
 | Broader privacy/performance review | Not exhaustive; no additional defect established in the focused checks above. | Continue targeted review only where a concrete risk surface exists. |
 | Z-05 — R8/resource shrinking | Reviewed against actual 12.98 MiB APK; no demonstrated product issue. | Deferred. Reopen only for a concrete size/delivery/startup/security requirement. |
@@ -234,6 +236,6 @@ Only unresolved work appears here. Completed items above are excluded.
 6. Mark an item completed only when the change is merged into `main`; record CI and device verification independently.
 7. Keep deferred and unverified items visible, but never count completed items as remaining work.
 
-**Audit remains OPEN.** G-01–G-19 are resolved in merged PRs #18–#31 as listed above. G-20–G-24 remain open; performance impact is not fully profiled, and the broader audit is not complete.
+**Audit remains OPEN.** G-01–G-24 are resolved in merged PRs #18–#32 as listed above. Performance impact has not been comparatively profiled, and the broader audit is not complete.
 
-**Remaining actionable audit findings: 5** — G-20–G-24 (5). Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
+**Remaining actionable audit findings: 0.** Deferred items (Gemini SSE test-only gap and Z-05/R8) and the broad, undefined future review are excluded from this count.
