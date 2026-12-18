@@ -83,10 +83,13 @@ class LocalDataRepository(
      * Gives default-titled conversations a local title from their first user message.
      * Existing user-defined titles are never overwritten.
      */
-    suspend fun ensureGeneratedConversationTitles() {
+    suspend fun ensureGeneratedConversationTitles(conversationIds: List<String>) {
+        if (conversationIds.isEmpty()) return
         val dao = database.conversationDao()
         val messages = database.messageDao()
-        dao.getAll().filter { it.title == "New conversation" }.forEach { conversation ->
+        conversationIds.forEach { conversationId ->
+            val conversation = dao.getById(conversationId)
+                ?.takeIf { it.title == "New conversation" } ?: return@forEach
             val firstUserMessage = messages.getForConversation(conversation.id)
                 .firstOrNull { it.role == "user" } ?: return@forEach
             generatedConversationTitle(firstUserMessage.content)?.let { title ->
@@ -221,3 +224,10 @@ private fun generatedConversationTitle(message: String): String? {
     val shortened = if (source.length > 48) source.take(47).trimEnd() + "…" else source
     return shortened.takeIf { it.isNotBlank() && it != "New conversation" }
 }
+
+/** Returns only conversations whose default title may still need generation. */
+internal fun defaultTitleConversationIds(conversations: List<ConversationEntity>): List<String> =
+    conversations.asSequence()
+        .filter { it.title == "New conversation" }
+        .map { it.id }
+        .toList()
