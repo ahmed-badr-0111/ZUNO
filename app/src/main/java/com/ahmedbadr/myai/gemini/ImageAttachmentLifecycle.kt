@@ -62,3 +62,18 @@ internal fun imagesToDeleteAfterEditSave(
     return candidates.filterNot { it.fileName in stillReferencedNames }
         .distinctBy { it.fileName }
 }
+
+
+/** Performs image-file deletion off the caller (usually UI) dispatcher. */
+internal suspend fun deleteStoredImageFiles(
+    directory: File,
+    images: List<StoredGeminiImage>
+) = withContext(Dispatchers.IO) {
+    val canonicalDirectory = directory.canonicalFile
+    images.forEach { image ->
+        val file = File(directory, image.fileName)
+        if (file.parentFile?.canonicalFile == canonicalDirectory) {
+            runCatching { file.delete() }
+        }
+    }
+}

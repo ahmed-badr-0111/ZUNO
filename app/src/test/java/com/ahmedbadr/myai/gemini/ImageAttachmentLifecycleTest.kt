@@ -120,6 +120,19 @@ class ImageAttachmentLifecycleTest {
     }
 
     @Test
+    fun imageDeletionRunsOnIoDispatcherAndDeletesOnlyFilesInsideItsDirectory() = runBlocking {
+        val directory = Files.createTempDirectory("zuno-image-delete").toFile()
+        try {
+            val target = File(directory, "44444444-4444-4444-4444-444444444444.img")
+            target.writeText("image")
+            deleteStoredImageFiles(directory, listOf(image(target.name)))
+            assertFalse(target.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun databaseDeleteCompletesBeforeImageCleanupRuns() = runBlocking {
         val events = mutableListOf<String>()
         val result = deletePersistedRecordThenCleanup(

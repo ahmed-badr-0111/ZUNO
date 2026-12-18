@@ -52,6 +52,21 @@ class GeminiTtsClientTest {
     }
 
     @Test
+    fun validatesTtsTextBeforeAnyPooledRequestCanBeRecorded() {
+        assertEquals("Hello", GeminiTtsClient.validatedText("  Hello  "))
+        assertThrows(IllegalArgumentException::class.java) {
+            GeminiTtsClient.validatedText(" ".repeat(3))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GeminiTtsClient.validatedText("x".repeat(GeminiTtsClient.MAX_TEXT_CHARS + 1))
+        }
+        assertEquals(
+            "x".repeat(GeminiTtsClient.MAX_TEXT_CHARS),
+            GeminiTtsClient.validatedText("x".repeat(GeminiTtsClient.MAX_TEXT_CHARS))
+        )
+    }
+
+    @Test
     fun buildsDocumentedSingleSpeakerRequest() {
         val json = org.json.JSONObject(
             GeminiTtsClient().buildRequestBody("Hello", "Kore", "warm and clear")

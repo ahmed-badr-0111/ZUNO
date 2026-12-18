@@ -108,6 +108,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackup
 import com.ahmedbadr.myai.data.backup.ChatBackupArchive
+import com.ahmedbadr.myai.data.backup.cleanupAfterBackupImportFailure
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
@@ -452,12 +453,21 @@ fun MyAiApp() {
                     selectedConversationId = backup.conversations.firstOrNull()?.conversation?.id
                         ?: selectedConversationId
                     backupStatus = "Imported ${backup.conversations.size} conversations successfully."
+                } catch (cancelled: CancellationException) {
+                    runCatching {
+                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
+                    }
+                    throw cancelled
                 } catch (error: Exception) {
-                    withContext(Dispatchers.IO) { imageStore.delete(restoredImages) }
+                    runCatching {
+                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
+                    }
                     throw error
                 } finally {
                     backup.images.values.forEach { it.fill(0) }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 backupStatus = error.message ?: "Unable to import this backup."
             } finally {
@@ -1158,6 +1168,8 @@ fun MyAiApp() {
                             ttsError = null
                             ttsJob = scope.launch {
                                 try {
+                                    // Validate locally before selecting an account or recording usage.
+                                    GeminiTtsClient.validatedText(message.content)
                                     val (audio, _) = runPooledApiRequest(
                                         pool = smartApiPool,
                                         accounts = accounts,
@@ -1274,7 +1286,8 @@ fun MyAiApp() {
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
                             onNewChat = {
-                                imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
                                 selectedConversationId = null
                                 draft = ""
                                 selectedImages = emptyList()
@@ -1287,7 +1300,8 @@ fun MyAiApp() {
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id ->
-                                imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
                                 draft = ""
                                 selectedImages = emptyList()
                                 editingMessageId = null
@@ -1567,7 +1581,8 @@ fun MyAiApp() {
                                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                     },
                                     onEdit = {
-                                        imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                        val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                        scope.launch { imageStore.delete(discardedImages) }
                                         val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                                         editingMessageId = message.id
                                         draft = message.content
@@ -1637,7 +1652,7 @@ fun MyAiApp() {
                                             Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
                                             TextButton(onClick = {
                                                 if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                                    imageStore.delete(listOf(image))
+                                                    scope.launch { imageStore.delete(listOf(image)) }
                                                 }
                                                 selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                                             }) { Text("Remove") }
@@ -1803,7 +1818,8 @@ fun MyAiApp() {
                             ) {
                                 Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
                                 TextButton(onClick = {
-                                    imageStore.delete(imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames))
+                                    val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                    scope.launch { imageStore.delete(discardedImages) }
                                     editingMessageId = null
                                     editingOriginalImageNames = emptySet()
                                     draft = ""
