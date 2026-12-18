@@ -66,7 +66,8 @@ class ModelUsageBucketStateTest {
 
     @Test
     fun migratesLegacyEventArraysIntoAggregates() {
-        val now = 1_800_000_000_000L
+        // Keep all legacy events on the same Pacific calendar day.
+        val now = 1_800_000_600_000L
         val legacy = JSONObject()
             .put("requests", JSONArray().put(now - 5_000L).put(now - 2_000L).put(now - 90_000L))
             .put("tokens", JSONArray()
