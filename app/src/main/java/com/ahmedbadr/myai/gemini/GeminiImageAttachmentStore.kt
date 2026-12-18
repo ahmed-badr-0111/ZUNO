@@ -145,10 +145,7 @@ class GeminiImageAttachmentStore(context: Context) {
         candidates.count { file -> runCatching { file.delete() }.getOrDefault(false) }
     }
 
-    fun delete(images: List<StoredGeminiImage>) {
-        images.forEach { image ->
-            val file = File(directory, image.fileName)
-            if (file.parentFile?.canonicalFile == directory.canonicalFile) file.delete()
-        }
+    suspend fun delete(images: List<StoredGeminiImage>) {
+        deleteStoredImageFiles(directory, images)
     }
 }

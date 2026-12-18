@@ -31,9 +31,7 @@ class GeminiTtsClient(
         style: String? = null
     ): ByteArray = withContext(Dispatchers.IO) {
         require(apiKey.isNotEmpty()) { "API key is empty" }
-        val cleanText = text.trim()
-        require(cleanText.isNotEmpty()) { "Text to speak is empty" }
-        require(cleanText.length <= MAX_TEXT_CHARS) { "Text is too long for one speech request" }
+        val cleanText = validatedText(text)
         require(VOICE_PATTERN.matches(voice)) { "Invalid TTS voice" }
 
         val body = buildRequestBody(cleanText, voice, style)
@@ -99,6 +97,14 @@ class GeminiTtsClient(
         const val DEFAULT_VOICE = "Kore"
         const val MAX_TEXT_CHARS = 6_000
         const val MAX_STYLE_CHARS = 240
+
+        internal fun validatedText(text: String): String {
+            val cleanText = text.trim()
+            require(cleanText.isNotEmpty()) { "Text to speak is empty" }
+            require(cleanText.length <= MAX_TEXT_CHARS) { "Text is too long for one speech request" }
+            return cleanText
+        }
+
         private const val INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
         private val VOICE_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
 
