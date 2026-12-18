@@ -10,11 +10,18 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class LiveVoiceAudioLifecycle {
     private val stopped = AtomicBoolean(false)
+    private val audioConfigured = AtomicBoolean(false)
     private val mutex = Mutex()
 
     fun isStopped(): Boolean = stopped.get()
 
     fun markStopped(): Boolean = stopped.compareAndSet(false, true)
+
+    fun markAudioConfigured() {
+        audioConfigured.set(true)
+    }
+
+    fun consumeAudioConfigured(): Boolean = audioConfigured.compareAndSet(true, false)
 
     fun runIfActive(block: () -> Unit): Boolean {
         if (stopped.get()) return false
