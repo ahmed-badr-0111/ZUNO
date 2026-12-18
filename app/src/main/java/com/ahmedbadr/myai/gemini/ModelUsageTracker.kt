@@ -24,8 +24,8 @@ class ModelUsageTracker(context: Context) {
         "model_usage_stats", Context.MODE_PRIVATE
     )
 
-    @Synchronized
-    fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
+        fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
+        synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
         val key = key(accountId, modelId)
         val root = read(key)
         val requests = root.optJSONArray("requests") ?: JSONArray()
@@ -34,15 +34,17 @@ class ModelUsageTracker(context: Context) {
         root.put("requests", requests)
         root.put("updatedAt", nowMillis)
         preferences.edit().putString(key, root.toString()).apply()
+    
+        }
     }
 
-    @Synchronized
-    fun recordTokenUsage(
+        fun recordTokenUsage(
         accountId: String,
         modelId: String,
         totalTokens: Int,
         nowMillis: Long = System.currentTimeMillis()
     ) {
+        synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
         if (totalTokens <= 0) return
         val key = key(accountId, modelId)
         val root = read(key)
@@ -52,14 +54,16 @@ class ModelUsageTracker(context: Context) {
         root.put("tokens", usages)
         root.put("updatedAt", nowMillis)
         preferences.edit().putString(key, root.toString()).apply()
+    
+        }
     }
 
-    @Synchronized
-    fun snapshot(
+        fun snapshot(
         accountId: String,
         modelId: String,
         nowMillis: Long = System.currentTimeMillis()
     ): ModelUsageSnapshot {
+        synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
         val root = read(key(accountId, modelId))
         val requests = root.optJSONArray("requests") ?: JSONArray()
         val usages = root.optJSONArray("tokens") ?: JSONArray()
@@ -82,6 +86,8 @@ class ModelUsageTracker(context: Context) {
             if (samePacificDay(at, today.get(Calendar.YEAR), today.get(Calendar.DAY_OF_YEAR))) tokensToday += count
         }
         return ModelUsageSnapshot(requestsLastMinute, requestsToday, tokensLastMinute, tokensToday, usages.length() > 0)
+    
+        }
     }
 
     private fun read(key: String): JSONObject = runCatching {
