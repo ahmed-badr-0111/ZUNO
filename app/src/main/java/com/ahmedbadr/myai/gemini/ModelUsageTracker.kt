@@ -24,10 +24,9 @@ class ModelUsageTracker(context: Context) {
         "model_usage_stats", Context.MODE_PRIVATE
     )
 
-        fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
+    fun recordRequest(accountId: String, modelId: String, nowMillis: Long = System.currentTimeMillis()) {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-
-    val key = key(accountId, modelId)
+            val key = key(accountId, modelId)
             val root = read(key)
             val requests = root.optJSONArray("requests") ?: JSONArray()
             requests.put(nowMillis)
@@ -39,15 +38,14 @@ class ModelUsageTracker(context: Context) {
         }
     }
 
-        fun recordTokenUsage(
+    fun recordTokenUsage(
         accountId: String,
         modelId: String,
         totalTokens: Int,
         nowMillis: Long = System.currentTimeMillis()
     ) {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-
-    if (totalTokens <= 0) return
+            if (totalTokens <= 0) return
             val key = key(accountId, modelId)
             val root = read(key)
             val usages = root.optJSONArray("tokens") ?: JSONArray()
@@ -60,14 +58,13 @@ class ModelUsageTracker(context: Context) {
         }
     }
 
-        fun snapshot(
+    fun snapshot(
         accountId: String,
         modelId: String,
         nowMillis: Long = System.currentTimeMillis()
     ): ModelUsageSnapshot {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
-
-    val root = read(key(accountId, modelId))
+            val root = read(key(accountId, modelId))
             val requests = root.optJSONArray("requests") ?: JSONArray()
             val usages = root.optJSONArray("tokens") ?: JSONArray()
             val minuteAgo = nowMillis - WINDOW_MILLIS
