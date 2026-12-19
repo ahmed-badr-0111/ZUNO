@@ -129,7 +129,6 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
-import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -162,6 +161,9 @@ fun MyAiApp() {
     val imageFeature = remember(context, imageStore) { ImageAttachmentFeatureController(context, imageStore) }
     val backupFeature = remember(context, localData, imageStore) {
         ChatBackupFeatureController(context, localData, imageStore)
+    }
+    val conversationManagementFeature = remember(localData, imageStore) {
+        ConversationManagementFeatureController(localData, imageStore)
     }
     val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
         GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
@@ -240,12 +242,8 @@ fun MyAiApp() {
     val generationErrorText by generationOwner.errorText
     var errorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
-    var showDeleteConversationDialog by remember { mutableStateOf(false) }
-    var showRenameConversationDialog by remember { mutableStateOf(false) }
-    var conversationActionId by remember { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    var renameConversationDraft by rememberSaveable { mutableStateOf("") }
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
@@ -730,9 +728,10 @@ fun MyAiApp() {
                                 scope.launch { drawerState.close() }
                             },
                             onRename = { id ->
-                                conversationActionId = id
-                                renameConversationDraft = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
-                                showRenameConversationDialog = true
+                                val conversation = conversationList.firstOrNull { it.id == id }
+                                if (conversation != null) {
+                                    conversationManagementFeature.requestRename(conversation.id, conversation.title)
+                                }
                                 scope.launch { drawerState.close() }
                             },
                             onExport = { id ->
@@ -742,8 +741,7 @@ fun MyAiApp() {
                                 exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
                             },
                             onDelete = { id ->
-                                conversationActionId = id
-                                showDeleteConversationDialog = true
+                                conversationManagementFeature.requestDelete(id)
                                 scope.launch { drawerState.close() }
                             }
                         )
@@ -1111,43 +1109,27 @@ fun MyAiApp() {
     )
 
     RenameConversationDialog(
-        visible = showRenameConversationDialog,
-        draft = renameConversationDraft,
-        onDraftChange = { renameConversationDraft = it },
-        onDismiss = { showRenameConversationDialog = false },
+        visible = conversationManagementFeature.showRenameDialog,
+        draft = conversationManagementFeature.renameDraft,
+        onDraftChange = conversationManagementFeature::updateRenameDraft,
+        onDismiss = conversationManagementFeature::dismissRenameDialog,
         onSave = {
-            val renamingId = conversationActionId
-            showRenameConversationDialog = false
-            if (renamingId != null) scope.launch {
-                runCatching { localData.renameConversation(renamingId, renameConversationDraft) }
-                    .onFailure { errorText = it.message ?: "Unable to rename conversation." }
+            conversationManagementFeature.saveRename(scope) { message ->
+                errorText = message
             }
         }
     )
 
     DeleteConversationDialog(
-        visible = showDeleteConversationDialog,
-        onDismiss = { showDeleteConversationDialog = false },
+        visible = conversationManagementFeature.showDeleteDialog,
+        onDismiss = conversationManagementFeature::dismissDeleteDialog,
         onDelete = {
-            val deletingId = conversationActionId
-            showDeleteConversationDialog = false
-            if (deletingId != null) {
-                scope.launch {
-                    deletePersistedRecordThenCleanup(
-                        deleteRecord = { localData.deleteConversation(deletingId) },
-                        cleanup = { deletedMessages ->
-                            val images = deletedMessages.flatMap { stored ->
-                                stored.attachmentsJson?.let { json ->
-                                    runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
-                                }.orEmpty()
-                            }.distinctBy { it.fileName }
-                            runCatching { imageStore.delete(images) }
-                        }
-                    )
-                    val remaining = localData.observeConversations().first()
-                    selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
-                }
-            }
+            conversationManagementFeature.confirmDelete(
+                scope = scope,
+                selectedConversationId = selectedConversationId,
+                onSelectionChanged = { selectedConversationId = it },
+                onError = { message -> errorText = message }
+            )
         }
     )
 
