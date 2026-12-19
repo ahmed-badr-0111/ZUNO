@@ -125,7 +125,6 @@ import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiTtsException
-import com.ahmedbadr.myai.gemini.GeminiLiveTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.LiveVoiceSession
 import com.ahmedbadr.myai.gemini.VoiceStatus
@@ -175,7 +174,7 @@ fun MyAiApp() {
     val audioFeature = remember(context, transcriptionClient, audioUnderstandingClient) {
         AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
     }
-    val liveTranscriptionClient = remember { GeminiLiveTranscriptionClient() }
+    val liveTranscriptionFeature = remember { LiveTranscriptionFeatureController() }
     val liveVoiceClient = remember(context) { GeminiLiveVoiceClient(context) }
     val ttsFeature = remember(context) { TtsFeatureController(context) }
     val conversations by remember(localData) { localData.observeConversations() }
@@ -267,16 +266,6 @@ fun MyAiApp() {
     var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
-    var showLivePrivacyDialog by remember { mutableStateOf(false) }
-    var shouldStartLiveSession by remember { mutableStateOf(false) }
-    var isLiveConnecting by remember { mutableStateOf(false) }
-    var isLiveTranscribing by remember { mutableStateOf(false) }
-    var liveTranscript by remember { mutableStateOf("") }
-    var liveInterim by remember { mutableStateOf("") }
-    var liveLanguageCode by remember { mutableStateOf<String?>(null) }
-    var liveTranscriptionError by remember { mutableStateOf<String?>(null) }
-    var liveTranscriptionDiagnostic by remember { mutableStateOf<String?>(null) }
-    var liveSession by remember { mutableStateOf<com.ahmedbadr.myai.gemini.LiveTranscriptionSession?>(null) }
     var showLiveVoicePrivacyDialog by remember { mutableStateOf(false) }
     var shouldStartLiveVoiceSession by remember { mutableStateOf(false) }
     var isLiveVoiceConnecting by remember { mutableStateOf(false) }
@@ -476,11 +465,7 @@ fun MyAiApp() {
     val microphonePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            shouldStartLiveSession = true
-        } else {
-            liveTranscriptionError = "Microphone permission was denied. Allow microphone access to use Live transcription."
-        }
+        liveTranscriptionFeature.onMicrophonePermissionResult(granted)
     }
     val liveVoicePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -492,84 +477,17 @@ fun MyAiApp() {
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(shouldStartLiveSession) {
-        if (shouldStartLiveSession) {
-            shouldStartLiveSession = false
-            val accountId = selectedAccountId
-            if (accountId == null) {
-                liveTranscriptionError = "Select an API account in Settings before starting Live transcription."
-                return@LaunchedEffect
-            }
-            // The start operation must outlive this effect: resetting the trigger state
-            // causes this LaunchedEffect to be cancelled immediately.
-            lifecycleOwner.lifecycleScope.launch {
-                isLiveConnecting = true
-                isLiveTranscribing = false
-                liveTranscript = ""
-                liveInterim = ""
-                liveLanguageCode = null
-                liveTranscriptionError = null
-                liveTranscriptionDiagnostic = null
-                try {
-                    val sessionAccount = smartApiPool.candidates(
-                        accounts, GeminiLiveTranscriptionClient.MODEL_ID, accountId
-                    ).firstOrNull() ?: throw IllegalStateException("No API account is currently available for Live transcription.")
-                    smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                    val requestKey = accountRepository.readApiKey(sessionAccount.id)
-                    try {
-                        liveSession = liveTranscriptionClient.start(requestKey,
-                            object : GeminiLiveTranscriptionClient.Callbacks {
-                                override fun onConnecting() { isLiveConnecting = true }
-                                override fun onDiagnostic(message: String) { liveTranscriptionDiagnostic = message }
-                                override fun onReady() {
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = true
-                                    usageTracker.recordRequest(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                                    smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                                }
-                                override fun onInterim(text: String) { liveInterim = text }
-                                override fun onFinal(text: String, languageCode: String?) {
-                                    if (text.isNotBlank()) {
-                                        liveTranscript = appendLiveTranscript(liveTranscript, text)
-                                    }
-                                    if (!languageCode.isNullOrBlank()) liveLanguageCode = languageCode
-                                    liveInterim = ""
-                                }
-                                override fun onStopped() {
-                                    if (isLiveConnecting && liveTranscriptionError == null) {
-                                        liveTranscriptionError = "Live session ended before microphone capture started. No server or network error was received; please retry while the app stays in the foreground."
-                                    }
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = false
-                                    liveSession = null
-                                    liveInterim = ""
-                                }
-                                override fun onError(message: String) {
-                                    onError(message, null)
-                                }
-                                override fun onError(message: String, httpStatus: Int?) {
-                                    if (httpStatus != null) {
-                                        smartApiPool.recordFailure(
-                                            sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID, httpStatus
-                                        )
-                                    }
-                                    liveTranscriptionError = message
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = false
-                                }
-                            }
-                        )
-                    } finally {
-                        requestKey.fill(0)
-                    }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    liveTranscriptionError = error.message ?: "Unable to start Live transcription."
-                    isLiveConnecting = false
-                    isLiveTranscribing = false
-                }
-            }
+    LaunchedEffect(liveTranscriptionFeature.shouldStartSession) {
+        if (liveTranscriptionFeature.shouldStartSession) {
+            liveTranscriptionFeature.consumeStartRequest()
+            liveTranscriptionFeature.startSession(
+                accountId = selectedAccountId,
+                scope = lifecycleOwner.lifecycleScope,
+                accounts = accounts,
+                smartApiPool = smartApiPool,
+                accountRepository = accountRepository,
+                usageTracker = usageTracker
+            )
         }
     }
     LaunchedEffect(shouldStartLiveVoiceSession) {
@@ -740,25 +658,25 @@ fun MyAiApp() {
             }
         }
     }
-    // Keep this effect stable for the screen lifetime. Keying it by liveSession
+    // Keep this effect stable for the screen lifetime. Keying it by liveTranscriptionFeature.session
     // disposes the previous effect as soon as a session is assigned; its onDispose
     // would then stop the very session that has just been created.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                liveSession?.stop()
+                liveTranscriptionFeature.stopSession()
                 liveVoiceSession?.stop()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            liveSession?.stop()
+            liveTranscriptionFeature.stopSession()
             liveVoiceSession?.stop()
         }
     }
     LaunchedEffect(selectedConversationId) {
-        liveSession?.stop()
+        liveTranscriptionFeature.stopSession()
         if (liveVoiceConversationId != null && selectedConversationId != liveVoiceConversationId) {
             liveVoiceSession?.stop()
         }
@@ -1057,14 +975,16 @@ fun MyAiApp() {
     }
 
     fun confirmLiveTranscriptionPrivacy() {
-        savePrivacyNoticeChoice()
-        showLivePrivacyDialog = false
-        liveTranscriptionError = null
-                            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                shouldStartLiveSession = true
-                            } else {
-                                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
+        liveTranscriptionFeature.confirmPrivacy(
+            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
+            requestMicrophonePermission = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    liveTranscriptionFeature.onMicrophonePermissionResult(granted = true)
+                } else {
+                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        )
     }
 
     fun confirmTtsPrivacy() {
@@ -1290,7 +1210,7 @@ fun MyAiApp() {
                         },
                         onBack = { showSettings = false },
                         isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
-                            liveSession != null || liveVoiceSession != null || isLiveConnecting || isLiveVoiceConnecting,
+                            liveTranscriptionFeature.session != null || liveVoiceSession != null || liveTranscriptionFeature.isConnecting || isLiveVoiceConnecting,
                         memories = memories,
                         memoryEnabled = memoryEnabled,
                         onMemoryEnabledChange = { enabled ->
@@ -1453,18 +1373,17 @@ fun MyAiApp() {
                             onDiscard = { audioFeature.clearAudioAnalysisResult() }
                         )
                         LiveTranscriptionPanel(
-                            isVisible = liveSession != null || liveTranscript.isNotBlank() ||
-                                liveTranscriptionError != null || liveTranscriptionDiagnostic != null,
-                            isActive = liveSession != null,
-                            isConnecting = isLiveConnecting,
-                            isTranscribing = isLiveTranscribing,
-                            languageCode = liveLanguageCode,
-                            interimText = liveInterim,
-                            transcript = liveTranscript,
-                            diagnostic = liveTranscriptionDiagnostic,
-                            errorMessage = liveTranscriptionError,
+                            isVisible = liveTranscriptionFeature.isVisible,
+                            isActive = liveTranscriptionFeature.session != null,
+                            isConnecting = liveTranscriptionFeature.isConnecting,
+                            isTranscribing = liveTranscriptionFeature.isTranscribing,
+                            languageCode = liveTranscriptionFeature.languageCode,
+                            interimText = liveTranscriptionFeature.interimText,
+                            transcript = liveTranscriptionFeature.transcript,
+                            diagnostic = liveTranscriptionFeature.diagnostic,
+                            errorMessage = liveTranscriptionFeature.errorMessage,
                             isSending = isSending,
-                            onStop = { liveSession?.stop() },
+                            onStop = { liveTranscriptionFeature.stopSession() },
                             onAddToChat = { transcript ->
                                 scope.launch {
                                     val conversationId = selectedConversationId
@@ -1473,14 +1392,10 @@ fun MyAiApp() {
                                     localData.appendMessage(
                                         conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId
                                     )
-                                    liveTranscript = ""
-                                    liveLanguageCode = null
+                                    liveTranscriptionFeature.clearTranscript()
                                 }
                             },
-                            onDiscard = {
-                                liveTranscript = ""
-                                liveLanguageCode = null
-                            }
+                            onDiscard = { liveTranscriptionFeature.clearTranscript() }
                         )
                         LiveVoicePanel(
                             isVisible = liveVoiceSession != null || liveVoiceInputText.isNotBlank() ||
@@ -1527,8 +1442,8 @@ fun MyAiApp() {
                             isSending = isSending,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            isLiveTranscriptionActive = liveSession != null,
-                            isLiveTranscriptionConnecting = isLiveConnecting,
+                            isLiveTranscriptionActive = liveTranscriptionFeature.session != null,
+                            isLiveTranscriptionConnecting = liveTranscriptionFeature.isConnecting,
                             isLiveVoiceActive = liveVoiceSession != null,
                             isLiveVoiceConnecting = isLiveVoiceConnecting,
                             hasSelectedAccount = selectedAccountId != null,
@@ -1547,8 +1462,10 @@ fun MyAiApp() {
                                 selectedImages = emptyList()
                             },
                             onStartLiveTranscription = {
-                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy()
-                                else showLivePrivacyDialog = true
+                                liveTranscriptionFeature.requestStart(
+                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    onConfirmWithoutDialog = ::confirmLiveTranscriptionPrivacy
+                                )
                             },
                             onStartLiveVoice = {
                                 if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy()
@@ -1580,7 +1497,7 @@ fun MyAiApp() {
         showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
         showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
         showLiveVoicePrivacyDialog = showLiveVoicePrivacyDialog,
-        showLiveTranscriptionPrivacyDialog = showLivePrivacyDialog,
+        showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
         showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
         dontShowAgainChecked = dontShowPrivacyAgainChecked,
         onDontShowAgainCheckedChange = { dontShowPrivacyAgainChecked = it },
@@ -1588,7 +1505,7 @@ fun MyAiApp() {
         onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissLiveVoice = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissLiveTranscription = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissLiveTranscription = { liveTranscriptionFeature.dismissPrivacyDialog(); dontShowPrivacyAgainChecked = false },
         onDismissTts = {
             ttsFeature.dismissPrivacyDialog()
             dontShowPrivacyAgainChecked = false
