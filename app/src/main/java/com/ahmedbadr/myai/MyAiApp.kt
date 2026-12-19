@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -2104,68 +2103,44 @@ fun MyAiApp() {
         }
     }
 
-    if (accountToDelete != null) {
-        val targetAccount = accountToDelete
-        AlertDialog(
-            onDismissRequest = {
+    accountToDelete?.let { targetAccount ->
+        DeleteApiAccountDialog(
+            account = targetAccount,
+            errorMessage = deleteApiAccountError,
+            isDeleting = isDeletingApiAccount,
+            onDismiss = {
                 if (!isDeletingApiAccount) {
                     accountToDelete = null
                     deleteApiAccountError = null
                 }
             },
-            title = { Text("Delete API account?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Delete ${targetAccount?.accountLabel} · ${targetAccount?.projectLabel}? " +
-                            "Its encrypted API key, pool health, and local usage history will be removed. " +
-                            "Your conversations and messages will not be deleted."
-                    )
-                    deleteApiAccountError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isDeletingApiAccount,
-                    onClick = {
-                        val deleting = targetAccount ?: return@TextButton
-                        isDeletingApiAccount = true
-                        deleteApiAccountError = null
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    accountRepository.deleteAccount(deleting.id)
-                                }
-                                smartApiPool.clearAccountState(deleting.id)
-                                usageTracker.clearAccount(deleting.id)
-                                if (selectedAccountId == deleting.id) {
-                                    val remaining = accounts.filterNot { it.id == deleting.id }
-                                    selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
-                                        ?: remaining.firstOrNull()?.id
-                                }
-                                if (apiKeyUpdateAccountId == deleting.id) {
-                                    apiKeyUpdateAccountId = null
-                                    updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
-                                }
-                                accountToDelete = null
-                            } catch (error: Exception) {
-                                deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
-                                    ?: "Unable to delete the API account"
-                            } finally {
-                                isDeletingApiAccount = false
-                            }
+            onConfirm = {
+                isDeletingApiAccount = true
+                deleteApiAccountError = null
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            accountRepository.deleteAccount(targetAccount.id)
                         }
-                    }
-                ) { Text(if (isDeletingApiAccount) "Deleting…" else "Delete account") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isDeletingApiAccount,
-                    onClick = {
+                        smartApiPool.clearAccountState(targetAccount.id)
+                        usageTracker.clearAccount(targetAccount.id)
+                        if (selectedAccountId == targetAccount.id) {
+                            val remaining = accounts.filterNot { it.id == targetAccount.id }
+                            selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
+                                ?: remaining.firstOrNull()?.id
+                        }
+                        if (apiKeyUpdateAccountId == targetAccount.id) {
+                            apiKeyUpdateAccountId = null
+                            updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
+                        }
                         accountToDelete = null
-                        deleteApiAccountError = null
+                    } catch (error: Exception) {
+                        deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Unable to delete the API account"
+                    } finally {
+                        isDeletingApiAccount = false
                     }
-                ) { Text("Cancel") }
+                }
             }
         )
     }
