@@ -2,7 +2,6 @@ package com.ahmedbadr.myai
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -24,9 +23,6 @@ import com.ahmedbadr.myai.gemini.ModelCapability
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
-import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
-import java.text.NumberFormat
-import java.util.Locale
 
 private val safetyCategories = listOf(
     "HARM_CATEGORY_HARASSMENT" to "Harassment",
@@ -138,68 +134,5 @@ internal fun ModelSettingsPanel(
                 }
             ) { Text("Save model settings") }
         }
-    }
-}
-
-@Composable
-internal fun ModelUsagePanel(
-    capability: ModelCapability,
-    snapshot: ModelUsageSnapshot?,
-    hasAccount: Boolean
-) {
-    val number = NumberFormat.getIntegerInstance(Locale.US)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Usage for this model", style = MaterialTheme.typography.titleSmall)
-            if (!hasAccount || snapshot == null) {
-                Text(
-                    "Choose an API account to start tracking this app's usage.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                capability.requestsPerDay?.let { limit ->
-                    val remaining = (limit - snapshot.requestsToday).coerceAtLeast(0)
-                    UsageLine(
-                        label = "Requests remaining today",
-                        value = "${number.format(remaining)} left of ${number.format(limit)}"
-                    )
-                }
-                capability.requestsPerMinute?.let { limit ->
-                    val remaining = (limit - snapshot.requestsLastMinute).coerceAtLeast(0)
-                    UsageLine(
-                        label = "App requests in the last 60 seconds",
-                        value = "${number.format(snapshot.requestsLastMinute)} / ${number.format(limit)} · ${number.format(remaining)} left"
-                    )
-                }
-                capability.tokensPerMinute?.let { limit ->
-                    val tokenValue = if (snapshot.hasTokenUsageData) {
-                        "${number.format(snapshot.tokensLastMinute)} / ${number.format(limit)} · ${number.format((limit - snapshot.tokensLastMinute).coerceAtLeast(0))} estimated left"
-                    } else {
-                        "Waiting for Google's first usage report"
-                    }
-                    UsageLine(label = "Tokens used in the last 60 seconds", value = tokenValue)
-                }
-                UsageLine(
-                    label = "Tokens used today",
-                    value = if (snapshot.hasTokenUsageData) number.format(snapshot.tokensToday) else "Not reported yet"
-                )
-            }
-            Text(
-                "App-only estimate: activity from AI Studio or other apps using the same API project is not included. Quotas are based on your 15 Dec 2026 snapshot and may change. Daily requests reset at midnight Pacific time.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun UsageLine(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

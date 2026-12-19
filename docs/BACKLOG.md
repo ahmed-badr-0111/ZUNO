@@ -13,4 +13,4 @@ Rules:
 ## P3 — Meaningful Perf / Docs / Hardening
 - [ ] [ci-security] Add Debug-build and critical UI-flow coverage to CI; keep emulator instrumentation opt-in — `.github/workflows/android-build.yml`
 - [ ] [ci-security] Verify required checks and branch rules are configured as intended — GitHub repository settings
-- [ ] [ui-perf-docs] Organize flat root Kotlin files into feature subpackages, consolidate over-split tiny files, and remove verified unused code (solo PR, no new splits, zero behavior change) — app/src/main/java/com/ahmedbadr/myai/
+- [ ] [ui-perf-docs] Split the oversized `MyAiApp.kt` orchestration/UI responsibilities into focused components — `MyAiApp.kt`
