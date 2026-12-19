@@ -7,7 +7,7 @@
 - Stack: Kotlin, Jetpack Compose + Material 3, Room/SQLite (`my_ai_local.db`, schema v3 with migrations 1->2 and 2->3), OkHttp WebSocket + HTTPS REST, Java 17, minSdk 23, compile/targetSdk 36, Gradle 8.13.
 
 ## Build & Test Commands
-- Default verification (use this for PRs): run locally when a local shell/Gradle environment is available; otherwise rely on the automatic GitHub Actions PR workflow.
+- Default verification (use this for PRs):
   - JVM unit tests: `gradle --no-daemon :app:testDebugUnitTest`
   - Debug APK build: `gradle --no-daemon :app:assembleDebug`
   - Signed release APK (CI/when signing env vars exist): `gradle --no-daemon :app:assembleRelease` (requires `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` in env)
@@ -26,7 +26,7 @@
 - Keep `concurrency` enabled for the Android build workflow with `cancel-in-progress: true`, so newer updates supersede older runs for the same PR.
 - Manual `workflow_dispatch` is opt-in only. Never dispatch it unless the user explicitly asks in that turn; instrumentation additionally requires explicit `run_instrumentation=true` approval.
 - Batch all edits for a task into one atomic commit. Never update files one by one via per-file commits or GitHub API single-file edits, especially on `main` or an already-open PR.
-- Verification policy: if local Gradle execution is available, run `gradle --no-daemon :app:testDebugUnitTest` and `gradle --no-daemon :app:assembleDebug` before opening a PR. If working in a remote GitHub-only environment without local Gradle execution, do NOT block or refuse the task — verify all imports, types, and cross-file references carefully across the repo, push one atomic commit to a feature branch, and rely on the automatic GitHub Actions PR workflow for verification. In the PR summary, state `Local Gradle verification: skipped (remote GitHub-only environment; relying on PR CI)`. Still avoid trial-and-error push loops: batch any CI fixes into a single commit.
+- Verify locally before opening a PR: run `gradle --no-daemon :app:testDebugUnitTest` and `gradle --no-daemon :app:assembleDebug`. Do not use GitHub Actions as a remote compiler loop.
 - Minimize pushes on an open PR: batch follow-up fixes into one commit and push once instead of pushing small tweaks file by file.
 - Docs/tracking files (`AGENTS.md`, `README.md`, `docs/**`) are excluded from Android build workflow path filters; doc-only commits should still include `[skip ci]` as an extra safeguard.
 
