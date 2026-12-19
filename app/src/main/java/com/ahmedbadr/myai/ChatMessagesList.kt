@@ -1,6 +1,6 @@
 package com.ahmedbadr.myai
 
-import androidx.compose.foundation.Image
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 internal fun ChatMessagesList(
+    modifier: Modifier = Modifier,
     messages: List<MessageEntity>,
     selectedConversationId: String?,
     streamingText: String,
@@ -56,7 +57,7 @@ internal fun ChatMessagesList(
         previousUserMessagesByMessageId(messages)
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().fillMaxWidth(),
+        modifier = modifier,
         state = listState,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
