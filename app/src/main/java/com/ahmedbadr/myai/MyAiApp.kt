@@ -1461,66 +1461,26 @@ fun MyAiApp() {
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            IconButton(
-                                enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                onClick = { scope.launch { drawerState.open() } }
-                            ) { Text("☰") }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    text = if (selectedAccountId == null) "No API account configured"
-                                        else "Ready to chat",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    onClick = { showSettings = true }
-                                ) { Text("Settings") }
-                            }
-                        }
-
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Chat Model", style = MaterialTheme.typography.titleSmall)
-                                ModelPicker(
-                                    selectedModelId = selectedModelId,
-                                    expanded = modelMenuExpanded,
-                                    onExpandedChange = { modelMenuExpanded = it },
-                                    onSelect = {
-                                        selectedModelId = it
-                                        modelMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-
-                        if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
-
-                        if (accounts.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp)) {
-                                    Text("Add a Gemini API key to get started")
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        "Open Settings to add an API account and choose a model.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Button(
-                                        enabled = !isSending,
-                                        onClick = { showSettings = true }
-                                    ) { Text("Open Settings") }
-                                }
-                            }
-                        }
+                        ChatScreenHeader(
+                            hasSelectedAccount = selectedAccountId != null,
+                            selectedModelId = selectedModelId,
+                            modelMenuExpanded = modelMenuExpanded,
+                            onModelMenuExpandedChange = { modelMenuExpanded = it },
+                            onModelSelected = {
+                                selectedModelId = it
+                                modelMenuExpanded = false
+                            },
+                            backupStatus = backupStatus,
+                            hasApiAccounts = accounts.isNotEmpty(),
+                            isSending = isSending,
+                            isPreparingSend = isPreparingSend,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            hasLiveVoiceSession = liveVoiceSession != null,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenSettings = { showSettings = true }
+                        )
 
                         if (!isSending && interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
