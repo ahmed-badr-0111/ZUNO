@@ -53,6 +53,16 @@ class ModelUsageTracker(context: Context) {
         }
     }
 
+    /** Removes local request/token aggregates for one deleted API account. */
+    fun clearAccount(accountId: String) {
+        synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
+            val keys = accountScopedPreferenceKeys(preferences.all.keys, "usage_", accountId)
+            preferences.edit().also { editor ->
+                keys.forEach(editor::remove)
+            }.apply()
+        }
+    }
+
     private fun readState(storageKey: String, nowMillis: Long): ModelUsageBucketState {
         val raw = preferences.getString(storageKey, null) ?: return ModelUsageBucketState.empty(nowMillis)
         val root = runCatching { JSONObject(raw) }.getOrNull()
