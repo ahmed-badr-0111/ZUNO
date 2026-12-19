@@ -22,8 +22,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Card
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 
