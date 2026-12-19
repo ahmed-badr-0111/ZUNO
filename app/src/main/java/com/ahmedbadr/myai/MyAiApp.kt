@@ -38,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.ahmedbadr.myai.data.local.MyAiDatabase
+import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
@@ -111,6 +112,7 @@ fun MyAiApp() {
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
     val conversationRuntime = rememberConversationRuntimeState(
         localData = localData,
         maintenanceFeature = conversationMaintenanceFeature,
@@ -138,7 +140,6 @@ fun MyAiApp() {
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
     val generationErrorText by generationOwner.errorText
-    var errorText by remember { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var accountMenuExpanded by remember { mutableStateOf(false) }
