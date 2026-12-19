@@ -2130,88 +2130,46 @@ fun MyAiApp() {
         )
     }
 
-    if (showRenameConversationDialog) {
-        MyAiTheme {
-            AlertDialog(
-                onDismissRequest = { showRenameConversationDialog = false },
-                title = { Text("Rename conversation") },
-                text = {
-                    OutlinedTextField(
-                        value = renameConversationDraft,
-                        onValueChange = { renameConversationDraft = it.take(500) },
-                        singleLine = true,
-                        label = { Text("Conversation name") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                confirmButton = {
-                    TextButton(onClick = {
-                        val renamingId = conversationActionId
-                        showRenameConversationDialog = false
-                        if (renamingId != null) scope.launch {
-                            runCatching { localData.renameConversation(renamingId, renameConversationDraft) }
-                                .onFailure { errorText = it.message ?: "Unable to rename conversation." }
-                        }
-                    }) { Text("Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRenameConversationDialog = false }) { Text("Cancel") }
-                }
-            )
+    RenameConversationDialog(
+        visible = showRenameConversationDialog,
+        draft = renameConversationDraft,
+        onDraftChange = { renameConversationDraft = it },
+        onDismiss = { showRenameConversationDialog = false },
+        onSave = {
+            val renamingId = conversationActionId
+            showRenameConversationDialog = false
+            if (renamingId != null) scope.launch {
+                runCatching { localData.renameConversation(renamingId, renameConversationDraft) }
+                    .onFailure { errorText = it.message ?: "Unable to rename conversation." }
+            }
         }
-    }
+    )
 
-    if (showDeleteConversationDialog) {
-        MyAiTheme {
-            AlertDialog(
-                onDismissRequest = { showDeleteConversationDialog = false },
-                title = { Text("Delete conversation?") },
-                text = { Text("This conversation and all its messages will be permanently deleted from this device.") },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                confirmButton = {
-                    TextButton(onClick = {
-                        val deletingId = conversationActionId
-                        showDeleteConversationDialog = false
-                        if (deletingId != null) {
-                            scope.launch {
-                                deletePersistedRecordThenCleanup(
-                                    deleteRecord = { localData.deleteConversation(deletingId) },
-                                    cleanup = { deletedMessages ->
-                                        val images = deletedMessages.flatMap { stored ->
-                                            stored.attachmentsJson?.let { json ->
-                                                runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
-                                            }.orEmpty()
-                                        }.distinctBy { it.fileName }
-                                        runCatching { imageStore.delete(images) }
-                                    }
-                                )
-                                val remaining = localData.observeConversations().first()
-                                selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
-                            }
+    DeleteConversationDialog(
+        visible = showDeleteConversationDialog,
+        onDismiss = { showDeleteConversationDialog = false },
+        onDelete = {
+            val deletingId = conversationActionId
+            showDeleteConversationDialog = false
+            if (deletingId != null) {
+                scope.launch {
+                    deletePersistedRecordThenCleanup(
+                        deleteRecord = { localData.deleteConversation(deletingId) },
+                        cleanup = { deletedMessages ->
+                            val images = deletedMessages.flatMap { stored ->
+                                stored.attachmentsJson?.let { json ->
+                                    runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                                }.orEmpty()
+                            }.distinctBy { it.fileName }
+                            runCatching { imageStore.delete(images) }
                         }
-                    }) { Text("Delete") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConversationDialog = false }) { Text("Cancel") }
+                    )
+                    val remaining = localData.observeConversations().first()
+                    selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
                 }
-            )
+            }
         }
-    }
+    )
 
     if (updateApiKeyDialogState.isVisible) {
         val accountToUpdate = accounts.firstOrNull { it.id == apiKeyUpdateAccountId }
