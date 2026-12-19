@@ -734,7 +734,7 @@ fun MyAiApp() {
                             backupStatus = backupFeature.status,
                             hasApiAccounts = accounts.isNotEmpty(),
                             isSending = isSending,
-                            composerFeature.isPreparingSend = composerFeature.isPreparingSend,
+                            isPreparingSend = composerFeature.isPreparingSend,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             hasLiveVoiceSession = liveVoiceFeature.session != null,
