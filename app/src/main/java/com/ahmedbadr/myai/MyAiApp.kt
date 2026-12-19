@@ -251,6 +251,9 @@ fun MyAiApp() {
     var addAccountDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var updateApiKeyDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
+    var accountToDelete by remember { mutableStateOf<ApiAccountEntity?>(null) }
+    var deleteApiAccountError by remember { mutableStateOf<String?>(null) }
+    var isDeletingApiAccount by remember { mutableStateOf(false) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -1373,6 +1376,10 @@ fun MyAiApp() {
                                 updateApiKeyDialogState = updateApiKeyDialogState.open()
                             }
                         },
+                        onDeleteAccount = {
+                            accountToDelete = accounts.firstOrNull { it.id == selectedAccountId }
+                            deleteApiAccountError = null
+                        },
                         capability = selectedCapability,
                         usageSnapshot = selectedUsageSnapshot,
                         thinkingLevel = thinkingLevel,
@@ -1427,7 +1434,8 @@ fun MyAiApp() {
                             }
                         },
                         onBack = { showSettings = false },
-                        isBusy = isSending || isPreparingSend,
+                        isBusy = isSending || isPreparingSend || isTranscribing || isAnalyzingAudio ||
+                            liveSession != null || liveVoiceSession != null || isLiveConnecting || isLiveVoiceConnecting,
                         memories = memories,
                         memoryEnabled = memoryEnabled,
                         onMemoryEnabledChange = { enabled ->
@@ -2239,6 +2247,72 @@ fun MyAiApp() {
         }
     }
 
+    if (accountToDelete != null) {
+        val targetAccount = accountToDelete
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDeletingApiAccount) {
+                    accountToDelete = null
+                    deleteApiAccountError = null
+                }
+            },
+            title = { Text("Delete API account?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Delete ${targetAccount?.accountLabel} · ${targetAccount?.projectLabel}? " +
+                            "Its encrypted API key, pool health, and local usage history will be removed. " +
+                            "Your conversations and messages will not be deleted."
+                    )
+                    deleteApiAccountError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !isDeletingApiAccount,
+                    onClick = {
+                        val deleting = targetAccount ?: return@TextButton
+                        isDeletingApiAccount = true
+                        deleteApiAccountError = null
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    accountRepository.deleteAccount(deleting.id)
+                                }
+                                smartApiPool.clearAccountState(deleting.id)
+                                usageTracker.clearAccount(deleting.id)
+                                if (selectedAccountId == deleting.id) {
+                                    val remaining = accounts.filterNot { it.id == deleting.id }
+                                    selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
+                                        ?: remaining.firstOrNull()?.id
+                                }
+                                if (apiKeyUpdateAccountId == deleting.id) {
+                                    apiKeyUpdateAccountId = null
+                                    updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
+                                }
+                                accountToDelete = null
+                            } catch (error: Exception) {
+                                deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
+                                    ?: "Unable to delete the API account"
+                            } finally {
+                                isDeletingApiAccount = false
+                            }
+                        }
+                    }
+                ) { Text(if (isDeletingApiAccount) "Deleting…" else "Delete account") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingApiAccount,
+                    onClick = {
+                        accountToDelete = null
+                        deleteApiAccountError = null
+                    }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
     if (addAccountDialogState.isVisible) {
         AddApiAccountDialog(
             errorMessage = addAccountDialogState.errorMessage,
@@ -2279,6 +2353,7 @@ private fun SettingsScreen(
     onAccountSelected: (String) -> Unit,
     onAddAccount: () -> Unit,
     onUpdateAccountKey: () -> Unit,
+    onDeleteAccount: () -> Unit,
     capability: com.ahmedbadr.myai.gemini.ModelCapability,
     usageSnapshot: ModelUsageSnapshot?,
     thinkingLevel: String,
@@ -2406,6 +2481,16 @@ private fun SettingsScreen(
                         onClick = onUpdateAccountKey
                     ) {
                         Text("Update selected API key")
+                    }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBusy,
+                        onClick = onDeleteAccount,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text("Delete selected API account")
                     }
                 }
             }

@@ -168,6 +168,21 @@ class SmartApiPool(context: Context) {
         )
     }
 
+    /** Removes every health/cooldown entry owned by an account and its pool cursor. */
+    fun clearAccountState(accountId: String) {
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            val keys = accountScopedPreferenceKeys(preferences.all.keys, "state_", accountId)
+            val nextCursor = cursorAfterAccountRemoval(
+                preferences.getString(cursorKey(), null),
+                accountId
+            )
+            preferences.edit().also { editor ->
+                keys.forEach { key -> editor.remove(key) }
+                if (nextCursor == null) editor.remove(cursorKey())
+            }.apply()
+        }
+    }
+
     private fun readState(accountId: String, scope: String): JSONObject {
         val state = runCatching {
             JSONObject(preferences.getString(stateKey(accountId, scope), null).orEmpty())

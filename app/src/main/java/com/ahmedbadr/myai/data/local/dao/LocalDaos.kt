@@ -101,11 +101,17 @@ interface ApiAccountDao {
     @Query("SELECT * FROM api_accounts ORDER BY isDefault DESC, createdAt ASC")
     fun observeAll(): Flow<List<ApiAccountEntity>>
 
+    @Query("SELECT * FROM api_accounts ORDER BY isDefault DESC, createdAt ASC")
+    suspend fun getAll(): List<ApiAccountEntity>
+
     @Upsert
     suspend fun upsert(account: ApiAccountEntity)
 
     @Query("UPDATE api_accounts SET isDefault = 0")
     suspend fun clearDefaultFlags()
+
+    @Query("UPDATE api_accounts SET isDefault = 1 WHERE id = :accountId")
+    suspend fun setDefaultById(accountId: String)
 
     @Query("DELETE FROM api_accounts WHERE id = :accountId")
     suspend fun deleteById(accountId: String)
