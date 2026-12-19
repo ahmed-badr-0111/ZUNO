@@ -1112,7 +1112,7 @@ fun MyAiApp() {
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             hasLiveVoiceSession = liveVoiceFeature.session != null,
-                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
+                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true }
                         )
@@ -1136,8 +1136,8 @@ fun MyAiApp() {
                             hasSelectedAccount = selectedAccountId != null,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            liveVoiceFeature.session = liveVoiceFeature.session,
-                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
+                            liveVoiceSession = liveVoiceFeature.session,
+                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             ttsLoadingMessageId = ttsFeature.loadingMessageId,
                             ttsPlayingMessageId = ttsFeature.playingMessageId,
                             onCopy = { copiedText ->
@@ -1202,7 +1202,7 @@ fun MyAiApp() {
                             isSending = isSending,
                             hasSelectedAccount = selectedAccountId != null,
                             isLiveVoiceActive = liveVoiceFeature.session != null,
-                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
+                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                             onTranscribe = {
                                 if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
@@ -1302,7 +1302,7 @@ fun MyAiApp() {
                             isLiveTranscriptionActive = liveTranscriptionFeature.session != null,
                             isLiveTranscriptionConnecting = liveTranscriptionFeature.isConnecting,
                             isLiveVoiceActive = liveVoiceFeature.session != null,
-                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
+                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             hasSelectedAccount = selectedAccountId != null,
                             supportsImageInput = selectedCapability.inputTypes.contains("image"),
                             hasCurrentModelSettings = currentModelSettings != null,
@@ -1355,7 +1355,7 @@ fun MyAiApp() {
         showImagePrivacyDialog = showImagePrivacyDialog,
         showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
         showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
-        liveVoiceFeature.showPrivacyDialog = liveVoiceFeature.showPrivacyDialog,
+        showLiveVoicePrivacyDialog = liveVoiceFeature.showPrivacyDialog,
         showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
         showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
         dontShowAgainChecked = dontShowPrivacyAgainChecked,
