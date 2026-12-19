@@ -118,7 +118,6 @@ import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
-import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
@@ -131,11 +130,7 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
-import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
 import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
-import com.ahmedbadr.myai.gemini.imagesToDeleteAfterEditSave
-import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
-import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -165,6 +160,7 @@ fun MyAiApp() {
         ApiAccountFeatureController(accountRepository, smartApiPool, usageTracker)
     }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
+    val imageFeature = remember(context, imageStore) { ImageAttachmentFeatureController(context, imageStore) }
     val backupFeature = remember(context, localData, imageStore) {
         ChatBackupFeatureController(context, localData, imageStore)
     }
@@ -246,7 +242,6 @@ fun MyAiApp() {
     var errorText by remember { mutableStateOf<String?>(null) }
     var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
-    var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var showRenameConversationDialog by remember { mutableStateOf(false) }
     var conversationActionId by remember { mutableStateOf<String?>(null) }
@@ -256,7 +251,7 @@ fun MyAiApp() {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
-    var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
+    val selectedImages = imageFeature.selectedImages
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
     LaunchedEffect(localData) {
@@ -295,21 +290,10 @@ fun MyAiApp() {
         if (uris.isNotEmpty()) {
             scope.launch {
                 try {
-                    require(selectedImages.size + uris.size <= GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST) {
-                        "Choose up to four images in one message."
-                    }
-                    val imported = mutableListOf<StoredGeminiImage>()
-                    try {
-                        uris.forEach { imported += imageStore.saveFromUri(context, it) }
-                        require((selectedImages + imported).sumOf { it.sizeBytes } <= GeminiGenerateContentClient.MAX_TOTAL_IMAGE_BYTES) {
-                            "The combined images must not exceed 12 MB."
-                        }
-                        selectedImages = selectedImages + imported
-                        errorText = null
-                    } catch (error: Exception) {
-                        imageStore.delete(imported)
-                        throw error
-                    }
+                    imageFeature.addImages(uris)
+                    errorText = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     errorText = error.message ?: "Unable to add the selected images."
                 }
@@ -565,7 +549,7 @@ fun MyAiApp() {
         val message = draft.trim()
         val accountId = selectedAccountId ?: return
         val editingId = editingMessageId
-        if (message.isBlank() && selectedImages.isEmpty()) return
+        if (message.isBlank() && imageFeature.selectedImages.isEmpty()) return
         val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
         val modelId = if (editingId != null) {
             ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
@@ -573,11 +557,10 @@ fun MyAiApp() {
         val settings = if (modelId == selectedModelId) currentModelSettings
             ?: ModelCapabilityRegistry.defaultSettings(modelId)
             else ModelCapabilityRegistry.defaultSettings(modelId)
-        val attachmentsJson = selectedImages.takeIf { it.isNotEmpty() }?.let(imageStore::encodeMetadata)
-        val imagesBeingSent = selectedImages.toList()
+        val imagesBeingSent = imageFeature.takeForSend()
+        val attachmentsJson = imagesBeingSent.takeIf { it.isNotEmpty() }?.let(imageStore::encodeMetadata)
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
         draft = ""
-        selectedImages = emptyList()
         isPreparingSend = true
         generationOwner.launch {
             try {
@@ -604,20 +587,18 @@ fun MyAiApp() {
                         val noLongerOwnedImages = removed.flatMap { stored ->
                             stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                         } + oldImages
-                        imageStore.delete(imagesToDeleteAfterEditSave(
-                            saveSucceeded = true,
+                        imageFeature.completeEditSave(
                             candidates = noLongerOwnedImages,
                             stillReferencedNames = stillReferencedNames
-                        ))
+                        )
                         editingMessageId = null
-                        editingOriginalImageNames = emptySet()
                         retryContext = retry
                         startStreaming(retry, retry = false, existingMessage = true)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         draft = message
-                        selectedImages = imagesBeingSent
+                        imageFeature.restoreAfterFailedSend(imagesBeingSent)
                         errorText = error.message ?: "Unable to edit this message."
                     }
                 } else {
@@ -630,7 +611,7 @@ fun MyAiApp() {
     
 
             draft = message
-                selectedImages = imagesBeingSent
+                imageFeature.restoreAfterFailedSend(imagesBeingSent)
                 errorText = error.message ?: "Unable to send this message."
             } finally {
                 isPreparingSend = false
@@ -802,13 +783,11 @@ fun MyAiApp() {
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
                             onNewChat = {
-                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                val discardedImages = imageFeature.discardDraft()
                                 scope.launch { imageStore.delete(discardedImages) }
                                 selectedConversationId = null
                                 draft = ""
-                                selectedImages = emptyList()
                                 editingMessageId = null
-                                editingOriginalImageNames = emptySet()
                                 generationOwner.clearRetryContext()
                                 errorText = null
                                 scope.launch { drawerState.close() }
@@ -816,12 +795,10 @@ fun MyAiApp() {
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id ->
-                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                val discardedImages = imageFeature.discardDraft()
                                 scope.launch { imageStore.delete(discardedImages) }
                                 draft = ""
-                                selectedImages = emptyList()
                                 editingMessageId = null
-                                editingOriginalImageNames = emptySet()
                                 generationOwner.clearRetryContext()
                                 errorText = null
                                 selectedConversationId = id
@@ -1007,13 +984,12 @@ fun MyAiApp() {
                                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                             },
                             onEdit = { message ->
-                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                val discardedImages = imageFeature.discardDraft()
                                 scope.launch { imageStore.delete(discardedImages) }
                                 val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                                 editingMessageId = message.id
                                 draft = message.content
-                                selectedImages = originalImages
-                                editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
+                                imageFeature.beginEditing(originalImages)
                             },
                             onRegenerate = { userMessage -> startRegenerating(userMessage) },
                             onShare = { sharedText ->
@@ -1048,11 +1024,11 @@ fun MyAiApp() {
                         SelectedImagesPanel(
                             images = selectedImages,
                             imageStore = imageStore,
-                            onRemove = { index, image ->
-                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                    scope.launch { imageStore.delete(listOf(image)) }
+                            onRemove = { index, _ ->
+                                val removedImages = imageFeature.removeImage(index)
+                                if (removedImages.isNotEmpty()) {
+                                    scope.launch { imageStore.delete(removedImages) }
                                 }
-                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                             }
                         )
 
@@ -1173,12 +1149,10 @@ fun MyAiApp() {
                             composerToolsExpanded = composerToolsExpanded,
                             onComposerToolsExpandedChange = { composerToolsExpanded = it },
                             onCancelEditing = {
-                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                val discardedImages = imageFeature.discardDraft()
                                 scope.launch { imageStore.delete(discardedImages) }
                                 editingMessageId = null
-                                editingOriginalImageNames = emptySet()
                                 draft = ""
-                                selectedImages = emptyList()
                             },
                             onStartLiveTranscription = {
                                 liveTranscriptionFeature.requestStart(
