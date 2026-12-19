@@ -35,8 +35,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # The GitHub repository uses SHA-256 object IDs. Ensure actions/checkout
-    # initializes its temporary clone with the matching object format.
     env:
       GIT_DEFAULT_HASH: sha256
     steps:
@@ -95,12 +93,27 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          # Start from a clean emulator image; never reuse a potentially broken snapshot.
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -camera-back none
           disable-animations: true
           script: bash scripts/run-room-tests.sh
 
+      # Fork PRs never receive signing secrets and only produce an unsigned Debug APK.
+      - name: Build unsigned Debug APK (fork pull requests)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload unsigned Debug APK (fork pull requests)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-AI-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # Only same-repository PRs and trusted manual runs may access release-signing secrets.
       - name: Validate signing secrets
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -121,6 +134,7 @@ jobs:
           echo "Signing material decoded successfully (values hidden)."
 
       - name: Build signed Release APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -134,7 +148,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload APK
+      - name: Upload signed Release APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@v4
         with:
           name: My-AI-release-apk
