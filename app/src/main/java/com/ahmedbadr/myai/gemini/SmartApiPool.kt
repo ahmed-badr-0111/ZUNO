@@ -177,7 +177,7 @@ class SmartApiPool(context: Context) {
                 accountId
             )
             preferences.edit().also { editor ->
-                keys.forEach(editor::remove)
+                keys.forEach { key -> editor.remove(key) }
                 if (nextCursor == null) editor.remove(cursorKey())
             }.apply()
         }
