@@ -42,12 +42,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackupArchive
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
@@ -231,99 +228,22 @@ fun MyAiApp() {
             }
         }
     }
-    val microphonePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        liveTranscriptionFeature.onMicrophonePermissionResult(granted)
-    }
-    val liveVoicePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        liveVoiceFeature.onMicrophonePermissionResult(granted)
-    }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(liveTranscriptionFeature.shouldStartSession) {
-        if (liveTranscriptionFeature.shouldStartSession) {
-            liveTranscriptionFeature.consumeStartRequest()
-            liveTranscriptionFeature.startSession(
-                accountId = selectedAccountId,
-                scope = lifecycleOwner.lifecycleScope,
-                accounts = accounts,
-                smartApiPool = smartApiPool,
-                accountRepository = accountRepository,
-                usageTracker = usageTracker
-            )
-        }
-    }
-    LaunchedEffect(liveVoiceFeature.shouldStartSession) {
-        if (liveVoiceFeature.shouldStartSession) {
-            liveVoiceFeature.consumeStartRequest()
-            liveVoiceFeature.startSession(
-                accountId = selectedAccountId,
-                selectedConversationId = selectedConversationId,
-                selectedModelId = selectedModelId,
-                scope = lifecycleOwner.lifecycleScope,
-                accounts = accounts,
-                smartApiPool = smartApiPool,
-                accountRepository = accountRepository,
-                usageTracker = usageTracker,
-                isForeground = {
-                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                },
-                createConversation = { modelId ->
-                    localData.createConversation(selectedModelId = modelId).id
-                },
-                onConversationSelected = { selectedConversationId = it },
-                onInputTranscriptCommitted = { conversationId, text ->
-                    scope.launch {
-                        runCatching {
-                            localData.appendMessage(
-                                conversationId, "user", text, GeminiLiveVoiceClient.MODEL_ID
-                            )
-                        }.onFailure {
-                            liveVoiceFeature.reportPersistenceError(
-                                "Could not save the recognized speech to this conversation."
-                            )
-                        }
-                    }
-                },
-                onAssistantTurnCompleted = { conversationId, text ->
-                    scope.launch {
-                        runCatching {
-                            localData.appendMessage(
-                                conversationId, "model", text, GeminiLiveVoiceClient.MODEL_ID
-                            )
-                        }.onFailure {
-                            liveVoiceFeature.reportPersistenceError(
-                                "Could not save Gemini's reply to this conversation."
-                            )
-                        }
-                    }
-                }
-            )
-        }
-    }
-    // Keep this effect stable for the screen lifetime. Keying it by liveTranscriptionFeature.session
-    // disposes the previous effect as soon as a session is assigned; its onDispose
-    // would then stop the very session that has just been created.
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                liveTranscriptionFeature.stopSession()
-                liveVoiceFeature.stopSession()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            liveTranscriptionFeature.stopSession()
-            liveVoiceFeature.stopSession()
-        }
-    }
-    LaunchedEffect(selectedConversationId) {
-        liveTranscriptionFeature.stopSession()
-        liveVoiceFeature.stopIfConversationChanged(selectedConversationId)
-    }
+    val liveSessionPermissionRequests = remember { LiveSessionPermissionRequests() }
+    LiveSessionRuntimeHost(
+        liveTranscriptionFeature = liveTranscriptionFeature,
+        liveVoiceFeature = liveVoiceFeature,
+        selectedAccountId = selectedAccountId,
+        selectedConversationId = selectedConversationId,
+        selectedModelId = selectedModelId,
+        accounts = accounts,
+        smartApiPool = smartApiPool,
+        accountRepository = accountRepository,
+        usageTracker = usageTracker,
+        localData = localData,
+        scope = scope,
+        permissionRequests = liveSessionPermissionRequests,
+        onConversationSelected = { selectedConversationId = it }
+    )
     val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
     val selectedCapability = remember(selectedModelId) {
         ModelCapabilityRegistry.require(selectedModelId)
@@ -402,7 +322,7 @@ fun MyAiApp() {
         mediaPrivacyFeature.confirmLiveVoicePrivacy(
             liveVoiceFeature,
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ) { liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+        ) { liveSessionPermissionRequests.requestLiveVoice?.invoke() }
     }
 
     fun confirmLiveTranscriptionPrivacy() {
@@ -410,7 +330,7 @@ fun MyAiApp() {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 liveTranscriptionFeature.onMicrophonePermissionResult(granted = true)
             } else {
-                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                liveSessionPermissionRequests.requestLiveTranscription?.invoke()
             }
         }
     }
