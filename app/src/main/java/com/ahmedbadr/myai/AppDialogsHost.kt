@@ -42,12 +42,12 @@ fun AppDialogsHost(
         onDismissLiveVoice = { mediaPrivacyFeature.dismissLiveVoicePrivacy(liveVoiceFeature) },
         onDismissLiveTranscription = { mediaPrivacyFeature.dismissLiveTranscriptionPrivacy(liveTranscriptionFeature) },
         onDismissTts = { mediaPrivacyFeature.dismissTtsPrivacy(ttsFeature) },
-        onConfirmImage = { confirmImagePrivacy() },
-        onConfirmAudio = { confirmAudioTranscriptionPrivacy() },
-        onConfirmAudioAnalysis = { confirmAudioAnalysisPrivacy() },
-        onConfirmLiveVoice = { confirmLiveVoicePrivacy() },
-        onConfirmLiveTranscription = { confirmLiveTranscriptionPrivacy() },
-        onConfirmTts = { confirmTtsPrivacy() }
+        onConfirmImage = onConfirmImage,
+        onConfirmAudio = onConfirmAudio,
+        onConfirmAudioAnalysis = onConfirmAudioAnalysis,
+        onConfirmLiveVoice = onConfirmLiveVoice,
+        onConfirmLiveTranscription = onConfirmLiveTranscription,
+        onConfirmTts = onConfirmTts
     )
 
     RenameConversationDialog(
