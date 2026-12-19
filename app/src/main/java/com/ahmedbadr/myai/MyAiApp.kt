@@ -1744,162 +1744,55 @@ fun MyAiApp() {
                                 transcriptionFileName = null
                             }
                         )
-                        if (editingMessageId != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = {
-                                    val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                    scope.launch { imageStore.delete(discardedImages) }
-                                    editingMessageId = null
-                                    editingOriginalImageNames = emptySet()
-                                    draft = ""
-                                    selectedImages = emptyList()
-                                }) { Text("Cancel") }
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            tonalElevation = 2.dp
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Box {
-                                    Surface(
-                                        modifier = Modifier.size(42.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface
-                                    ) {
-                                        IconButton(
-                                            modifier = Modifier.fillMaxSize(),
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { composerToolsExpanded = true }
-                                        ) {
-                                            Text("＋", style = MaterialTheme.typography.titleLarge)
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = composerToolsExpanded,
-                                        onDismissRequest = { composerToolsExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Live transcription") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Live voice") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
-                                            }
-                                        )
-                                        if (selectedCapability.inputTypes.contains("image")) {
-                                            DropdownMenuItem(
-                                                text = { Text("Add image") },
-                                                enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                    liveSession == null && liveVoiceSession == null &&
-                                                    !isLiveVoiceConnecting &&
-                                                    selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
-                                                onClick = {
-                                                    composerToolsExpanded = false
-                                                    imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                                                }
-                                            )
-                                        }
-                                        DropdownMenuItem(
-                                            text = { Text("Audio to text") },
-                                            enabled = !isTranscribing && !isAnalyzingAudio && liveSession == null &&
-                                                liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                audioPicker.launch(arrayOf("audio/*"))
-                                            }
-                                        )
-                                    }
+                        ChatComposer(
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            selectedImages = selectedImages,
+                            isEditingMessage = editingMessageId != null,
+                            isSending = isSending,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            isLiveTranscriptionActive = liveSession != null,
+                            isLiveTranscriptionConnecting = isLiveConnecting,
+                            isLiveVoiceActive = liveVoiceSession != null,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            hasSelectedAccount = selectedAccountId != null,
+                            supportsImageInput = selectedCapability.inputTypes.contains("image"),
+                            hasCurrentModelSettings = currentModelSettings != null,
+                            isTtsBusy = ttsLoadingMessageId != null || ttsPlayingMessageId != null,
+                            isStreaming = isSending,
+                            composerToolsExpanded = composerToolsExpanded,
+                            onComposerToolsExpandedChange = { composerToolsExpanded = it },
+                            onCancelEditing = {
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
+                                editingMessageId = null
+                                editingOriginalImageNames = emptySet()
+                                draft = ""
+                                selectedImages = emptyList()
+                            },
+                            onStartLiveTranscription = {
+                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy()
+                                else showLivePrivacyDialog = true
+                            },
+                            onStartLiveVoice = {
+                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy()
+                                else showLiveVoicePrivacyDialog = true
+                            },
+                            onPickImage = {
+                                imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
+                            },
+                            onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                            onSend = {
+                                if (selectedImages.isNotEmpty()) {
+                                    if (privacyNoticePreference.suppressNotices) confirmImagePrivacy()
+                                    else showImagePrivacyDialog = true
+                                } else {
+                                    startSendingDraft()
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 5.dp, vertical = 8.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
-                                ) {
-                                    if (draft.isEmpty()) {
-                                        Text(
-                                            "Type your message...",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = draft,
-                                        onValueChange = { draft = it },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isSending && !isTranscribing &&
-                                            liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        minLines = 1,
-                                        maxLines = 5
-                                    )
-                                }
-                                Surface(
-                                    modifier = Modifier.size(44.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    IconButton(
-                                        modifier = Modifier.fillMaxSize(),
-                                        enabled = if (isSending) true else
-                                            (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null &&
-                                            currentModelSettings != null && !isTranscribing && !isAnalyzingAudio &&
-                                            liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                            !isLiveVoiceConnecting,
-                                        onClick = {
-                                            if (isSending) {
-                                                generationOwner.cancelGeneration()
-                                            } else if (selectedImages.isNotEmpty()) {
-                                                if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
-                                            } else {
-                                                startSendingDraft()
-                                            }
-                                        }
-                                    ) {
-                                        Text(
-                                            if (isSending) "■" else "↑",
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (isSending) {
-                            Text("Streaming response...", style = MaterialTheme.typography.labelSmall)
-                        }
+                            },
+                            onStopGeneration = { generationOwner.cancelGeneration() },
+                        )
                     }
                 }
             }
