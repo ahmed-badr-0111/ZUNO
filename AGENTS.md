@@ -19,9 +19,20 @@
   - When a change touches `MyAiDatabase.kt` (Room/migrations) or `ApiKeyVault.kt` (Android Keystore), rely on JVM tests + APK build, then note briefly that the user should verify on a real phone.
 - CI workflows: `.github/workflows/android-build.yml` and `.github/workflows/zuno-source-export.yml`.
 
+## CI Quota, Branching & Commit Hygiene
+- Always work on a dedicated feature branch; do not commit or push directly to `main` unless the user explicitly instructs otherwise.
+- The Android build workflow runs automatically for qualifying pull-request changes targeting `main`; it must NOT have an automatic `push` trigger. Do not add one without the user's explicit approval.
+- Treat a successful PR workflow run as the required CI verification for the change. Do not add a duplicate post-merge build solely to repeat checks already completed on the PR.
+- Keep `concurrency` enabled for the Android build workflow with `cancel-in-progress: true`, so newer updates supersede older runs for the same PR.
+- Manual `workflow_dispatch` is opt-in only. Never dispatch it unless the user explicitly asks in that turn; instrumentation additionally requires explicit `run_instrumentation=true` approval.
+- Batch all edits for a task into one atomic commit. Never update files one by one via per-file commits or GitHub API single-file edits, especially on `main` or an already-open PR.
+- Verify locally before opening a PR: run `gradle --no-daemon :app:testDebugUnitTest` and `gradle --no-daemon :app:assembleDebug`. Do not use GitHub Actions as a remote compiler loop.
+- Minimize pushes on an open PR: batch follow-up fixes into one commit and push once instead of pushing small tweaks file by file.
+- Docs/tracking files (`AGENTS.md`, `README.md`, `docs/**`) are excluded from Android build workflow path filters; doc-only commits should still include `[skip ci]` as an extra safeguard.
+
 ## Architecture & Security Invariants
 - Local-first app with no ZUNO backend. Never store API keys in Room, logs, commits, or chat. Keys live encrypted via AES-256-GCM in `noBackupFilesDir` backed by Android Keystore (`ApiKeyVault.kt`).
-- Never hardcode, print, or ask the user to paste raw signing keystores/passwords into chat. Keep signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEYSTORE_ALIAS`) out of untrusted/PR build paths when touching CI.
+- Never hardcode, print, or ask the user to paste raw signing keystores/passwords into chat. Keep signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`) out of untrusted/PR build paths when touching CI.
 - `SmartApiPool` is a local request scheduler, NOT a quota bypass.
 - Chat composer supports **image attachments only** (audio uses dedicated tools). Never build UI or claim PDF/video upload exists just because model metadata lists those modalities.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
