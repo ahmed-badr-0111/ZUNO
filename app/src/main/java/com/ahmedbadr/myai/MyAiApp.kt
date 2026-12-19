@@ -1552,25 +1552,16 @@ fun MyAiApp() {
                             onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
                         )
 
-                        if (selectedImages.isNotEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Images to send", style = MaterialTheme.typography.titleSmall)
-                                    selectedImages.forEachIndexed { index, image ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ImageAttachmentThumbnail(image, imageStore)
-                                            Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
-                                            TextButton(onClick = {
-                                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                                    scope.launch { imageStore.delete(listOf(image)) }
-                                                }
-                                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
-                                            }) { Text("Remove") }
-                                        }
-                                    }
+                        SelectedImagesPanel(
+                            images = selectedImages,
+                            imageStore = imageStore,
+                            onRemove = { index, image ->
+                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
+                                    scope.launch { imageStore.delete(listOf(image)) }
                                 }
+                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                             }
-                        }
+                        )
 
                         SelectedAudioPanel(
                             audioFile = selectedAudioFile,
