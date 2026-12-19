@@ -37,20 +37,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
-import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
-import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
-import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
-import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.launch
 
 @Composable
@@ -74,7 +70,6 @@ fun MyAiApp() {
     val conversationOutputFeature = featureGraph.conversationOutputFeature
     val liveVoiceFeature = featureGraph.liveVoiceFeature
     val ttsFeature = featureGraph.ttsFeature
-    val privacyConsentFeature = featureGraph.privacyConsentFeature
     val mediaPrivacyFeature = featureGraph.mediaPrivacyFeature
     val memoryFeature = featureGraph.memoryFeature
     val conversationPreferences = featureGraph.conversationPreferences
@@ -159,8 +154,6 @@ fun MyAiApp() {
     val generationErrorText by generationOwner.errorText
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    var accountMenuExpanded by remember { mutableStateOf(false) }
-    var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     val selectedImages = imageFeature.selectedImages
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
@@ -463,13 +456,6 @@ fun MyAiApp() {
         onConfirmLiveTranscription = ::confirmLiveTranscriptionPrivacy,
         onConfirmTts = ::confirmTtsPrivacy
     )
-}
-
-
-private fun formatBytes(size: Long): String = when {
-    size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
-    size >= 1024L -> "%.1f KB".format(size / 1024.0)
-    else -> "$size bytes"
 }
 
 
