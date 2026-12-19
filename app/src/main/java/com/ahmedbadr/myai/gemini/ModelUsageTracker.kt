@@ -58,7 +58,7 @@ class ModelUsageTracker(context: Context) {
         synchronized(SharedPreferencesMutationLocks.modelUsageTracker) {
             val keys = accountScopedPreferenceKeys(preferences.all.keys, "usage_", accountId)
             preferences.edit().also { editor ->
-                keys.forEach(editor::remove)
+                keys.forEach { key -> editor.remove(key) }
             }.apply()
         }
     }
