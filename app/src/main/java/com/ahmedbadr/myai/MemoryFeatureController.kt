@@ -24,20 +24,22 @@ internal class MemoryFeatureController(
     private val usageTracker: ModelUsageTracker,
     private val suggestionGenerator: MemorySuggestionGenerator = MemorySuggestionGenerator()
 ) {
-    var memoryEnabled by mutableStateOf(preferences.getBoolean(MEMORY_ENABLED_KEY, false))
-        private set
-    var suggestionsEnabled by mutableStateOf(preferences.getBoolean(MEMORY_SUGGESTIONS_ENABLED_KEY, true))
-        private set
+    private var memoryEnabledState by mutableStateOf(preferences.getBoolean(MEMORY_ENABLED_KEY, false))
+    val memoryEnabled: Boolean get() = memoryEnabledState
+
+    private var suggestionsEnabledState by mutableStateOf(preferences.getBoolean(MEMORY_SUGGESTIONS_ENABLED_KEY, true))
+    val suggestionsEnabled: Boolean get() = suggestionsEnabledState
+
     var status by mutableStateOf<String?>(null)
         private set
 
     fun setMemoryEnabled(enabled: Boolean) {
-        memoryEnabled = enabled
+        memoryEnabledState = enabled
         preferences.edit().putBoolean(MEMORY_ENABLED_KEY, enabled).apply()
     }
 
     fun setSuggestionsEnabled(enabled: Boolean) {
-        suggestionsEnabled = enabled
+        suggestionsEnabledState = enabled
         preferences.edit().putBoolean(MEMORY_SUGGESTIONS_ENABLED_KEY, enabled).apply()
     }
 
