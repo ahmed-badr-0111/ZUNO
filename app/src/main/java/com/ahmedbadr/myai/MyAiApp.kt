@@ -106,7 +106,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackupArchive
-import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.local.entity.MemoryEntity
@@ -115,11 +114,8 @@ import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
-import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
-import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
-import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
@@ -134,8 +130,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -189,6 +183,9 @@ fun MyAiApp() {
     }
     val privacyConsentFeature = remember(conversationPreferences) {
         PrivacyConsentFeatureController(conversationPreferences)
+    }
+    val mediaPrivacyFeature = remember(privacyConsentFeature, smartApiPool, accountRepository, usageTracker) {
+        MediaPrivacyFeatureController(privacyConsentFeature, smartApiPool, accountRepository, usageTracker)
     }
     val accounts by remember(localData) { localData.observeApiAccounts() }
         .collectAsState(initial = emptyList())
@@ -254,7 +251,6 @@ fun MyAiApp() {
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     val selectedImages = imageFeature.selectedImages
-    var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
     LaunchedEffect(localData) {
         conversationMaintenanceFeature.restoreArchivedConversations { message ->
@@ -476,96 +472,37 @@ fun MyAiApp() {
         )
     }
 
-    fun savePrivacyNoticeChoice() {
-        privacyConsentFeature.saveChoice()
-    }
-
     fun confirmImagePrivacy() {
-        savePrivacyNoticeChoice()
-        showImagePrivacyDialog = false
-        startSendingDraft()
+        mediaPrivacyFeature.confirmImagePrivacy(::startSendingDraft)
     }
 
     fun confirmAudioTranscriptionPrivacy() {
-        audioFeature.confirmTranscription(
-            accountId = selectedAccountId,
-            scope = scope,
-            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
-            runPooledRequest = { modelId, request ->
-                runPooledApiRequest(
-                    pool = smartApiPool,
-                    accounts = accounts,
-                    preferredAccountId = selectedAccountId,
-                    modelId = modelId,
-                    accountRepository = accountRepository,
-                    usageTracker = usageTracker,
-                    request = request
-                ).first
-            }
-        )
+        mediaPrivacyFeature.confirmAudioTranscriptionPrivacy(audioFeature, selectedAccountId, accounts, scope)
     }
 
     fun confirmAudioAnalysisPrivacy() {
-        audioFeature.confirmAnalysis(
-            accountId = selectedAccountId,
-            instruction = audioInstruction,
-            scope = scope,
-            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
-            runPooledRequest = { modelId, request ->
-                runPooledApiRequest(
-                    pool = smartApiPool,
-                    accounts = accounts,
-                    preferredAccountId = selectedAccountId,
-                    modelId = modelId,
-                    accountRepository = accountRepository,
-                    usageTracker = usageTracker,
-                    request = request
-                ).first
-            }
-        )
+        mediaPrivacyFeature.confirmAudioAnalysisPrivacy(audioFeature, selectedAccountId, accounts, audioInstruction, scope)
     }
 
     fun confirmLiveVoicePrivacy() {
-        liveVoiceFeature.confirmPrivacy(
-            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
-            hasMicrophonePermission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-            requestMicrophonePermission = {
-                liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        )
+        mediaPrivacyFeature.confirmLiveVoicePrivacy(
+            liveVoiceFeature,
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) { liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
     }
 
     fun confirmLiveTranscriptionPrivacy() {
-        liveTranscriptionFeature.confirmPrivacy(
-            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
-            requestMicrophonePermission = {
-                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    liveTranscriptionFeature.onMicrophonePermissionResult(granted = true)
-                } else {
-                    microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
+        mediaPrivacyFeature.confirmLiveTranscriptionPrivacy(liveTranscriptionFeature) {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                liveTranscriptionFeature.onMicrophonePermissionResult(granted = true)
+            } else {
+                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
-        )
+        }
     }
 
     fun confirmTtsPrivacy() {
-        val accountId = selectedAccountId
-        ttsFeature.confirmPrivacy(
-            accountId = accountId,
-            scope = scope,
-            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
-            runPooledRequest = { preferredAccountId, modelId, request ->
-                runPooledApiRequest(
-                    pool = smartApiPool,
-                    accounts = accounts,
-                    preferredAccountId = preferredAccountId,
-                    modelId = modelId,
-                    accountRepository = accountRepository,
-                    usageTracker = usageTracker,
-                    request = request
-                ).first
-            }
-        )
+        mediaPrivacyFeature.confirmTtsPrivacy(ttsFeature, selectedAccountId, accounts, scope)
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
@@ -784,7 +721,7 @@ fun MyAiApp() {
                             onReadAloud = { message ->
                                 ttsFeature.requestReadAloud(
                                     message = message,
-                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
+                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmTtsPrivacy
                                 )
                             },
@@ -825,11 +762,11 @@ fun MyAiApp() {
                             isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                             onTranscribe = {
-                                if (privacyConsentFeature.suppressNotices) confirmAudioTranscriptionPrivacy()
+                                if (mediaPrivacyFeature.suppressNotices) confirmAudioTranscriptionPrivacy()
                                 else audioFeature.showTranscriptionPrivacyDialog = true
                             },
                             onAnalyze = {
-                                if (privacyConsentFeature.suppressNotices) confirmAudioAnalysisPrivacy()
+                                if (mediaPrivacyFeature.suppressNotices) confirmAudioAnalysisPrivacy()
                                 else audioFeature.showAnalysisPrivacyDialog = true
                             },
                             onRemove = { audioFeature.removeSelectedAudio() }
@@ -935,13 +872,13 @@ fun MyAiApp() {
                             onCancelEditing = { composerFeature.cancelEditing(scope) },
                             onStartLiveTranscription = {
                                 liveTranscriptionFeature.requestStart(
-                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
+                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmLiveTranscriptionPrivacy
                                 )
                             },
                             onStartLiveVoice = {
                                 liveVoiceFeature.requestStart(
-                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
+                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmLiveVoicePrivacy
                                 )
                             },
@@ -951,8 +888,8 @@ fun MyAiApp() {
                             onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                             onSend = {
                                 if (selectedImages.isNotEmpty()) {
-                                    if (privacyConsentFeature.suppressNotices) confirmImagePrivacy()
-                                    else showImagePrivacyDialog = true
+                                    if (mediaPrivacyFeature.suppressNotices) confirmImagePrivacy()
+                                    else mediaPrivacyFeature.requestImagePrivacyDialog()
                                 } else {
                                     startSendingDraft()
                                 }
@@ -967,23 +904,20 @@ fun MyAiApp() {
     }
 
     MediaPrivacyDialogs(
-        showImagePrivacyDialog = showImagePrivacyDialog,
+        showImagePrivacyDialog = mediaPrivacyFeature.showImagePrivacyDialog,
         showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
         showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
         showLiveVoicePrivacyDialog = liveVoiceFeature.showPrivacyDialog,
         showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
         showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
-        dontShowAgainChecked = privacyConsentFeature.dontShowAgainChecked,
-        onDontShowAgainCheckedChange = privacyConsentFeature::setDontShowAgainChecked,
-        onDismissImage = { showImagePrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
-        onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
-        onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
-        onDismissLiveVoice = { liveVoiceFeature.dismissPrivacyDialog(); privacyConsentFeature.resetCheckbox() },
-        onDismissLiveTranscription = { liveTranscriptionFeature.dismissPrivacyDialog(); privacyConsentFeature.resetCheckbox() },
-        onDismissTts = {
-            ttsFeature.dismissPrivacyDialog()
-            privacyConsentFeature.resetCheckbox()
-        },
+        dontShowAgainChecked = mediaPrivacyFeature.dontShowAgainChecked,
+        onDontShowAgainCheckedChange = mediaPrivacyFeature::setDontShowAgainChecked,
+        onDismissImage = { mediaPrivacyFeature.dismissImagePrivacyDialog() },
+        onDismissAudio = { mediaPrivacyFeature.dismissAudioTranscriptionPrivacy(audioFeature) },
+        onDismissAudioAnalysis = { mediaPrivacyFeature.dismissAudioAnalysisPrivacy(audioFeature) },
+        onDismissLiveVoice = { mediaPrivacyFeature.dismissLiveVoicePrivacy(liveVoiceFeature) },
+        onDismissLiveTranscription = { mediaPrivacyFeature.dismissLiveTranscriptionPrivacy(liveTranscriptionFeature) },
+        onDismissTts = { mediaPrivacyFeature.dismissTtsPrivacy(ttsFeature) },
         onConfirmImage = { confirmImagePrivacy() },
         onConfirmAudio = { confirmAudioTranscriptionPrivacy() },
         onConfirmAudioAnalysis = { confirmAudioAnalysisPrivacy() },
@@ -1072,70 +1006,6 @@ private fun formatBytes(size: Long): String = when {
     size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
     size >= 1024L -> "%.1f KB".format(size / 1024.0)
     else -> "$size bytes"
-}
-
-
-
-private suspend fun <T> runPooledApiRequest(
-    pool: SmartApiPool,
-    accounts: List<ApiAccountEntity>,
-    preferredAccountId: String?,
-    modelId: String,
-    accountRepository: SecureApiAccountRepository,
-    usageTracker: ModelUsageTracker,
-    request: suspend (ByteArray, () -> Unit) -> T
-): Pair<T, String> {
-    val candidates = pool.candidates(accounts, modelId, preferredAccountId)
-    if (candidates.isEmpty()) {
-        throw IllegalStateException("All API accounts are cooling down or unavailable for $modelId. Please wait and try again.")
-    }
-    var lastError: Exception? = null
-    for (account in candidates) {
-        val apiKey = try {
-            accountRepository.readApiKey(account.id)
-        } catch (error: Exception) {
-            if (!isRecoverableApiKeyReadFailure(error)) {
-                throw error
-            }
-            lastError = error
-            continue
-        }
-        var requestRecorded = false
-        val onRequest = {
-            if (!requestRecorded) {
-                usageTracker.recordRequest(account.id, modelId)
-                requestRecorded = true
-            }
-        }
-        try {
-            pool.recordAttempt(account.id, modelId)
-            val result = request(apiKey, onRequest)
-            pool.recordSuccess(account.id, modelId)
-            return result to account.id
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            val status = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.httpStatus
-                is GeminiTtsException -> error.httpStatus
-                is GeminiApiException -> error.httpStatus
-                else -> null
-            }
-            val retryAfter = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.retryAfterSeconds
-                is GeminiTtsException -> error.retryAfterSeconds
-                is GeminiApiException -> error.retryAfterSeconds
-                else -> null
-            }
-            if (status == null) throw error
-            pool.recordFailure(account.id, modelId, status, retryAfter)
-            if (status !in setOf(401, 403, 429, 500, 502, 503, 504)) throw error
-            lastError = error
-        } finally {
-            apiKey.fill(0)
-        }
-    }
-    throw (lastError ?: IllegalStateException("No eligible API account is available."))
 }
 
 
