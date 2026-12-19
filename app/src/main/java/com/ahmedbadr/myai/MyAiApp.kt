@@ -2002,133 +2002,32 @@ fun MyAiApp() {
         }
     }
 
-    if (showImagePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Send images to Google Gemini?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmImagePrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showAudioPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Upload audio to Google?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmAudioTranscriptionPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showAudioAnalysisPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Upload audio for AI analysis?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID))
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmAudioAnalysisPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showLiveVoicePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            containerColor = Color(0xFF080B12),
-            titleContentColor = Color(0xFFEAF2FF),
-            textContentColor = Color(0xFFB9CBE0),
-            iconContentColor = Color(0xFF38B6FF),
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Start live voice conversation?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmLiveVoicePrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
-        )
-    }
-
-    if (showLivePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            containerColor = Color(0xFF080B12),
-            titleContentColor = Color(0xFFEAF2FF),
-            textContentColor = Color(0xFFB9CBE0),
-            iconContentColor = Color(0xFF38B6FF),
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Start live transcription?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmLiveTranscriptionPrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
-        )
-    }
-
-    if (showTtsPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showTtsPrivacyDialog = false
-                pendingTtsMessage = null
-                dontShowPrivacyAgainChecked = false
-            },
-            title = { Text("Generate speech for this reply?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected assistant reply will be sent to Google Gemini TTS to create audio. Your project dashboard previously showed a limit of 10 TTS requests per day. Free Tier content may be used by Google to improve its products. The generated WAV is kept temporarily in app cache and deleted after playback or when you stop it. Continue only if you are comfortable sharing this reply.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmTtsPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showTtsPrivacyDialog = false
-                    pendingTtsMessage = null
-                    dontShowPrivacyAgainChecked = false
-                }) { Text("Cancel") }
-            }
-        )
-    }
+    MediaPrivacyDialogs(
+        showImagePrivacyDialog = showImagePrivacyDialog,
+        showAudioPrivacyDialog = showAudioPrivacyDialog,
+        showAudioAnalysisPrivacyDialog = showAudioAnalysisPrivacyDialog,
+        showLiveVoicePrivacyDialog = showLiveVoicePrivacyDialog,
+        showLiveTranscriptionPrivacyDialog = showLivePrivacyDialog,
+        showTtsPrivacyDialog = showTtsPrivacyDialog,
+        dontShowAgainChecked = dontShowPrivacyAgainChecked,
+        onDontShowAgainCheckedChange = { dontShowPrivacyAgainChecked = it },
+        onDismissImage = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissAudio = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissAudioAnalysis = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissLiveVoice = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissLiveTranscription = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissTts = {
+            showTtsPrivacyDialog = false
+            pendingTtsMessage = null
+            dontShowPrivacyAgainChecked = false
+        },
+        onConfirmImage = { confirmImagePrivacy() },
+        onConfirmAudio = { confirmAudioTranscriptionPrivacy() },
+        onConfirmAudioAnalysis = { confirmAudioAnalysisPrivacy() },
+        onConfirmLiveVoice = { confirmLiveVoicePrivacy() },
+        onConfirmLiveTranscription = { confirmLiveTranscriptionPrivacy() },
+        onConfirmTts = { confirmTtsPrivacy() }
+    )
 
     RenameConversationDialog(
         visible = showRenameConversationDialog,
