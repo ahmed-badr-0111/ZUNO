@@ -1747,7 +1747,6 @@ fun MyAiApp() {
                             draft = draft,
                             onDraftChange = { draft = it },
                             selectedImages = selectedImages,
-                            imageStore = imageStore,
                             isEditingMessage = editingMessageId != null,
                             isSending = isSending,
                             isTranscribing = isTranscribing,
@@ -1792,7 +1791,6 @@ fun MyAiApp() {
                                 }
                             },
                             onStopGeneration = { generationOwner.cancelGeneration() },
-                            formatBytes = ::formatBytes
                         )
                     }
                 }

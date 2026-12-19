@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Card
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
+import com.ahmedbadr.myai.gemini.StoredGeminiImage
 
 @Composable
 internal fun ChatComposer(
@@ -53,7 +54,6 @@ internal fun ChatComposer(
     onPickAudio: () -> Unit,
     onSend: () -> Unit,
     onStopGeneration: () -> Unit,
-    formatBytes: (Long) -> String
 ) {
     if (isEditingMessage) {
         Row(
