@@ -38,8 +38,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.ahmedbadr.myai.data.local.MyAiDatabase
-import com.ahmedbadr.myai.data.local.entity.ConversationEntity
-import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
@@ -52,7 +50,6 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.security.ApiKeyVault
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,13 +77,6 @@ fun MyAiApp() {
     val mediaPrivacyFeature = featureGraph.mediaPrivacyFeature
     val memoryFeature = featureGraph.memoryFeature
     val conversationPreferences = featureGraph.conversationPreferences
-    val conversations by remember(localData) { localData.observeConversations() }
-        .collectAsState(initial = null as List<ConversationEntity>?)
-    val conversationList = conversations.orEmpty()
-    val accounts by remember(localData) { localData.observeApiAccounts() }
-        .collectAsState(initial = emptyList())
-    val memories by remember(localData) { localData.observeMemories() }
-        .collectAsState(initial = emptyList())
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
@@ -121,6 +111,17 @@ fun MyAiApp() {
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    val conversationRuntime = rememberConversationRuntimeState(
+        localData = localData,
+        maintenanceFeature = conversationMaintenanceFeature,
+        selectedConversationId = selectedConversationId,
+        selectedAccountId = selectedAccountId,
+        onSelectedAccountChange = { selectedAccountId = it }
+    )
+    val conversationList = conversationRuntime.conversations
+    val accounts = conversationRuntime.accounts
+    val memories = conversationRuntime.memories
+    val messages = conversationRuntime.messages
     var smartApiPoolEnabled by remember(smartApiPool) { mutableStateOf(smartApiPool.isEnabled) }
     // Keep the last explicitly selected chat model across process death and app restarts.
     val modelSelectionFeature = remember(conversationPreferences) {
@@ -144,11 +145,6 @@ fun MyAiApp() {
     var modelMenuExpanded by remember { mutableStateOf(false) }
     val selectedImages = imageFeature.selectedImages
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
-    LaunchedEffect(localData) {
-        conversationMaintenanceFeature.restoreArchivedConversations { message ->
-            errorText = message
-        }
-    }
     val scope = rememberCoroutineScope()
     val appPlatformRequests = remember { AppPlatformRequests() }
     AppPlatformRuntimeHost(
@@ -185,33 +181,6 @@ fun MyAiApp() {
 
 
 
-    val titleEligibleConversationIds = remember(conversations) {
-        conversationMaintenanceFeature.titleEligibleConversationIds(conversationList)
-    }
-    LaunchedEffect(titleEligibleConversationIds) {
-        conversationMaintenanceFeature.ensureGeneratedTitles(titleEligibleConversationIds)
-    }
-
-    LaunchedEffect(conversations != null) {
-        if (conversations != null) {
-            conversationMaintenanceFeature.cleanupOrphanedImages()
-        }
-    }
-    LaunchedEffect(accounts) {
-        if (selectedAccountId == null) {
-            selectedAccountId = accounts.firstOrNull { it.isDefault }?.id
-                ?: accounts.firstOrNull()?.id
-        } else if (accounts.none { it.id == selectedAccountId }) {
-            selectedAccountId = accounts.firstOrNull { it.isDefault }?.id
-                ?: accounts.firstOrNull()?.id
-        }
-    }
-
-    val messagesFlow = remember(localData, selectedConversationId) {
-        selectedConversationId?.let { localData.observeMessages(it) }
-            ?: flowOf(emptyList<MessageEntity>())
-    }
-    val messages by messagesFlow.collectAsState(initial = emptyList())
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
