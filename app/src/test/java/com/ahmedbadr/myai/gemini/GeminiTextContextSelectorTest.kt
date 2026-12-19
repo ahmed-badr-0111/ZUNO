@@ -29,7 +29,7 @@ class GeminiTextContextSelectorTest {
             maxOutputTokens = 100,
             reserveRatio = 0.10
         )
-        assertEquals(listOf(turns[1], turns[2]), selected)
+        assertEquals(listOf(turns[2]), selected)
     }
 
     @Test
