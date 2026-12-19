@@ -1,0 +1,146 @@
+package com.ahmedbadr.myai
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
+import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
+import com.ahmedbadr.myai.gemini.GeminiApiException
+import com.ahmedbadr.myai.gemini.GeminiTtsException
+import com.ahmedbadr.myai.gemini.ModelGenerationSettings
+import com.ahmedbadr.myai.gemini.ModelUsageTracker
+import com.ahmedbadr.myai.gemini.SmartApiPool
+import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
+import kotlinx.coroutines.CancellationException
+
+internal data class AudioFileSelection(val uri: Uri, val name: String, val mimeType: String, val size: Long)
+
+internal fun readAudioMetadata(context: android.content.Context, uri: Uri): AudioFileSelection? {
+    var name = "audio-file"
+    var size = -1L
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
+            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+        }
+    }
+    val mime = context.contentResolver.getType(uri) ?: return null
+    if (size <= 0L) return null
+    return AudioFileSelection(uri, name, mime, size)
+}
+
+internal fun formatBytes(size: Long): String = when {
+    size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
+    size >= 1024L -> "%.1f KB".format(size / 1024.0)
+    else -> "$size bytes"
+}
+
+internal data class RetryContext(
+    val conversationId: String,
+    val accountId: String,
+    val modelId: String,
+    val message: String,
+    val settings: ModelGenerationSettings,
+    val attachmentsJson: String? = null
+)
+
+
+internal suspend fun <T> runPooledApiRequest(
+    pool: SmartApiPool,
+    accounts: List<ApiAccountEntity>,
+    preferredAccountId: String?,
+    modelId: String,
+    accountRepository: SecureApiAccountRepository,
+    usageTracker: ModelUsageTracker,
+    request: suspend (ByteArray, () -> Unit) -> T
+): Pair<T, String> {
+    val candidates = pool.candidates(accounts, modelId, preferredAccountId)
+    if (candidates.isEmpty()) {
+        throw IllegalStateException("All API accounts are cooling down or unavailable for $modelId. Please wait and try again.")
+    }
+    var lastError: Exception? = null
+    for (account in candidates) {
+        val apiKey = try {
+            accountRepository.readApiKey(account.id)
+        } catch (error: Exception) {
+            if (!isRecoverableApiKeyReadFailure(error)) {
+                throw error
+            }
+            lastError = error
+            continue
+        }
+        var requestRecorded = false
+        val onRequest = {
+            if (!requestRecorded) {
+                usageTracker.recordRequest(account.id, modelId)
+                requestRecorded = true
+            }
+        }
+        try {
+            pool.recordAttempt(account.id, modelId)
+            val result = request(apiKey, onRequest)
+            pool.recordSuccess(account.id, modelId)
+            return result to account.id
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val status = when (error) {
+                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.httpStatus
+                is GeminiTtsException -> error.httpStatus
+                is GeminiApiException -> error.httpStatus
+                else -> null
+            }
+            val retryAfter = when (error) {
+                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.retryAfterSeconds
+                is GeminiTtsException -> error.retryAfterSeconds
+                is GeminiApiException -> error.retryAfterSeconds
+                else -> null
+            }
+            if (status == null) throw error
+            pool.recordFailure(account.id, modelId, status, retryAfter)
+            if (status !in setOf(401, 403, 429, 500, 502, 503, 504)) throw error
+            lastError = error
+        } finally {
+            apiKey.fill(0)
+        }
+    }
+    throw (lastError ?: IllegalStateException("No eligible API account is available."))
+}
+
+internal fun explainGeminiError(error: Exception): String {
+    val raw = error.message.orEmpty()
+    val normalized = raw.lowercase()
+    return when {
+        error is GeminiApiException && error.httpStatus == 429 ->
+            "Gemini usage limit or request-rate limit reached. Check this model's quota, then retry later."
+        error is GeminiApiException && error.httpStatus == 503 ->
+            "Gemini is temporarily overloaded. Your partial response is kept here; please retry shortly."
+        error is GeminiApiException && error.httpStatus in 500..599 ->
+            "Gemini is temporarily unavailable (HTTP ${error.httpStatus}). Your partial response is kept here; please retry."
+        error is GeminiApiException && error.httpStatus == 401 ->
+            "Gemini rejected the API key (HTTP 401). Check the API account in Settings."
+        error is GeminiApiException && error.httpStatus == 403 ->
+            "Gemini denied this request (HTTP 403). Check API access, model availability, and project restrictions."
+        "high demand" in normalized || "overloaded" in normalized ->
+            "Gemini is currently experiencing high demand. Your partial response is kept here; please retry shortly."
+        "unable to resolve host" in normalized || "timeout" in normalized || "network" in normalized ->
+            "Network connection problem. Your partial response is kept here; check your connection and retry."
+        else -> raw.ifBlank { "Unable to complete the Gemini response. Your partial response is kept here; please retry." }
+    }
+}
+
+
+internal fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (true) {
+        if (current is Activity) return current
+        val wrapper = current as? ContextWrapper ?: return null
+        val next = wrapper.baseContext
+        if (next === current) return null
+        current = next
+    }
+}
