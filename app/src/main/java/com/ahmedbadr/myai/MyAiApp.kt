@@ -215,6 +215,9 @@ fun MyAiApp() {
             }
         })[GenerationViewModel::class.java]
     }
+    val retryFeature = remember(localData, imageStore, generationOwner) {
+        MessageRetryFeatureController(localData, imageStore, generationOwner)
+    }
 
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
@@ -639,58 +642,26 @@ fun MyAiApp() {
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
-        val accountId = selectedAccountId ?: return
-        if (isSending || selectedConversationId != userMessage.conversationId) return
-        // Regeneration always targets the model currently selected by the user.
-        // Decode the original snapshot against that model so compatible original settings survive,
-        // while unsupported options fall back to the selected model's safe defaults.
-        val modelId = selectedModelId
-        val settings = userMessage.generationSettingsJson?.let { ModelSettingsCodec.decode(modelId, it) }
-            ?: currentModelSettings ?: ModelCapabilityRegistry.defaultSettings(modelId)
-        generationOwner.launch {
-            try {
-                val removed = localData.deleteMessagesAfter(userMessage.id)
-                val stillReferencedNames = localData.observeMessages(userMessage.conversationId).first().flatMap { stored ->
-                    stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                }.map { it.fileName }.toSet()
-                val orphanedImages = removed.flatMap { stored ->
-                    stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                }.filterNot { it.fileName in stillReferencedNames }
-                imageStore.delete(orphanedImages.distinctBy { it.fileName })
-                val retry = RetryContext(
-                    conversationId = userMessage.conversationId,
-                    accountId = accountId,
-                    modelId = modelId,
-                    message = userMessage.content,
-                    settings = settings,
-                    attachmentsJson = userMessage.attachmentsJson
-                )
-                retryContext = retry
-                errorText = null
-                startStreaming(retry, retry = false, existingMessage = true)
-            } catch (error: Exception) {
-                errorText = error.message ?: "Unable to regenerate this response."
-            }
-        }
+        retryFeature.regenerate(
+            userMessage = userMessage,
+            accountId = selectedAccountId,
+            isSending = isSending,
+            selectedConversationId = selectedConversationId,
+            selectedModelId = selectedModelId,
+            currentModelSettings = currentModelSettings,
+            onStartStreaming = ::startStreaming
+        )
     }
 
     fun retryInterruptedMessage(userMessage: MessageEntity) {
-        val accountId = selectedAccountId ?: return
-        if (isSending || selectedConversationId != userMessage.conversationId) return
-        val modelId = userMessage.modelId
-            ?.takeIf { ModelCapabilityRegistry.find(it) != null }
-            ?: selectedModelId
-        val retry = RetryContext(
-            conversationId = userMessage.conversationId,
-            accountId = accountId,
-            modelId = modelId,
-            message = userMessage.content,
-            settings = ModelSettingsCodec.decode(modelId, userMessage.generationSettingsJson),
-            attachmentsJson = userMessage.attachmentsJson
+        retryFeature.retryInterruptedMessage(
+            userMessage = userMessage,
+            accountId = selectedAccountId,
+            isSending = isSending,
+            selectedConversationId = selectedConversationId,
+            selectedModelId = selectedModelId,
+            onStartStreaming = ::startStreaming
         )
-        retryContext = retry
-        errorText = null
-        startStreaming(retry, retry = true)
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -911,9 +882,9 @@ fun MyAiApp() {
                             partialSaved = partialSaved,
                             ttsError = ttsFeature.errorMessage,
                             generationErrorText = generationErrorText,
-                            errorText = errorText,
+                            errorText = retryFeature.errorText ?: errorText,
                             onSavePartial = { generationOwner.savePartialResponse() },
-                            onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
+                            onRetry = { retryFeature.retryLastGeneration(::startStreaming) }
                         )
 
                         SelectedImagesPanel(
