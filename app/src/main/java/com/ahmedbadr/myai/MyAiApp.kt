@@ -525,250 +525,98 @@ fun MyAiApp() {
                         memoryFeature = memoryFeature
                     )
                 } else {
-                    Column(
+                    ChatWorkspaceHost(
+                        hasSelectedAccount = selectedAccountId != null,
                         modifier = Modifier.fillMaxSize()
                             .padding(innerPadding)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ChatScreenHeader(
-                            hasSelectedAccount = selectedAccountId != null,
-                            selectedModelId = selectedModelId,
-                            modelMenuExpanded = modelMenuExpanded,
-                            onModelMenuExpandedChange = { modelMenuExpanded = it },
-                            onModelSelected = {
-                                modelSelectionFeature.select(it)
-                                modelMenuExpanded = false
-                            },
-                            backupStatus = backupFeature.status,
-                            hasApiAccounts = accounts.isNotEmpty(),
-                            isSending = isSending,
-                            isPreparingSend = composerFeature.isPreparingSend,
-                            isTranscribing = audioFeature.isTranscribing,
-                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            hasLiveVoiceSession = liveVoiceFeature.session != null,
-                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
-                            onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onOpenSettings = { showSettings = true }
-                        )
-
-                        InterruptedResponseNotice(
-                            visible = !isSending && interruptedUserMessage != null &&
-                                retryContext?.conversationId != interruptedUserMessage.conversationId,
-                            canRetry = selectedAccountId != null && !isSending,
-                            onRetry = { interruptedUserMessage?.let(::retryInterruptedMessage) }
-                        )
-
-                        ChatMessagesList(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            messages = messages,
-                            selectedConversationId = selectedConversationId,
-                            streamingText = streamingText,
-                            isSending = isSending,
-                            partialSaved = partialSaved,
-                            listState = listState,
-                            imageStore = imageStore,
-                            hasSelectedAccount = selectedAccountId != null,
-                            isTranscribing = audioFeature.isTranscribing,
-                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            liveVoiceSession = liveVoiceFeature.session,
-                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
-                            ttsLoadingMessageId = ttsFeature.loadingMessageId,
-                            ttsPlayingMessageId = ttsFeature.playingMessageId,
-                            onCopy = { copiedText ->
-                                clipboardManager.setText(AnnotatedString(copiedText))
-                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                            },
-                            onEdit = { message ->
-                                composerFeature.beginEditing(message, scope)
-                            },
-                            onRegenerate = { userMessage -> startRegenerating(userMessage) },
-                            onShare = { sharedText ->
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, sharedText)
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share message"))
-                            },
-                            onReadAloud = { message ->
-                                ttsFeature.requestReadAloud(
-                                    message = message,
-                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
-                                    onConfirmWithoutDialog = ::confirmTtsPrivacy
-                                )
-                            },
-                            onStopSpeech = { ttsFeature.stopSpeech() }
-                        )
-
-                        ChatGenerationFeedback(
-                            showRetryActions = !isSending && retryContext != null &&
-                                (generationErrorText != null || errorText != null),
-                            hasPartialResponse = streamingText.isNotBlank(),
-                            partialSaved = partialSaved,
-                            ttsError = ttsFeature.errorMessage,
-                            generationErrorText = generationErrorText,
-                            errorText = retryFeature.errorText ?: errorText,
-                            onSavePartial = { generationOwner.savePartialResponse() },
-                            onRetry = { retryFeature.retryLastGeneration(::startStreaming) }
-                        )
-
-                        SelectedImagesPanel(
-                            images = selectedImages,
-                            imageStore = imageStore,
-                            onRemove = { index, _ ->
-                                val removedImages = imageFeature.removeImage(index)
-                                if (removedImages.isNotEmpty()) {
-                                    scope.launch { imageStore.delete(removedImages) }
-                                }
+                        selectedModelId = selectedModelId,
+                        modelMenuExpanded = modelMenuExpanded,
+                        onModelMenuExpandedChange = { modelMenuExpanded = it },
+                        onModelSelected = {
+                            modelSelectionFeature.select(it)
+                            modelMenuExpanded = false
+                        },
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onOpenSettings = { showSettings = true },
+                        backupFeature = backupFeature,
+                        accounts = accounts,
+                        isSending = isSending,
+                        composerFeature = composerFeature,
+                        audioFeature = audioFeature,
+                        liveVoiceFeature = liveVoiceFeature,
+                        interruptedNoticeVisible = !isSending && interruptedUserMessage != null &&
+                            retryContext?.conversationId != interruptedUserMessage.conversationId,
+                        canRetryInterrupted = selectedAccountId != null && !isSending,
+                        onRetryInterrupted = { interruptedUserMessage?.let(::retryInterruptedMessage) },
+                        messages = messages,
+                        selectedConversationId = selectedConversationId,
+                        streamingText = streamingText,
+                        partialSaved = partialSaved,
+                        listState = listState,
+                        imageStore = imageStore,
+                        ttsFeature = ttsFeature,
+                        mediaPrivacyFeature = mediaPrivacyFeature,
+                        onConfirmTtsPrivacy = ::confirmTtsPrivacy,
+                        generationRetryVisible = !isSending && retryContext != null &&
+                            (generationErrorText != null || errorText != null),
+                        generationErrorText = generationErrorText,
+                        errorText = retryFeature.errorText ?: errorText,
+                        onSavePartial = { generationOwner.savePartialResponse() },
+                        onRetryGeneration = { retryFeature.retryLastGeneration(::startStreaming) },
+                        selectedImages = selectedImages,
+                        imageFeature = imageFeature,
+                        scope = scope,
+                        audioInstruction = audioInstruction,
+                        onAudioInstructionChange = {
+                            audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS)
+                        },
+                        onConfirmAudioTranscriptionPrivacy = ::confirmAudioTranscriptionPrivacy,
+                        onConfirmAudioAnalysisPrivacy = ::confirmAudioAnalysisPrivacy,
+                        conversationOutputFeature = conversationOutputFeature,
+                        liveTranscriptionFeature = liveTranscriptionFeature,
+                        onSelectedConversationChange = { selectedConversationId = it },
+                        onPickImage = {
+                            imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
+                        },
+                        onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                        onSend = {
+                            if (selectedImages.isNotEmpty()) {
+                                if (mediaPrivacyFeature.suppressNotices) confirmImagePrivacy()
+                                else mediaPrivacyFeature.requestImagePrivacyDialog()
+                            } else {
+                                startSendingDraft()
                             }
-                        )
-
-                        SelectedAudioPanel(
-                            audioFile = audioFeature.selectedAudioFile,
-                            audioInstruction = audioInstruction,
-                            isTranscribing = audioFeature.isTranscribing,
-                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            isSending = isSending,
-                            hasSelectedAccount = selectedAccountId != null,
-                            isLiveVoiceActive = liveVoiceFeature.session != null,
-                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
-                            onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
-                            onTranscribe = {
-                                if (mediaPrivacyFeature.suppressNotices) confirmAudioTranscriptionPrivacy()
-                                else audioFeature.showTranscriptionPrivacyDialog = true
-                            },
-                            onAnalyze = {
-                                if (mediaPrivacyFeature.suppressNotices) confirmAudioAnalysisPrivacy()
-                                else audioFeature.showAnalysisPrivacyDialog = true
-                            },
-                            onRemove = { audioFeature.removeSelectedAudio() }
-                        )
-                        AudioAnalysisResultPanel(
-                            isTranscribing = audioFeature.isTranscribing,
-                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            errorMessage = audioFeature.audioAnalysisError,
-                            result = audioFeature.audioAnalysisResult,
-                            isSending = isSending,
-                            onAddToChat = { result ->
-                                conversationOutputFeature.addAudioAnalysisResult(
-                                    result = result,
-                                    instruction = audioInstruction,
-                                    fileName = audioFeature.transcriptionFileName
-                                        ?: audioFeature.selectedAudioFile?.name
-                                        ?: "recording",
-                                    selectedConversationId = selectedConversationId,
-                                    selectedModelId = selectedModelId,
-                                    scope = scope,
-                                    onConversationSelected = { selectedConversationId = it }
-                                )
-                            },
-                            onDiscard = { audioFeature.clearAudioAnalysisResult() }
-                        )
-                        LiveTranscriptionPanel(
-                            isVisible = liveTranscriptionFeature.isVisible,
-                            isActive = liveTranscriptionFeature.session != null,
-                            isConnecting = liveTranscriptionFeature.isConnecting,
-                            isTranscribing = liveTranscriptionFeature.isTranscribing,
-                            languageCode = liveTranscriptionFeature.languageCode,
-                            interimText = liveTranscriptionFeature.interimText,
-                            transcript = liveTranscriptionFeature.transcript,
-                            diagnostic = liveTranscriptionFeature.diagnostic,
-                            errorMessage = liveTranscriptionFeature.errorMessage,
-                            isSending = isSending,
-                            onStop = { liveTranscriptionFeature.stopSession() },
-                            onAddToChat = { transcript ->
-                                conversationOutputFeature.addLiveTranscript(
-                                    transcript = transcript,
-                                    selectedConversationId = selectedConversationId,
-                                    selectedModelId = selectedModelId,
-                                    scope = scope,
-                                    onConversationSelected = { selectedConversationId = it }
-                                )
-                            },
-                            onDiscard = { liveTranscriptionFeature.clearTranscript() }
-                        )
-                        LiveVoicePanel(
-                            isVisible = liveVoiceFeature.session != null || liveVoiceFeature.inputText.isNotBlank() ||
-                                liveVoiceFeature.assistantText.isNotBlank() || liveVoiceFeature.errorMessage != null,
-                            isConnecting = liveVoiceFeature.isConnecting,
-                            status = liveVoiceFeature.status,
-                            isMuted = liveVoiceFeature.isMuted,
-                            interimInput = liveVoiceFeature.inputInterim,
-                            inputText = liveVoiceFeature.inputText,
-                            assistantText = liveVoiceFeature.assistantText,
-                            errorMessage = liveVoiceFeature.errorMessage,
-                            isActive = liveVoiceFeature.session != null,
-                            onToggleMute = {
-                                liveVoiceFeature.toggleMute()
-                            },
-                            onEndCall = { liveVoiceFeature.stopSession() }
-                        )
-                        TranscriptionPreviewPanel(
-                            errorMessage = audioFeature.transcriptionError,
-                            transcript = audioFeature.transcriptionResult,
-                            isSending = isSending,
-                            isTranscribing = audioFeature.isTranscribing,
-                            onAddToChat = { transcript ->
-                                conversationOutputFeature.addTranscriptionResult(
-                                    transcript = transcript,
-                                    fileName = audioFeature.transcriptionFileName ?: "audio file",
-                                    selectedConversationId = selectedConversationId,
-                                    selectedModelId = selectedModelId,
-                                    scope = scope,
-                                    onConversationSelected = { selectedConversationId = it }
-                                )
-                            },
-                            onDiscard = {
-                                audioFeature.clearTranscriptionResult()
+                        },
+                        onStopGeneration = { generationOwner.cancelGeneration() },
+                        supportsImageInput = selectedCapability.inputTypes.contains("image"),
+                        hasCurrentModelSettings = currentModelSettings != null,
+                        onStartLiveTranscription = {
+                            liveTranscriptionFeature.requestStart(
+                                suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
+                                onConfirmWithoutDialog = ::confirmLiveTranscriptionPrivacy
+                            )
+                        },
+                        onStartLiveVoice = {
+                            liveVoiceFeature.requestStart(
+                                suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
+                                onConfirmWithoutDialog = ::confirmLiveVoicePrivacy
+                            )
+                        },
+                        onCopy = { copiedText ->
+                            clipboardManager.setText(AnnotatedString(copiedText))
+                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                        },
+                        onShare = { sharedText ->
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, sharedText)
                             }
-                        )
-                        ChatComposer(
-                            draft = composerFeature.draft,
-                            onDraftChange = composerFeature::updateDraft,
-                            selectedImages = selectedImages,
-                            isEditingMessage = composerFeature.isEditingMessage,
-                            isSending = isSending,
-                            isTranscribing = audioFeature.isTranscribing,
-                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            isLiveTranscriptionActive = liveTranscriptionFeature.session != null,
-                            isLiveTranscriptionConnecting = liveTranscriptionFeature.isConnecting,
-                            isLiveVoiceActive = liveVoiceFeature.session != null,
-                            isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
-                            hasSelectedAccount = selectedAccountId != null,
-                            supportsImageInput = selectedCapability.inputTypes.contains("image"),
-                            hasCurrentModelSettings = currentModelSettings != null,
-                            isTtsBusy = ttsFeature.isBusy,
-                            isStreaming = isSending,
-                            composerToolsExpanded = composerFeature.composerToolsExpanded,
-                            onComposerToolsExpandedChange = composerFeature::setComposerToolsExpanded,
-                            onCancelEditing = { composerFeature.cancelEditing(scope) },
-                            onStartLiveTranscription = {
-                                liveTranscriptionFeature.requestStart(
-                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
-                                    onConfirmWithoutDialog = ::confirmLiveTranscriptionPrivacy
-                                )
-                            },
-                            onStartLiveVoice = {
-                                liveVoiceFeature.requestStart(
-                                    suppressPrivacyNotice = mediaPrivacyFeature.suppressNotices,
-                                    onConfirmWithoutDialog = ::confirmLiveVoicePrivacy
-                                )
-                            },
-                            onPickImage = {
-                                imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                            },
-                            onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                            onSend = {
-                                if (selectedImages.isNotEmpty()) {
-                                    if (mediaPrivacyFeature.suppressNotices) confirmImagePrivacy()
-                                    else mediaPrivacyFeature.requestImagePrivacyDialog()
-                                } else {
-                                    startSendingDraft()
-                                }
-                            },
-                            onStopGeneration = { generationOwner.cancelGeneration() },
-                        )
-                    }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share message"))
+                        },
+                        onEditMessage = { message -> composerFeature.beginEditing(message, scope) },
+                        onRegenerate = ::startRegenerating
+                    )
                 }
             }
             }
