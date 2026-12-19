@@ -3,6 +3,8 @@ package com.ahmedbadr.myai
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
@@ -162,6 +164,26 @@ internal class ChatComposerFeatureController(
                 isPreparingSend = false
             }
         }
+    }
+
+    private fun restoreSavedState(savedDraft: String, toolsExpanded: Boolean) {
+        draft = savedDraft
+        composerToolsExpanded = toolsExpanded
+    }
+
+    companion object {
+        fun saver(create: () -> ChatComposerFeatureController): Saver<ChatComposerFeatureController, Any> =
+            listSaver(
+                save = { controller -> listOf(controller.draft, controller.composerToolsExpanded) },
+                restore = { saved ->
+                    create().also { controller ->
+                        controller.restoreSavedState(
+                            savedDraft = saved[0] as String,
+                            toolsExpanded = saved[1] as Boolean
+                        )
+                    }
+                }
+            )
     }
 
     private fun discardCurrentDraft(scope: CoroutineScope) {
