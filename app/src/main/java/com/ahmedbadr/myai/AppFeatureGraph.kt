@@ -1,6 +1,7 @@
 package com.ahmedbadr.myai
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.ahmedbadr.myai.data.local.MyAiDatabase
@@ -38,7 +39,8 @@ internal data class AppFeatureGraph(
     val ttsFeature: TtsFeatureController,
     val privacyConsentFeature: PrivacyConsentFeatureController,
     val mediaPrivacyFeature: MediaPrivacyFeatureController,
-    val memoryFeature: MemoryFeatureController
+    val memoryFeature: MemoryFeatureController,
+    val conversationPreferences: SharedPreferences
 )
 
 @Composable
@@ -112,6 +114,7 @@ internal fun rememberAppFeatureGraph(context: Context): AppFeatureGraph {
         ttsFeature = ttsFeature,
         privacyConsentFeature = privacyConsentFeature,
         mediaPrivacyFeature = mediaPrivacyFeature,
-        memoryFeature = memoryFeature
+        memoryFeature = memoryFeature,
+        conversationPreferences = conversationPreferences
     )
 }
