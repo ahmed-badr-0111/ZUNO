@@ -181,8 +181,6 @@ fun MyAiApp() {
             errorText = message
         }
     }
-    LaunchedEffect(selectedConversationId) { ttsFeature.onConversationChanged() }
-    DisposableEffect(ttsFeature) { onDispose { ttsFeature.release() } }
     val scope = rememberCoroutineScope()
     val appPlatformRequests = remember { AppPlatformRequests() }
     AppPlatformRuntimeHost(
