@@ -1,5 +1,6 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.runtime.getValue
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -238,7 +239,6 @@ internal fun calculateThumbnailInSampleSize(
 }
 
 
-import com.ahmedbadr.myai.data.local.entity.MessageEntity
 
 /**
  * Builds the preceding-user-turn lookup once in O(n), rather than rescanning
