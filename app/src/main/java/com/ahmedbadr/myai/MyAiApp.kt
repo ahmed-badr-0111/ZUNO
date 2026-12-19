@@ -1727,83 +1727,54 @@ fun MyAiApp() {
                             },
                             onDiscard = { audioAnalysisResult = null }
                         )
-                        if (liveSession != null || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live transcription", style = MaterialTheme.typography.titleSmall)
-                                    when {
-                                        isLiveConnecting -> Text("Connecting to Gemini Transcribe Live 1...")
-                                        isLiveTranscribing -> Text("Listening · Speak now · " + (liveLanguageCode ?: "detecting language"))
-                                        else -> Text("Stopped")
-                                    }
-                                    liveInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveTranscript.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 16) }
-                                    liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
-                                    liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveSession != null) {
-                                            Button(onClick = { liveSession?.stop() }) { Text("Stop") }
-                                        }
-                                        if (liveTranscript.isNotBlank() && liveSession == null) {
-                                            Button(enabled = !isSending, onClick = {
-                                                val transcript = liveTranscript
-                                                scope.launch {
-                                                    val conversationId = selectedConversationId
-                                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                    selectedConversationId = conversationId
-                                                    localData.appendMessage(conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId)
-                                                    liveTranscript = ""
-                                                    liveLanguageCode = null
-                                                }
-                                            }) { Text("Add to chat") }
-                                            TextButton(onClick = { liveTranscript = ""; liveLanguageCode = null }) { Text("Discard") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (liveVoiceSession != null || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live voice · Gemini 3.8 Live", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        when {
-                                            isLiveVoiceConnecting -> "Connecting..."
-                                            liveVoiceStatus == VoiceStatus.LISTENING -> "Listening · Speak naturally"
-                                            liveVoiceStatus == VoiceStatus.SPEAKING -> "Gemini is speaking"
-                                            liveVoiceStatus == VoiceStatus.MUTED -> "Microphone muted"
-                                            liveVoiceStatus == VoiceStatus.STOPPING -> "Ending call..."
-                                            else -> "Stopped"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall
+                        LiveTranscriptionPanel(
+                            isVisible = liveSession != null || liveTranscript.isNotBlank() ||
+                                liveTranscriptionError != null || liveTranscriptionDiagnostic != null,
+                            isActive = liveSession != null,
+                            isConnecting = isLiveConnecting,
+                            isTranscribing = isLiveTranscribing,
+                            languageCode = liveLanguageCode,
+                            interimText = liveInterim,
+                            transcript = liveTranscript,
+                            diagnostic = liveTranscriptionDiagnostic,
+                            errorMessage = liveTranscriptionError,
+                            isSending = isSending,
+                            onStop = { liveSession?.stop() },
+                            onAddToChat = { transcript ->
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(
+                                        conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId
                                     )
-                                    liveVoiceInputInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveVoiceInputText.takeIf { it.isNotBlank() }?.let {
-                                        Text("You: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceAssistantText.takeIf { it.isNotBlank() }?.let {
-                                        Text("Gemini: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveVoiceSession != null) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val nextMuted = !liveVoiceMuted
-                                                    liveVoiceSession?.setMuted(nextMuted)
-                                                    liveVoiceMuted = nextMuted
-                                                }
-                                            ) { Text(if (liveVoiceMuted) "Unmute" else "Mute") }
-                                            Button(onClick = { liveVoiceSession?.stop() }) { Text("End call") }
-                                        }
-                                    }
+                                    liveTranscript = ""
+                                    liveLanguageCode = null
                                 }
+                            },
+                            onDiscard = {
+                                liveTranscript = ""
+                                liveLanguageCode = null
                             }
-                        }
+                        )
+                        LiveVoicePanel(
+                            isVisible = liveVoiceSession != null || liveVoiceInputText.isNotBlank() ||
+                                liveVoiceAssistantText.isNotBlank() || liveVoiceError != null,
+                            isConnecting = isLiveVoiceConnecting,
+                            status = liveVoiceStatus,
+                            isMuted = liveVoiceMuted,
+                            interimInput = liveVoiceInputInterim,
+                            inputText = liveVoiceInputText,
+                            assistantText = liveVoiceAssistantText,
+                            errorMessage = liveVoiceError,
+                            isActive = liveVoiceSession != null,
+                            onToggleMute = {
+                                val nextMuted = !liveVoiceMuted
+                                liveVoiceSession?.setMuted(nextMuted)
+                                liveVoiceMuted = nextMuted
+                            },
+                            onEndCall = { liveVoiceSession?.stop() }
+                        )
                         TranscriptionPreviewPanel(
                             errorMessage = transcriptionError,
                             transcript = transcriptionResult,
