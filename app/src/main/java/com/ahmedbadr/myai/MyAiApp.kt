@@ -6,110 +6,50 @@ import android.content.Context
 import android.content.Intent
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackupArchive
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
-import com.ahmedbadr.myai.data.local.entity.MemoryEntity
-import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
@@ -117,23 +57,12 @@ import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
-import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
-import com.ahmedbadr.myai.gemini.ModelGenerationSettings
-import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
-import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -392,30 +321,9 @@ fun MyAiApp() {
         liveTranscriptionFeature.stopSession()
         liveVoiceFeature.stopIfConversationChanged(selectedConversationId)
     }
-    var usageRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(showSettings, selectedAccountId, selectedModelId) {
-        if (showSettings) {
-            while (true) {
-                usageRefreshAt = System.currentTimeMillis()
-                delay(1_000)
-            }
-        }
-    }
-    val selectedUsageSnapshot = remember(selectedAccountId, selectedModelId, usageRefreshAt) {
-        selectedAccountId?.let { usageTracker.snapshot(it, selectedModelId) }
-    }
-
-    val selectedCapability = remember(selectedModelId) {
-        ModelCapabilityRegistry.require(selectedModelId)
-    }
-    val modelSettingsEntity by remember(localData, selectedModelId) {
-        localData.observeModelSettings(selectedModelId)
-    }.collectAsState(initial = null)
-    LaunchedEffect(selectedModelId, modelSettingsEntity?.settingsJson) {
-        modelSettingsFeature.load(selectedModelId, modelSettingsEntity?.settingsJson)
-    }
     val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
+
+
 
     val titleEligibleConversationIds = remember(conversations) {
         conversationMaintenanceFeature.titleEligibleConversationIds(conversationList)
@@ -586,71 +494,30 @@ fun MyAiApp() {
             }
             Scaffold(modifier = Modifier.imePadding()) { innerPadding ->
                 if (showSettings) {
-                    SettingsScreen(
+                    SettingsFeatureHost(
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
-                        accounts = accounts,
+                        localData = localData,
+                        selectedModelId = selectedModelId,
                         selectedAccountId = selectedAccountId,
+                        onAccountSelected = { selectedAccountId = it },
                         smartApiPoolEnabled = smartApiPoolEnabled,
-                        smartApiPool = smartApiPool,
-                        usageTracker = usageTracker,
-                        modelSettingsErrorText = modelSettingsFeature.errorMessage,
                         onSmartApiPoolEnabledChange = { enabled ->
                             smartApiPool.setEnabled(enabled)
                             smartApiPoolEnabled = enabled
                         },
-                        onAccountSelected = { selectedAccountId = it },
-                        onAddAccount = { apiAccountFeature.openAddDialog() },
-                        onUpdateAccountKey = { apiAccountFeature.openUpdateDialog(selectedAccountId) },
-                        onDeleteAccount = {
-                            apiAccountFeature.requestDelete(accounts.firstOrNull { it.id == selectedAccountId })
-                        },
-                        capability = selectedCapability,
-                        usageSnapshot = selectedUsageSnapshot,
-                        thinkingLevel = modelSettingsFeature.thinkingLevel,
-                        onThinkingLevelChange = { modelSettingsFeature.thinkingLevel = it },
-                        maxOutputTokens = modelSettingsFeature.maxOutputTokensText,
-                        onMaxOutputTokensChange = { modelSettingsFeature.maxOutputTokensText = it },
-                        temperature = modelSettingsFeature.temperatureText,
-                        onTemperatureChange = { modelSettingsFeature.temperatureText = it },
-                        topP = modelSettingsFeature.topPText,
-                        onTopPChange = { modelSettingsFeature.topPText = it },
-                        topK = modelSettingsFeature.topKText,
-                        onTopKChange = { modelSettingsFeature.topKText = it },
-                        systemInstruction = modelSettingsFeature.systemInstructionText,
-                        onSystemInstructionChange = { modelSettingsFeature.systemInstructionText = it },
-                        stopSequences = modelSettingsFeature.stopSequencesText,
-                        onStopSequencesChange = { modelSettingsFeature.stopSequencesText = it },
-                        seed = modelSettingsFeature.seedText,
-                        onSeedChange = { modelSettingsFeature.seedText = it },
-                        presencePenalty = modelSettingsFeature.presencePenaltyText,
-                        onPresencePenaltyChange = { modelSettingsFeature.presencePenaltyText = it },
-                        frequencyPenalty = modelSettingsFeature.frequencyPenaltyText,
-                        onFrequencyPenaltyChange = { modelSettingsFeature.frequencyPenaltyText = it },
-                        thinkingBudget = modelSettingsFeature.thinkingBudgetText,
-                        onThinkingBudgetChange = { modelSettingsFeature.thinkingBudgetText = it },
-                        creativity = modelSettingsFeature.creativity,
-                        onCreativityChange = { modelSettingsFeature.creativity = it },
-                        safetySettings = modelSettingsFeature.safetySettings,
-                        onSafetySettingsChange = { modelSettingsFeature.safetySettings = it },
-                        onSaveModelSettings = { settings ->
-                            scope.launch { modelSettingsFeature.save(selectedModelId, settings) }
-                        },
+                        smartApiPool = smartApiPool,
+                        usageTracker = usageTracker,
+                        modelSettingsFeature = modelSettingsFeature,
+                        apiAccountFeature = apiAccountFeature,
+                        accounts = accounts,
+                        scope = scope,
                         onBack = { showSettings = false },
                         isBusy = isSending || composerFeature.isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
                             liveTranscriptionFeature.session != null || liveVoiceFeature.session != null || liveTranscriptionFeature.isConnecting || liveVoiceFeature.isConnecting,
                         memories = memories,
-                        memoryEnabled = memoryFeature.memoryEnabled,
-                        onMemoryEnabledChange = memoryFeature::setMemoryEnabled,
-                        suggestionsEnabled = memoryFeature.suggestionsEnabled,
-                        onSuggestionsEnabledChange = memoryFeature::setSuggestionsEnabled,
-                        memoryStatus = memoryFeature.status,
-                        onAddMemory = { title, content -> memoryFeature.addMemory(title, content, scope) },
-                        onUpdateMemory = { id, title, content -> memoryFeature.updateMemory(id, title, content, scope) },
-                        onDeleteMemory = { id -> memoryFeature.deleteMemory(id, scope) },
-                        onAcceptMemory = { id -> memoryFeature.acceptSuggestion(id, scope) },
-                        onRejectMemory = { id -> memoryFeature.rejectSuggestion(id, scope) },
-                        onClearMemories = { memoryFeature.clearAllMemories(scope) }
+                        memoryFeature = memoryFeature,
+                        onOperationSuccess = { errorText = null }
                     )
                 } else {
                     Column(
