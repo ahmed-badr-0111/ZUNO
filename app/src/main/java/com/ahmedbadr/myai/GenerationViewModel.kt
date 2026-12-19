@@ -3,13 +3,10 @@ package com.ahmedbadr.myai
 import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.mutableStateOf
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
-import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
-import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
-import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -17,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal data class RetryContext(
@@ -54,9 +50,7 @@ internal fun explainGeminiError(error: Exception): String {
 internal class GenerationViewModel(
     private val localData: LocalDataRepository,
     private val chatRepository: GeminiChatRepository,
-    private val accountRepository: SecureApiAccountRepository,
-    private val usageTracker: ModelUsageTracker,
-    private val memorySuggestionGenerator: MemorySuggestionGenerator
+    private val memoryFeature: MemoryFeatureController
 ) : ViewModel() {
     private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -66,8 +60,6 @@ internal class GenerationViewModel(
     val retryContext = mutableStateOf<RetryContext?>(null)
     val partialSaved = mutableStateOf(false)
     val errorText = mutableStateOf<String?>(null)
-    val memoryStatus = mutableStateOf<String?>(null)
-
     private var activeJob: Job? = null
     private val generationOwnership = GenerationRunOwnership()
 
@@ -147,26 +139,12 @@ internal class GenerationViewModel(
                 if (generationOwnership.isCurrent(runId) && memoryEnabled && memorySuggestionsEnabled && streamingText.value.isNotBlank()) {
                     val completedReply = streamingText.value
                     generationScope.launch {
-                        var suggestionKey: ByteArray? = null
-                        try {
-                            val exchange = localData.observeMessages(context.conversationId).first()
-                            val latestUser = exchange.lastOrNull { it.role == "user" }?.content.orEmpty()
-                            if (latestUser.isNotBlank()) {
-                                suggestionKey = accountRepository.readApiKey(actualAccountId)
-                                usageTracker.recordRequest(actualAccountId, context.modelId)
-                                val suggestions = memorySuggestionGenerator.suggest(
-                                    context.modelId, suggestionKey!!, latestUser, completedReply
-                                )
-                                suggestions.forEach { (title, content) ->
-                                    localData.addMemory(title, content, source = "suggested", status = "pending")
-                                }
-                                if (suggestions.isNotEmpty()) memoryStatus.value = "New memory suggestions are waiting for your approval."
-                            }
-                        } catch (_: Exception) {
-                            // Memory suggestions are optional and must never turn a successful chat into a failure.
-                        } finally {
-                            suggestionKey?.fill(0)
-                        }
+                        memoryFeature.suggestAfterReply(
+                            conversationId = context.conversationId,
+                            accountId = actualAccountId,
+                            modelId = context.modelId,
+                            assistantReply = completedReply
+                        )
                     }
                 }
             } catch (cancelled: CancellationException) {

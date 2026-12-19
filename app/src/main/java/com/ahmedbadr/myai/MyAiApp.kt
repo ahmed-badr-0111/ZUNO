@@ -110,7 +110,6 @@ import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.local.entity.MemoryEntity
-import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
@@ -191,13 +190,15 @@ fun MyAiApp() {
         .collectAsState(initial = emptyList())
     val memories by remember(localData) { localData.observeMemories() }
         .collectAsState(initial = emptyList())
-    val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
+    val memoryFeature = remember(conversationPreferences, localData, accountRepository, usageTracker) {
+        MemoryFeatureController(conversationPreferences, localData, accountRepository, usageTracker)
+    }
 
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
         ?: error("ZUNO requires a ViewModelStoreOwner Activity.")
-    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
+    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, memoryFeature) {
         ViewModelProvider.create(viewModelStoreOwner, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -207,9 +208,7 @@ fun MyAiApp() {
                 return GenerationViewModel(
                     localData = localData,
                     chatRepository = chatRepository,
-                    accountRepository = accountRepository,
-                    usageTracker = usageTracker,
-                    memorySuggestionGenerator = memorySuggestionGenerator
+                    memoryFeature = memoryFeature
                 ) as T
             }
         })[GenerationViewModel::class.java]
@@ -231,9 +230,6 @@ fun MyAiApp() {
         ModelSettingsFeatureController(localData, selectedModelId)
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
-    var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
-    var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
@@ -470,8 +466,8 @@ fun MyAiApp() {
             context = context,
             retry = retry,
             existingMessage = existingMessage,
-            memoryEnabled = memoryEnabled,
-            memorySuggestionsEnabled = memorySuggestionsEnabled
+            memoryEnabled = memoryFeature.memoryEnabled,
+            memorySuggestionsEnabled = memoryFeature.suggestionsEnabled
         )
     }
 
@@ -817,23 +813,17 @@ fun MyAiApp() {
                         isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
                             liveTranscriptionFeature.session != null || liveVoiceFeature.session != null || liveTranscriptionFeature.isConnecting || liveVoiceFeature.isConnecting,
                         memories = memories,
-                        memoryEnabled = memoryEnabled,
-                        onMemoryEnabledChange = { enabled ->
-                            memoryEnabled = enabled
-                            conversationPreferences.edit().putBoolean("memory_enabled", enabled).apply()
-                        },
-                        suggestionsEnabled = memorySuggestionsEnabled,
-                        onSuggestionsEnabledChange = { enabled ->
-                            memorySuggestionsEnabled = enabled
-                            conversationPreferences.edit().putBoolean("memory_suggestions_enabled", enabled).apply()
-                        },
-                        memoryStatus = memoryStatus,
-                        onAddMemory = { title, content -> scope.launch { runCatching { localData.addMemory(title, content) }.onFailure { memoryStatus = it.message } } },
-                        onUpdateMemory = { id, title, content -> scope.launch { runCatching { localData.updateMemory(id, title, content) }.onFailure { memoryStatus = it.message } } },
-                        onDeleteMemory = { id -> scope.launch { localData.deleteMemory(id) } },
-                        onAcceptMemory = { id -> scope.launch { localData.acceptMemorySuggestion(id) } },
-                        onRejectMemory = { id -> scope.launch { localData.deleteMemory(id) } },
-                        onClearMemories = { scope.launch { localData.deleteAllMemories(); memoryStatus = "All memories deleted." } }
+                        memoryEnabled = memoryFeature.memoryEnabled,
+                        onMemoryEnabledChange = memoryFeature::setMemoryEnabled,
+                        suggestionsEnabled = memoryFeature.suggestionsEnabled,
+                        onSuggestionsEnabledChange = memoryFeature::setSuggestionsEnabled,
+                        memoryStatus = memoryFeature.status,
+                        onAddMemory = { title, content -> memoryFeature.addMemory(title, content, scope) },
+                        onUpdateMemory = { id, title, content -> memoryFeature.updateMemory(id, title, content, scope) },
+                        onDeleteMemory = { id -> memoryFeature.deleteMemory(id, scope) },
+                        onAcceptMemory = { id -> memoryFeature.acceptSuggestion(id, scope) },
+                        onRejectMemory = { id -> memoryFeature.rejectSuggestion(id, scope) },
+                        onClearMemories = { memoryFeature.clearAllMemories(scope) }
                     )
                 } else {
                     Column(
