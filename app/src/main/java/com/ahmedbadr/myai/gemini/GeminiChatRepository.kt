@@ -72,7 +72,17 @@ class GeminiChatRepository(
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
                     usageTracker.recordRequest(account.id, modelId)
-                    answer = client.generate(modelId = modelId, apiKey = apiKey, turns = history, settings = settings)
+                    answer = client.generate(
+                        modelId = modelId,
+                        apiKey = apiKey,
+                        turns = selectGeminiTextContext(
+                            turns = history,
+                            maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
+                            maxOutputTokens = settings.maxOutputTokens,
+                            systemInstruction = settings.systemInstruction
+                        ),
+                        settings = settings
+                    )
                     apiPool?.recordSuccess(account.id, modelId)
                     break
                 } catch (error: GeminiApiException) {
@@ -199,6 +209,12 @@ class GeminiChatRepository(
                     ) else turn
                 }
             }
+            val requestHistory = selectGeminiTextContext(
+                turns = history,
+                maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
+                maxOutputTokens = settings.maxOutputTokens,
+                systemInstruction = settings.systemInstruction
+            )
             val accounts = localData.observeApiAccounts().first()
             val candidates = apiPool?.candidates(accounts, modelId, accountId)
                 ?: listOfNotNull(accounts.firstOrNull { it.id == accountId })
@@ -225,7 +241,7 @@ class GeminiChatRepository(
                     client.stream(
                         modelId = modelId,
                         apiKey = apiKey,
-                        turns = history,
+                        turns = requestHistory,
                         settings = settings
                     ).collect { event ->
                         responseStarted = true
