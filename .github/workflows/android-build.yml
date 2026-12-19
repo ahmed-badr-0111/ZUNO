@@ -76,6 +76,9 @@ jobs:
       - name: Run JVM unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
+      - name: Compile Android instrumentation tests (without emulator)
+        run: gradle --no-daemon :app:compileDebugAndroidTestKotlin
+
       - name: Free disk space for emulator
         if: github.event_name == 'workflow_dispatch' && inputs.run_instrumentation == true
         run: |
