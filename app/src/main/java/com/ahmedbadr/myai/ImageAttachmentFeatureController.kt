@@ -50,10 +50,11 @@ internal class ImageAttachmentFeatureController(
         originalImageNames = images.map { it.fileName }.toSet()
     }
 
-    fun takeForSend(): List<StoredGeminiImage> {
+    fun takeForSend(): Pair<List<StoredGeminiImage>, String?> {
         val images = selectedImages.toList()
+        val attachmentsJson = images.takeIf { it.isNotEmpty() }?.let(imageStore::encodeMetadata)
         selectedImages = emptyList()
-        return images
+        return images to attachmentsJson
     }
 
     fun restoreAfterFailedSend(images: List<StoredGeminiImage>) {

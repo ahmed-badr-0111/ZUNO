@@ -557,8 +557,7 @@ fun MyAiApp() {
         val settings = if (modelId == selectedModelId) currentModelSettings
             ?: ModelCapabilityRegistry.defaultSettings(modelId)
             else ModelCapabilityRegistry.defaultSettings(modelId)
-        val imagesBeingSent = imageFeature.takeForSend()
-        val attachmentsJson = imagesBeingSent.takeIf { it.isNotEmpty() }?.let(imageStore::encodeMetadata)
+        val (imagesBeingSent, attachmentsJson) = imageFeature.takeForSend()
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
         draft = ""
         isPreparingSend = true
