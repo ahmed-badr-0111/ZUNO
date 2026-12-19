@@ -1,6 +1,5 @@
 package com.ahmedbadr.myai
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,13 +14,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-
-internal data class AudioFileSelection(
-    val uri: Uri,
-    val name: String,
-    val mimeType: String,
-    val size: Long
-)
 
 @Composable
 internal fun SelectedAudioPanel(

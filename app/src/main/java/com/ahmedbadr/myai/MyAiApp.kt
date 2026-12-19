@@ -8,7 +8,6 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.BitmapFactory
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -175,6 +174,9 @@ fun MyAiApp() {
     }
     val transcriptionClient = remember { GeminiTranscriptionClient() }
     val audioUnderstandingClient = remember { GeminiAudioUnderstandingClient() }
+    val audioFeature = remember(context, transcriptionClient, audioUnderstandingClient) {
+        AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
+    }
     val ttsClient = remember { GeminiTtsClient() }
     val liveTranscriptionClient = remember { GeminiLiveTranscriptionClient() }
     val liveVoiceClient = remember(context) { GeminiLiveVoiceClient(context) }
@@ -265,19 +267,9 @@ fun MyAiApp() {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
-    var selectedAudioFile by remember { mutableStateOf<AudioFileSelection?>(null) }
     var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
-    var showAudioPrivacyDialog by remember { mutableStateOf(false) }
-    var isTranscribing by remember { mutableStateOf(false) }
-    var transcriptionResult by remember { mutableStateOf<String?>(null) }
-    var transcriptionFileName by remember { mutableStateOf<String?>(null) }
-    var transcriptionError by remember { mutableStateOf<String?>(null) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
-    var showAudioAnalysisPrivacyDialog by remember { mutableStateOf(false) }
-    var isAnalyzingAudio by remember { mutableStateOf(false) }
-    var audioAnalysisResult by remember { mutableStateOf<String?>(null) }
-    var audioAnalysisError by remember { mutableStateOf<String?>(null) }
     var showTtsPrivacyDialog by remember { mutableStateOf(false) }
     var pendingTtsMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var ttsLoadingMessageId by remember { mutableStateOf<String?>(null) }
@@ -318,20 +310,7 @@ fun MyAiApp() {
     }
     DisposableEffect(ttsPlayer) { onDispose { ttsPlayer.release() } }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val metadata = readAudioMetadata(context, uri)
-            if (metadata == null) {
-                transcriptionError = "Unable to read this audio file's name, type, or size. Choose another file."
-            } else if (metadata.size <= 0L || metadata.size > GeminiTranscriptionClient.MAX_FILE_BYTES) {
-                transcriptionError = "Audio file must be larger than 0 bytes and no larger than 2 GB."
-            } else if (!metadata.mimeType.startsWith("audio/")) {
-                transcriptionError = "This file is not recognized as audio. Choose an audio file."
-            } else {
-                selectedAudioFile = metadata
-                transcriptionError = null
-                transcriptionResult = null
-            }
-        }
+        audioFeature.onAudioPicked(uri)
     }
     val scope = rememberCoroutineScope()
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -1042,108 +1021,42 @@ fun MyAiApp() {
     }
 
     fun confirmAudioTranscriptionPrivacy() {
-        savePrivacyNoticeChoice()
-        showAudioPrivacyDialog = false
-        val file = selectedAudioFile ?: return
-                            val accountId = selectedAccountId ?: return
-                            isTranscribing = true
-                            transcriptionError = null
-                            scope.launch {
-                                try {
-                                    val (transcript, _) = runPooledApiRequest(
-                                        pool = smartApiPool,
-                                        accounts = accounts,
-                                        preferredAccountId = accountId,
-                                        modelId = GeminiTranscriptionClient.MODEL_ID,
-                                        accountRepository = accountRepository,
-                                        usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
-                                        val audioInput = context.contentResolver.openInputStream(file.uri)
-                                            ?: throw IllegalStateException("Unable to open the selected audio file")
-                                        audioInput.use {
-                                            transcriptionClient.transcribe(
-                                                apiKey = requestKey,
-                                                input = it,
-                                                fileSize = file.size,
-                                                fileName = file.name,
-                                                mimeType = file.mimeType,
-                                                languageCode = null,
-                                                onTranscriptionRequest = onRequest
-                                            )
-                                        }
-                                    }
-                                    transcriptionResult = transcript
-                                    transcriptionFileName = file.name
-                                    selectedAudioFile = null
-                                } catch (error: Exception) {
-                                    transcriptionError = when (error) {
-                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                            429 -> "Gemini transcription quota or rate limit reached. Check the Transcribe 1 quota, then try later."
-                                            503 -> "Gemini transcription is temporarily overloaded. Please try again later."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            else -> "Transcription failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to transcribe this audio file"
-                                    }
-                                } finally {
-                                    isTranscribing = false
-                                }
-                            }
+        audioFeature.confirmTranscription(
+            accountId = selectedAccountId,
+            scope = scope,
+            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
+            runPooledRequest = { modelId, request ->
+                runPooledApiRequest(
+                    pool = smartApiPool,
+                    accounts = accounts,
+                    preferredAccountId = selectedAccountId,
+                    modelId = modelId,
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker,
+                    request = request
+                ).first
+            }
+        )
     }
 
     fun confirmAudioAnalysisPrivacy() {
-        savePrivacyNoticeChoice()
-        showAudioAnalysisPrivacyDialog = false
-        val file = selectedAudioFile ?: return
-                            val accountId = selectedAccountId ?: return
-                            val instruction = audioInstruction.trim()
-                            isAnalyzingAudio = true
-                            audioAnalysisError = null
-                            audioAnalysisResult = null
-                            scope.launch {
-                                try {
-                                    val (result, _) = runPooledApiRequest(
-                                        pool = smartApiPool,
-                                        accounts = accounts,
-                                        preferredAccountId = accountId,
-                                        modelId = GeminiAudioUnderstandingClient.MODEL_ID,
-                                        accountRepository = accountRepository,
-                                        usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
-                                        val audioInput = context.contentResolver.openInputStream(file.uri)
-                                            ?: throw IllegalStateException("Unable to open the selected audio file")
-                                        audioInput.use {
-                                            audioUnderstandingClient.analyze(
-                                                apiKey = requestKey,
-                                                input = it,
-                                                fileSize = file.size,
-                                                fileName = file.name,
-                                                mimeType = file.mimeType,
-                                                instruction = instruction,
-                                                onModelRequest = onRequest
-                                            )
-                                        }
-                                    }
-                                    audioAnalysisResult = result
-                                    transcriptionFileName = file.name
-                                    selectedAudioFile = null
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (error: Exception) {
-                                    audioAnalysisError = when (error) {
-                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                            429 -> "Gemini 3.5 Flash-Lite quota or rate limit reached. Check the model quota, then try later."
-                                            403 -> "Google denied access to Gemini 3.5 Flash-Lite for this project (HTTP 403)."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            503 -> "Gemini is temporarily overloaded. Please try again later."
-                                            else -> "Audio analysis failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to analyze this audio file"
-                                    }
-                                } finally {
-                                    isAnalyzingAudio = false
-                                }
-                            }
+        audioFeature.confirmAnalysis(
+            accountId = selectedAccountId,
+            instruction = audioInstruction,
+            scope = scope,
+            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
+            runPooledRequest = { modelId, request ->
+                runPooledApiRequest(
+                    pool = smartApiPool,
+                    accounts = accounts,
+                    preferredAccountId = selectedAccountId,
+                    modelId = modelId,
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker,
+                    request = request
+                ).first
+            }
+        )
     }
 
     fun confirmLiveVoicePrivacy() {
@@ -1290,7 +1203,7 @@ fun MyAiApp() {
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                gesturesEnabled = !isSending && !isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
                     ModalDrawerSheet {
                         ChatHistoryDrawerContent(
@@ -1433,7 +1346,7 @@ fun MyAiApp() {
                             }
                         },
                         onBack = { showSettings = false },
-                        isBusy = isSending || isPreparingSend || isTranscribing || isAnalyzingAudio ||
+                        isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
                             liveSession != null || liveVoiceSession != null || isLiveConnecting || isLiveVoiceConnecting,
                         memories = memories,
                         memoryEnabled = memoryEnabled,
@@ -1474,8 +1387,8 @@ fun MyAiApp() {
                             hasApiAccounts = accounts.isNotEmpty(),
                             isSending = isSending,
                             isPreparingSend = isPreparingSend,
-                            isTranscribing = isTranscribing,
-                            isAnalyzingAudio = isAnalyzingAudio,
+                            isTranscribing = audioFeature.isTranscribing,
+                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             hasLiveVoiceSession = liveVoiceSession != null,
                             isLiveVoiceConnecting = isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -1499,8 +1412,8 @@ fun MyAiApp() {
                             listState = listState,
                             imageStore = imageStore,
                             hasSelectedAccount = selectedAccountId != null,
-                            isTranscribing = isTranscribing,
-                            isAnalyzingAudio = isAnalyzingAudio,
+                            isTranscribing = audioFeature.isTranscribing,
+                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             liveVoiceSession = liveVoiceSession,
                             isLiveVoiceConnecting = isLiveVoiceConnecting,
                             ttsLoadingMessageId = ttsLoadingMessageId,
@@ -1564,10 +1477,10 @@ fun MyAiApp() {
                         )
 
                         SelectedAudioPanel(
-                            audioFile = selectedAudioFile,
+                            audioFile = audioFeature.selectedAudioFile,
                             audioInstruction = audioInstruction,
-                            isTranscribing = isTranscribing,
-                            isAnalyzingAudio = isAnalyzingAudio,
+                            isTranscribing = audioFeature.isTranscribing,
+                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             isSending = isSending,
                             hasSelectedAccount = selectedAccountId != null,
                             isLiveVoiceActive = liveVoiceSession != null,
@@ -1575,30 +1488,30 @@ fun MyAiApp() {
                             onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                             onTranscribe = {
                                 if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
-                                else showAudioPrivacyDialog = true
+                                else audioFeature.showTranscriptionPrivacyDialog = true
                             },
                             onAnalyze = {
                                 if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy()
-                                else showAudioAnalysisPrivacyDialog = true
+                                else audioFeature.showAnalysisPrivacyDialog = true
                             },
-                            onRemove = { selectedAudioFile = null }
+                            onRemove = { audioFeature.removeSelectedAudio() }
                         )
                         AudioAnalysisResultPanel(
-                            isTranscribing = isTranscribing,
-                            isAnalyzingAudio = isAnalyzingAudio,
-                            errorMessage = audioAnalysisError,
-                            result = audioAnalysisResult,
+                            isTranscribing = audioFeature.isTranscribing,
+                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
+                            errorMessage = audioFeature.audioAnalysisError,
+                            result = audioFeature.audioAnalysisResult,
                             isSending = isSending,
                             onAddToChat = { result ->
-                                val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                val content = "Audio analysis (${audioFeature.transcriptionFileName ?: audioFeature.selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
                                 scope.launch {
                                     val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
                                     selectedConversationId = conversationId
                                     localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                    audioAnalysisResult = null
+                                    audioFeature.clearAudioAnalysisResult()
                                 }
                             },
-                            onDiscard = { audioAnalysisResult = null }
+                            onDiscard = { audioFeature.clearAudioAnalysisResult() }
                         )
                         LiveTranscriptionPanel(
                             isVisible = liveSession != null || liveTranscript.isNotBlank() ||
@@ -1649,24 +1562,22 @@ fun MyAiApp() {
                             onEndCall = { liveVoiceSession?.stop() }
                         )
                         TranscriptionPreviewPanel(
-                            errorMessage = transcriptionError,
-                            transcript = transcriptionResult,
+                            errorMessage = audioFeature.transcriptionError,
+                            transcript = audioFeature.transcriptionResult,
                             isSending = isSending,
-                            isTranscribing = isTranscribing,
+                            isTranscribing = audioFeature.isTranscribing,
                             onAddToChat = { transcript ->
-                                val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
+                                val content = "Transcript from ${audioFeature.transcriptionFileName ?: "audio file"}:\n\n$transcript"
                                 scope.launch {
                                     val conversationId = selectedConversationId
                                         ?: localData.createConversation(selectedModelId = selectedModelId).id
                                     selectedConversationId = conversationId
                                     localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                    transcriptionResult = null
-                                    transcriptionFileName = null
+                                    audioFeature.clearTranscriptionResult()
                                 }
                             },
                             onDiscard = {
-                                transcriptionResult = null
-                                transcriptionFileName = null
+                                audioFeature.clearTranscriptionResult()
                             }
                         )
                         ChatComposer(
@@ -1675,8 +1586,8 @@ fun MyAiApp() {
                             selectedImages = selectedImages,
                             isEditingMessage = editingMessageId != null,
                             isSending = isSending,
-                            isTranscribing = isTranscribing,
-                            isAnalyzingAudio = isAnalyzingAudio,
+                            isTranscribing = audioFeature.isTranscribing,
+                            isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             isLiveTranscriptionActive = liveSession != null,
                             isLiveTranscriptionConnecting = isLiveConnecting,
                             isLiveVoiceActive = liveVoiceSession != null,
@@ -1727,16 +1638,16 @@ fun MyAiApp() {
 
     MediaPrivacyDialogs(
         showImagePrivacyDialog = showImagePrivacyDialog,
-        showAudioPrivacyDialog = showAudioPrivacyDialog,
-        showAudioAnalysisPrivacyDialog = showAudioAnalysisPrivacyDialog,
+        showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
+        showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
         showLiveVoicePrivacyDialog = showLiveVoicePrivacyDialog,
         showLiveTranscriptionPrivacyDialog = showLivePrivacyDialog,
         showTtsPrivacyDialog = showTtsPrivacyDialog,
         dontShowAgainChecked = dontShowPrivacyAgainChecked,
         onDontShowAgainCheckedChange = { dontShowPrivacyAgainChecked = it },
         onDismissImage = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissAudio = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissAudioAnalysis = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissLiveVoice = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissLiveTranscription = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissTts = {
@@ -1896,22 +1807,6 @@ fun MyAiApp() {
     }
 }
 
-
-private fun readAudioMetadata(context: android.content.Context, uri: Uri): AudioFileSelection? {
-    var name = "audio-file"
-    var size = -1L
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
-        }
-    }
-    val mime = context.contentResolver.getType(uri) ?: return null
-    if (size <= 0L) return null
-    return AudioFileSelection(uri, name, mime, size)
-}
 
 private fun formatBytes(size: Long): String = when {
     size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
