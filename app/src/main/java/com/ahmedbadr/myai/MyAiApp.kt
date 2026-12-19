@@ -477,6 +477,7 @@ fun MyAiApp() {
         val accountId = selectedAccountId ?: return
         val editingId = editingMessageId
         if (message.isBlank() && imageFeature.selectedImages.isEmpty()) return
+        retryFeature.clearError()
         val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
         val modelId = if (editingId != null) {
             ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
