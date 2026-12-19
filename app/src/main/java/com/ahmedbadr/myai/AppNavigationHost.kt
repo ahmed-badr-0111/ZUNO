@@ -1,7 +1,6 @@
 package com.ahmedbadr.myai
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Modifier
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.DrawerState
