@@ -163,6 +163,9 @@ fun MyAiApp() {
     }
     val usageTracker = remember(context) { ModelUsageTracker(context) }
     val smartApiPool = remember(context) { SmartApiPool(context) }
+    val apiAccountFeature = remember(accountRepository, smartApiPool, usageTracker) {
+        ApiAccountFeatureController(accountRepository, smartApiPool, usageTracker)
+    }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
     val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
         GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
@@ -243,12 +246,6 @@ fun MyAiApp() {
     var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var addAccountDialogState by remember { mutableStateOf(SettingsDialogState()) }
-    var updateApiKeyDialogState by remember { mutableStateOf(SettingsDialogState()) }
-    var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
-    var accountToDelete by remember { mutableStateOf<ApiAccountEntity?>(null) }
-    var deleteApiAccountError by remember { mutableStateOf<String?>(null) }
-    var isDeletingApiAccount by remember { mutableStateOf(false) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
@@ -1003,16 +1000,10 @@ fun MyAiApp() {
                             smartApiPoolEnabled = enabled
                         },
                         onAccountSelected = { selectedAccountId = it },
-                        onAddAccount = { addAccountDialogState = addAccountDialogState.open() },
-                        onUpdateAccountKey = {
-                            selectedAccountId?.let { accountId ->
-                                apiKeyUpdateAccountId = accountId
-                                updateApiKeyDialogState = updateApiKeyDialogState.open()
-                            }
-                        },
+                        onAddAccount = { apiAccountFeature.openAddDialog() },
+                        onUpdateAccountKey = { apiAccountFeature.openUpdateDialog(selectedAccountId) },
                         onDeleteAccount = {
-                            accountToDelete = accounts.firstOrNull { it.id == selectedAccountId }
-                            deleteApiAccountError = null
+                            apiAccountFeature.requestDelete(accounts.firstOrNull { it.id == selectedAccountId })
                         },
                         capability = selectedCapability,
                         usageSnapshot = selectedUsageSnapshot,
@@ -1418,104 +1409,51 @@ fun MyAiApp() {
         }
     )
 
-    if (updateApiKeyDialogState.isVisible) {
-        val accountToUpdate = accounts.firstOrNull { it.id == apiKeyUpdateAccountId }
+    if (apiAccountFeature.updateDialogState.isVisible) {
+        val accountToUpdate = accounts.firstOrNull { it.id == apiAccountFeature.updateAccountId }
         if (accountToUpdate != null) {
             UpdateApiKeyDialog(
                 accountLabel = accountToUpdate.accountLabel,
                 projectLabel = accountToUpdate.projectLabel,
-                errorMessage = updateApiKeyDialogState.errorMessage,
-                onDismiss = {
-                    updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
-                    apiKeyUpdateAccountId = null
-                },
+                errorMessage = apiAccountFeature.updateDialogState.errorMessage,
+                onDismiss = { apiAccountFeature.dismissUpdateDialog() },
                 onSave = { key ->
-                    val targetAccountId = accountToUpdate.id
-                    updateApiKeyDialogState = updateApiKeyDialogState.copy(errorMessage = null)
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                accountRepository.updateApiKey(targetAccountId, key.toCharArray())
-                                smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
-                            }
-                            updateApiKeyDialogState = updateApiKeyDialogState.succeeded()
-                            apiKeyUpdateAccountId = null
-                            errorText = null
-                        } catch (error: Exception) {
-                            updateApiKeyDialogState = updateApiKeyDialogState.failed(
-                                error.message, "Unable to update the API key"
-                            )
-                        }
-                    }
+                    apiAccountFeature.updateApiKey(key, scope) { errorText = null }
                 }
             )
         }
     }
 
-    accountToDelete?.let { targetAccount ->
+    apiAccountFeature.accountToDelete?.let { targetAccount ->
         DeleteApiAccountDialog(
             account = targetAccount,
-            errorMessage = deleteApiAccountError,
-            isDeleting = isDeletingApiAccount,
-            onDismiss = {
-                if (!isDeletingApiAccount) {
-                    accountToDelete = null
-                    deleteApiAccountError = null
-                }
-            },
+            errorMessage = apiAccountFeature.deleteError,
+            isDeleting = apiAccountFeature.isDeleting,
+            onDismiss = { apiAccountFeature.dismissDelete() },
             onConfirm = {
-                isDeletingApiAccount = true
-                deleteApiAccountError = null
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            accountRepository.deleteAccount(targetAccount.id)
-                        }
-                        smartApiPool.clearAccountState(targetAccount.id)
-                        usageTracker.clearAccount(targetAccount.id)
-                        if (selectedAccountId == targetAccount.id) {
-                            val remaining = accounts.filterNot { it.id == targetAccount.id }
-                            selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
-                                ?: remaining.firstOrNull()?.id
-                        }
-                        if (apiKeyUpdateAccountId == targetAccount.id) {
-                            apiKeyUpdateAccountId = null
-                            updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
-                        }
-                        accountToDelete = null
-                    } catch (error: Exception) {
-                        deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
-                            ?: "Unable to delete the API account"
-                    } finally {
-                        isDeletingApiAccount = false
-                    }
-                }
+                apiAccountFeature.confirmDelete(
+                    accounts = accounts,
+                    selectedAccountId = selectedAccountId,
+                    scope = scope,
+                    onSelectedAccountChange = { selectedAccountId = it }
+                )
             }
         )
     }
 
-    if (addAccountDialogState.isVisible) {
+    if (apiAccountFeature.addDialogState.isVisible) {
         AddApiAccountDialog(
-            errorMessage = addAccountDialogState.errorMessage,
-            onDismiss = { addAccountDialogState = addAccountDialogState.dismiss() },
+            errorMessage = apiAccountFeature.addDialogState.errorMessage,
+            onDismiss = { apiAccountFeature.dismissAddDialog() },
             onSave = { label, project, key ->
-                addAccountDialogState = addAccountDialogState.copy(errorMessage = null)
-                scope.launch {
-                    try {
-                        accountRepository.addAccount(
-                            accountLabel = label,
-                            projectLabel = project,
-                            apiKey = key.toCharArray(),
-                            makeDefault = accounts.isEmpty()
-                        )
-                        addAccountDialogState = addAccountDialogState.succeeded()
-                        errorText = null
-                    } catch (error: Exception) {
-                        addAccountDialogState = addAccountDialogState.failed(
-                            error.message, "Unable to save the account"
-                        )
-                    }
-                }
+                apiAccountFeature.addAccount(
+                    accountLabel = label,
+                    projectLabel = project,
+                    apiKey = key,
+                    accounts = accounts,
+                    scope = scope,
+                    onSuccess = { errorText = null }
+                )
             }
         )
     }
