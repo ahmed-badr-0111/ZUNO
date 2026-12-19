@@ -1555,7 +1555,6 @@ fun MyAiApp() {
                             isSending = isSending,
                             partialSaved = partialSaved,
                             listState = listState,
-                            imageStore = imageStore,
                             hasSelectedAccount = selectedAccountId != null,
                             isTranscribing = isTranscribing,
                             isAnalyzingAudio = isAnalyzingAudio,
@@ -1618,12 +1617,137 @@ fun MyAiApp() {
                         generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
+                        if (selectedImages.isNotEmpty()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Images to send", style = MaterialTheme.typography.titleSmall)
+                                    selectedImages.forEachIndexed { index, image ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            ImageAttachmentThumbnail(image, imageStore)
+                                            Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
+                                            TextButton(onClick = {
+                                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
+                                                    scope.launch { imageStore.delete(listOf(image)) }
+                                                }
+                                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                            }) { Text("Remove") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SelectedAudioPanel(
+                            audioFile = selectedAudioFile,
+                            audioInstruction = audioInstruction,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            isSending = isSending,
+                            hasSelectedAccount = selectedAccountId != null,
+                            isLiveVoiceActive = liveVoiceSession != null,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
+                            onTranscribe = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
+                                else showAudioPrivacyDialog = true
+                            },
+                            onAnalyze = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy()
+                                else showAudioAnalysisPrivacyDialog = true
+                            },
+                            onRemove = { selectedAudioFile = null }
+                        )
+                        AudioAnalysisResultPanel(
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            errorMessage = audioAnalysisError,
+                            result = audioAnalysisResult,
+                            isSending = isSending,
+                            onAddToChat = { result ->
+                                val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                scope.launch {
+                                    val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    audioAnalysisResult = null
+                                }
+                            },
+                            onDiscard = { audioAnalysisResult = null }
+                        )
+                        LiveTranscriptionPanel(
+                            isVisible = liveSession != null || liveTranscript.isNotBlank() ||
+                                liveTranscriptionError != null || liveTranscriptionDiagnostic != null,
+                            isActive = liveSession != null,
+                            isConnecting = isLiveConnecting,
+                            isTranscribing = isLiveTranscribing,
+                            languageCode = liveLanguageCode,
+                            interimText = liveInterim,
+                            transcript = liveTranscript,
+                            diagnostic = liveTranscriptionDiagnostic,
+                            errorMessage = liveTranscriptionError,
+                            isSending = isSending,
+                            onStop = { liveSession?.stop() },
+                            onAddToChat = { transcript ->
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(
+                                        conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId
+                                    )
+                                    liveTranscript = ""
+                                    liveLanguageCode = null
+                                }
+                            },
+                            onDiscard = {
+                                liveTranscript = ""
+                                liveLanguageCode = null
+                            }
+                        )
+                        LiveVoicePanel(
+                            isVisible = liveVoiceSession != null || liveVoiceInputText.isNotBlank() ||
+                                liveVoiceAssistantText.isNotBlank() || liveVoiceError != null,
+                            isConnecting = isLiveVoiceConnecting,
+                            status = liveVoiceStatus,
+                            isMuted = liveVoiceMuted,
+                            interimInput = liveVoiceInputInterim,
+                            inputText = liveVoiceInputText,
+                            assistantText = liveVoiceAssistantText,
+                            errorMessage = liveVoiceError,
+                            isActive = liveVoiceSession != null,
+                            onToggleMute = {
+                                val nextMuted = !liveVoiceMuted
+                                liveVoiceSession?.setMuted(nextMuted)
+                                liveVoiceMuted = nextMuted
+                            },
+                            onEndCall = { liveVoiceSession?.stop() }
+                        )
+                        TranscriptionPreviewPanel(
+                            errorMessage = transcriptionError,
+                            transcript = transcriptionResult,
+                            isSending = isSending,
+                            isTranscribing = isTranscribing,
+                            onAddToChat = { transcript ->
+                                val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    transcriptionResult = null
+                                    transcriptionFileName = null
+                                }
+                            },
+                            onDiscard = {
+                                transcriptionResult = null
+                                transcriptionFileName = null
+                            }
+                        )
                         ChatComposer(
                             draft = draft,
                             onDraftChange = { draft = it },
                             selectedImages = selectedImages,
                             imageStore = imageStore,
-                            editingOriginalImageNames = editingOriginalImageNames,
                             isEditingMessage = editingMessageId != null,
                             isSending = isSending,
                             isTranscribing = isTranscribing,
@@ -1639,12 +1763,6 @@ fun MyAiApp() {
                             isStreaming = isSending,
                             composerToolsExpanded = composerToolsExpanded,
                             onComposerToolsExpandedChange = { composerToolsExpanded = it },
-                            onRemoveImage = { index, image ->
-                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                    scope.launch { imageStore.delete(listOf(image)) }
-                                }
-                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
-                            },
                             onCancelEditing = {
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                                 scope.launch { imageStore.delete(discardedImages) }

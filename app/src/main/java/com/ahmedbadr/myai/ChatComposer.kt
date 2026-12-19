@@ -25,16 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Card
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
-import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
-import com.ahmedbadr.myai.gemini.StoredGeminiImage
 
 @Composable
 internal fun ChatComposer(
     draft: String,
     onDraftChange: (String) -> Unit,
     selectedImages: List<StoredGeminiImage>,
-    imageStore: GeminiImageAttachmentStore,
-    editingOriginalImageNames: Set<String>,
     isEditingMessage: Boolean,
     isSending: Boolean,
     isTranscribing: Boolean,
@@ -50,7 +46,6 @@ internal fun ChatComposer(
     isStreaming: Boolean,
     composerToolsExpanded: Boolean,
     onComposerToolsExpandedChange: (Boolean) -> Unit,
-    onRemoveImage: (Int, StoredGeminiImage) -> Unit,
     onCancelEditing: () -> Unit,
     onStartLiveTranscription: () -> Unit,
     onStartLiveVoice: () -> Unit,
@@ -60,24 +55,6 @@ internal fun ChatComposer(
     onStopGeneration: () -> Unit,
     formatBytes: (Long) -> String
 ) {
-    if (selectedImages.isNotEmpty()) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Images to send", style = MaterialTheme.typography.titleSmall)
-                selectedImages.forEachIndexed { index, image ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ImageAttachmentThumbnail(image, imageStore)
-                        Text(
-                            image.displayName + " · " + formatBytes(image.sizeBytes),
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { onRemoveImage(index, image) }) { Text("Remove") }
-                    }
-                }
-            }
-        }
-    }
-
     if (isEditingMessage) {
         Row(
             modifier = Modifier.fillMaxWidth(),
