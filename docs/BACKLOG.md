@@ -10,7 +10,7 @@ Rules:
 
 ## P2 — Broken UX / State / Main-Thread / Accuracy
 - [ ] [chat-state] Add a token-aware context window for text history while preserving the full local conversation — `gemini/GeminiChatRepository.kt`
-- [ ] [data-backup] Preserve Room schema snapshots and add migration-path tests for versions 1→2→3 — `data/local/MyAiDatabase.kt`
+- [ ] [data-backup] Recover and commit verified historical Room schema snapshots for versions 1 and 2 — `app/schemas/`
 - [ ] [pool-usage] Add a confirmed API-account removal flow that also clears its vault key and related pool/usage state — `MyAiApp.kt`
 
 ## P3 — Meaningful Perf / Docs / Hardening
