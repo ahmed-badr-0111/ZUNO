@@ -79,6 +79,7 @@ fun MyAiApp() {
     val privacyConsentFeature = featureGraph.privacyConsentFeature
     val mediaPrivacyFeature = featureGraph.mediaPrivacyFeature
     val memoryFeature = featureGraph.memoryFeature
+    val conversationPreferences = featureGraph.conversationPreferences
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
