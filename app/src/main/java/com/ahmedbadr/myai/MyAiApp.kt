@@ -775,102 +775,28 @@ fun MyAiApp() {
         }
     }
 
-    MediaPrivacyDialogs(
-        showImagePrivacyDialog = mediaPrivacyFeature.showImagePrivacyDialog,
-        showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
-        showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
-        showLiveVoicePrivacyDialog = liveVoiceFeature.showPrivacyDialog,
-        showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
-        showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
-        dontShowAgainChecked = mediaPrivacyFeature.dontShowAgainChecked,
-        onDontShowAgainCheckedChange = mediaPrivacyFeature::setDontShowAgainChecked,
-        onDismissImage = { mediaPrivacyFeature.dismissImagePrivacyDialog() },
-        onDismissAudio = { mediaPrivacyFeature.dismissAudioTranscriptionPrivacy(audioFeature) },
-        onDismissAudioAnalysis = { mediaPrivacyFeature.dismissAudioAnalysisPrivacy(audioFeature) },
-        onDismissLiveVoice = { mediaPrivacyFeature.dismissLiveVoicePrivacy(liveVoiceFeature) },
-        onDismissLiveTranscription = { mediaPrivacyFeature.dismissLiveTranscriptionPrivacy(liveTranscriptionFeature) },
-        onDismissTts = { mediaPrivacyFeature.dismissTtsPrivacy(ttsFeature) },
-        onConfirmImage = { confirmImagePrivacy() },
-        onConfirmAudio = { confirmAudioTranscriptionPrivacy() },
-        onConfirmAudioAnalysis = { confirmAudioAnalysisPrivacy() },
-        onConfirmLiveVoice = { confirmLiveVoicePrivacy() },
-        onConfirmLiveTranscription = { confirmLiveTranscriptionPrivacy() },
-        onConfirmTts = { confirmTtsPrivacy() }
+    AppDialogsHost(
+        mediaPrivacyFeature = mediaPrivacyFeature,
+        audioFeature = audioFeature,
+        liveVoiceFeature = liveVoiceFeature,
+        liveTranscriptionFeature = liveTranscriptionFeature,
+        ttsFeature = ttsFeature,
+        conversationManagementFeature = conversationManagementFeature,
+        apiAccountFeature = apiAccountFeature,
+        accounts = accounts,
+        selectedAccountId = selectedAccountId,
+        selectedConversationId = selectedConversationId,
+        scope = scope,
+        onSelectedAccountChange = { selectedAccountId = it },
+        onSelectedConversationChange = { selectedConversationId = it },
+        onError = { errorText = it },
+        onConfirmImage = ::confirmImagePrivacy,
+        onConfirmAudio = ::confirmAudioTranscriptionPrivacy,
+        onConfirmAudioAnalysis = ::confirmAudioAnalysisPrivacy,
+        onConfirmLiveVoice = ::confirmLiveVoicePrivacy,
+        onConfirmLiveTranscription = ::confirmLiveTranscriptionPrivacy,
+        onConfirmTts = ::confirmTtsPrivacy
     )
-
-    RenameConversationDialog(
-        visible = conversationManagementFeature.showRenameDialog,
-        draft = conversationManagementFeature.renameDraft,
-        onDraftChange = conversationManagementFeature::updateRenameDraft,
-        onDismiss = conversationManagementFeature::dismissRenameDialog,
-        onSave = {
-            conversationManagementFeature.saveRename(scope) { message ->
-                errorText = message
-            }
-        }
-    )
-
-    DeleteConversationDialog(
-        visible = conversationManagementFeature.showDeleteDialog,
-        onDismiss = conversationManagementFeature::dismissDeleteDialog,
-        onDelete = {
-            conversationManagementFeature.confirmDelete(
-                scope = scope,
-                selectedConversationId = selectedConversationId,
-                onSelectionChanged = { selectedConversationId = it },
-                onError = { message -> errorText = message }
-            )
-        }
-    )
-
-    if (apiAccountFeature.updateDialogState.isVisible) {
-        val accountToUpdate = accounts.firstOrNull { it.id == apiAccountFeature.updateAccountId }
-        if (accountToUpdate != null) {
-            UpdateApiKeyDialog(
-                accountLabel = accountToUpdate.accountLabel,
-                projectLabel = accountToUpdate.projectLabel,
-                errorMessage = apiAccountFeature.updateDialogState.errorMessage,
-                onDismiss = { apiAccountFeature.dismissUpdateDialog() },
-                onSave = { key ->
-                    apiAccountFeature.updateApiKey(key, scope) { errorText = null }
-                }
-            )
-        }
-    }
-
-    apiAccountFeature.accountToDelete?.let { targetAccount ->
-        DeleteApiAccountDialog(
-            account = targetAccount,
-            errorMessage = apiAccountFeature.deleteError,
-            isDeleting = apiAccountFeature.isDeleting,
-            onDismiss = { apiAccountFeature.dismissDelete() },
-            onConfirm = {
-                apiAccountFeature.confirmDelete(
-                    accounts = accounts,
-                    selectedAccountId = selectedAccountId,
-                    scope = scope,
-                    onSelectedAccountChange = { selectedAccountId = it }
-                )
-            }
-        )
-    }
-
-    if (apiAccountFeature.addDialogState.isVisible) {
-        AddApiAccountDialog(
-            errorMessage = apiAccountFeature.addDialogState.errorMessage,
-            onDismiss = { apiAccountFeature.dismissAddDialog() },
-            onSave = { label, project, key ->
-                apiAccountFeature.addAccount(
-                    accountLabel = label,
-                    projectLabel = project,
-                    apiKey = key,
-                    accounts = accounts,
-                    scope = scope,
-                    onSuccess = { errorText = null }
-                )
-            }
-        )
-    }
 }
 
 
