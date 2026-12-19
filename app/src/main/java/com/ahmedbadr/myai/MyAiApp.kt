@@ -516,8 +516,7 @@ fun MyAiApp() {
                         isBusy = isSending || composerFeature.isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
                             liveTranscriptionFeature.session != null || liveVoiceFeature.session != null || liveTranscriptionFeature.isConnecting || liveVoiceFeature.isConnecting,
                         memories = memories,
-                        memoryFeature = memoryFeature,
-                        onOperationSuccess = { errorText = null }
+                        memoryFeature = memoryFeature
                     )
                 } else {
                     Column(
