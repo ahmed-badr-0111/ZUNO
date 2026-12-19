@@ -5,7 +5,7 @@ import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import kotlinx.coroutines.CoroutineScope
 
 @Composable
-fun AppDialogsHost(
+internal fun AppDialogsHost(
     mediaPrivacyFeature: MediaPrivacyFeatureController,
     audioFeature: AudioFeatureController,
     liveVoiceFeature: LiveVoiceFeatureController,
