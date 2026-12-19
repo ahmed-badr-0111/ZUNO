@@ -25,7 +25,7 @@ class GeminiTextContextSelectorTest {
         )
         val selected = selectGeminiTextContext(
             turns = turns,
-            maxInputTokens = 1_000,
+            maxInputTokens = 600,
             maxOutputTokens = 100,
             reserveRatio = 0.10
         )
@@ -35,7 +35,7 @@ class GeminiTextContextSelectorTest {
     @Test
     fun doesNotStartTrimmedContextWithOrphanedModelTurn() {
         val turns = listOf(
-            GeminiTurn("user", "old"),
+            GeminiTurn("user", "o".repeat(1_000)),
             GeminiTurn("model", "m".repeat(600)),
             GeminiTurn("user", "latest")
         )
@@ -47,6 +47,7 @@ class GeminiTextContextSelectorTest {
         )
         assertEquals("user", selected.first().role)
         assertEquals("latest", selected.last().text)
+        assertEquals(1, selected.size)
     }
 
     @Test
