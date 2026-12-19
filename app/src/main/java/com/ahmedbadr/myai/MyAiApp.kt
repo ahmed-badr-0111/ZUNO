@@ -1555,6 +1555,7 @@ fun MyAiApp() {
                             isSending = isSending,
                             partialSaved = partialSaved,
                             listState = listState,
+                            imageStore = imageStore,
                             hasSelectedAccount = selectedAccountId != null,
                             isTranscribing = isTranscribing,
                             isAnalyzingAudio = isAnalyzingAudio,
