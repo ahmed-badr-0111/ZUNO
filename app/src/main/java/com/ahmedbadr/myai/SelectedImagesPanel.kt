@@ -29,7 +29,7 @@ internal fun SelectedImagesPanel(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ImageAttachmentThumbnail(image, imageStore)
                         Text(
-                            image.displayName + " · " + formatBytes(image.sizeBytes),
+                            image.displayName + " · " + formatSelectedImageBytes(image.sizeBytes),
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { onRemove(index, image) }) { Text("Remove") }
@@ -38,4 +38,10 @@ internal fun SelectedImagesPanel(
             }
         }
     }
+}
+
+private fun formatSelectedImageBytes(size: Long): String = when {
+    size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
+    size >= 1024L -> "%.1f KB".format(size / 1024.0)
+    else -> "$size bytes"
 }
