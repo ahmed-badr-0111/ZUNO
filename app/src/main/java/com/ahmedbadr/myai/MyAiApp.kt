@@ -215,7 +215,12 @@ fun MyAiApp() {
     val retryFeature = remember(localData, imageStore, generationOwner) {
         MessageRetryFeatureController(localData, imageStore, generationOwner)
     }
-    val composerFeature = remember(localData, imageStore, imageFeature, generationOwner, retryFeature) {
+    val composerFeature = rememberSaveable(
+        localData, imageStore, imageFeature, generationOwner, retryFeature,
+        saver = ChatComposerFeatureController.saver {
+            ChatComposerFeatureController(localData, imageStore, imageFeature, generationOwner, retryFeature)
+        }
+    ) {
         ChatComposerFeatureController(localData, imageStore, imageFeature, generationOwner, retryFeature)
     }
 
