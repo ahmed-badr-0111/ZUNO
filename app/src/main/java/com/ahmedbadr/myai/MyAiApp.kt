@@ -7,25 +7,17 @@ import android.content.Intent
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,7 +38,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.ahmedbadr.myai.data.local.MyAiDatabase
-import com.ahmedbadr.myai.data.backup.ChatBackupArchive
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
@@ -61,7 +52,6 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.security.ApiKeyVault
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -186,48 +176,19 @@ fun MyAiApp() {
             errorText = message
         }
     }
-    LaunchedEffect(selectedConversationId) { ttsFeature.onConversationChanged() }
-    DisposableEffect(ttsFeature) { onDispose { ttsFeature.release() } }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        audioFeature.onAudioPicked(uri)
-    }
     val scope = rememberCoroutineScope()
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
-    ) { uri ->
-        if (uri != null) backupFeature.exportAll(uri, scope)
-    }
-    val exportConversationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
-    ) { uri ->
-        if (uri != null) backupFeature.exportConversation(uri, scope)
-        else backupFeature.cancelConversationExport()
-    }
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            backupFeature.importBackup(uri, scope) { importedConversationId ->
-                if (importedConversationId != null) {
-                    selectedConversationId = importedConversationId
-                }
-            }
-        }
-    }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                try {
-                    imageFeature.addImages(uris)
-                    errorText = null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    errorText = error.message ?: "Unable to add the selected images."
-                }
-            }
-        }
-    }
+    val appPlatformRequests = remember { AppPlatformRequests() }
+    AppPlatformRuntimeHost(
+        requests = appPlatformRequests,
+        audioFeature = audioFeature,
+        imageFeature = imageFeature,
+        backupFeature = backupFeature,
+        ttsFeature = ttsFeature,
+        selectedConversationId = selectedConversationId,
+        scope = scope,
+        onConversationImported = { selectedConversationId = it },
+        onError = { errorText = it }
+    )
     val liveSessionPermissionRequests = remember { LiveSessionPermissionRequests() }
     LiveSessionRuntimeHost(
         liveTranscriptionFeature = liveTranscriptionFeature,
@@ -364,61 +325,52 @@ fun MyAiApp() {
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         MyAiTheme {
-            ModalNavigationDrawer(
+            AppNavigationHost(
                 drawerState = drawerState,
                 gesturesEnabled = !isSending && !composerFeature.isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceFeature.session == null && !liveVoiceFeature.isConnecting,
-                drawerContent = {
-                    ModalDrawerSheet {
-                        ChatHistoryDrawerContent(
-                            conversations = conversationList,
-                            selectedConversationId = selectedConversationId,
-                            searchQuery = conversationSearchQuery,
-                            onSearchQueryChange = { conversationSearchQuery = it },
-                            onNewChat = {
-                                composerFeature.resetDraft(scope)
-                                selectedConversationId = null
-                                generationOwner.clearRetryContext()
-                                errorText = null
-                                scope.launch { drawerState.close() }
-                            },
-                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                            onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
-                            onSelect = { id ->
-                                composerFeature.resetDraft(scope)
-                                generationOwner.clearRetryContext()
-                                errorText = null
-                                selectedConversationId = id
-                                scope.launch { drawerState.close() }
-                            },
-                            onRename = { id ->
-                                val conversation = conversationList.firstOrNull { it.id == id }
-                                if (conversation != null) {
-                                    conversationManagementFeature.requestRename(conversation.id, conversation.title)
-                                }
-                                scope.launch { drawerState.close() }
-                            },
-                            onExport = { id ->
-                                backupFeature.requestConversationExport(id)
-                                val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
-                                val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "conversation" }
-                                exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
-                            },
-                            onDelete = { id ->
-                                conversationManagementFeature.requestDelete(id)
-                                scope.launch { drawerState.close() }
-                            }
-                        )
+                conversations = conversationList,
+                selectedConversationId = selectedConversationId,
+                searchQuery = conversationSearchQuery,
+                onSearchQueryChange = { conversationSearchQuery = it },
+                onNewChat = {
+                    composerFeature.resetDraft(scope)
+                    selectedConversationId = null
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    scope.launch { drawerState.close() }
+                },
+                onImportBackup = { appPlatformRequests.importBackup?.invoke() },
+                onExportAll = { appPlatformRequests.exportAllBackup?.invoke() },
+                onSelect = { id ->
+                    composerFeature.resetDraft(scope)
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    selectedConversationId = id
+                    scope.launch { drawerState.close() }
+                },
+                onRename = { id ->
+                    val conversation = conversationList.firstOrNull { it.id == id }
+                    if (conversation != null) {
+                        conversationManagementFeature.requestRename(conversation.id, conversation.title)
                     }
-                }
-            ) {
-            BackHandler(enabled = true) {
-                when {
-                    drawerState.isOpen -> scope.launch { drawerState.close() }
-                    showSettings -> showSettings = false
-                    else -> context.findActivity()?.moveTaskToBack(true)
-                }
-            }
-            Scaffold(modifier = Modifier.imePadding()) { innerPadding ->
+                    scope.launch { drawerState.close() }
+                },
+                onExport = { id ->
+                    val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
+                    appPlatformRequests.exportConversationBackup?.invoke(id, title)
+                },
+                onDelete = { id ->
+                    conversationManagementFeature.requestDelete(id)
+                    scope.launch { drawerState.close() }
+                },
+                onBack = {
+                    when {
+                        drawerState.isOpen -> scope.launch { drawerState.close() }
+                        showSettings -> showSettings = false
+                        else -> context.findActivity()?.moveTaskToBack(true)
+                    }
+                },
+                content = { innerPadding ->
                 if (showSettings) {
                     SettingsFeatureHost(
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
@@ -496,10 +448,8 @@ fun MyAiApp() {
                         conversationOutputFeature = conversationOutputFeature,
                         liveTranscriptionFeature = liveTranscriptionFeature,
                         onSelectedConversationChange = { selectedConversationId = it },
-                        onPickImage = {
-                            imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                        },
-                        onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                        onPickImage = { appPlatformRequests.pickImages?.invoke() },
+                        onPickAudio = { appPlatformRequests.pickAudio?.invoke() },
                         onSend = {
                             if (selectedImages.isNotEmpty()) {
                                 if (mediaPrivacyFeature.suppressNotices) confirmImagePrivacy()
@@ -538,8 +488,8 @@ fun MyAiApp() {
                         onRegenerate = ::startRegenerating
                     )
                 }
-            }
-            }
+                }
+            )
         }
     }
 
