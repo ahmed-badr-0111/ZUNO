@@ -116,7 +116,8 @@ fun MyAiApp() {
         maintenanceFeature = conversationMaintenanceFeature,
         selectedConversationId = selectedConversationId,
         selectedAccountId = selectedAccountId,
-        onSelectedAccountChange = { selectedAccountId = it }
+        onSelectedAccountChange = { selectedAccountId = it },
+        onError = { errorText = it }
     )
     val conversationList = conversationRuntime.conversations
     val accounts = conversationRuntime.accounts
