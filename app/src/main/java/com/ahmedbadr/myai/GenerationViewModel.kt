@@ -1,15 +1,16 @@
 package com.ahmedbadr.myai
 
-import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.ViewModel
+import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -227,4 +228,35 @@ internal class GenerationRunOwnership {
     }
 
     fun isCurrent(runId: Long): Boolean = runId == currentRunId
+}
+
+/**
+ * Returns the latest user turn when a conversation ends with an unanswered
+ * user message or an explicitly saved partial model response.
+ *
+ * A completed model response always closes the latest turn.
+ */
+internal fun findInterruptedUserMessage(messages: List<MessageEntity>): MessageEntity? {
+    val lastMessage = messages.lastOrNull() ?: return null
+    return when {
+        lastMessage.role == "user" -> lastMessage
+        lastMessage.role in setOf("model", "assistant") && lastMessage.status == "partial" ->
+            messages.lastOrNull { it.role == "user" }
+        else -> null
+    }
+}
+
+/**
+ * UI state for a response that was interrupted and may be saved separately.
+ * Only clear the currently displayed text when it is the exact content that
+ * was successfully persisted; a newer response must remain untouched.
+ */
+data class PartialResponseUiState(
+    val text: String,
+    val isSaved: Boolean
+) {
+    fun afterSave(success: Boolean, savedContent: String): PartialResponseUiState {
+        if (!success || text != savedContent) return this
+        return copy(text = "", isSaved = true)
+    }
 }
