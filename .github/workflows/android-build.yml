@@ -22,19 +22,11 @@ on:
         required: false
         type: boolean
         default: false
-  push:
-    branches:
-      - '**'
-    paths:
-      - "app/**"
-      - "gradle/**"
-      - "scripts/**"
-      - "buildSrc/**"
-      - "gradlew"
-      - "gradlew.bat"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/android-build.yml"
+
+# Keep only the newest run for each PR (or manual dispatch ref).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
