@@ -94,6 +94,13 @@ class SecureApiAccountRepository(
         // Delete the encryption key first: any interrupted cleanup leaves only
         // unreadable ciphertext, never a usable API credential.
         withContext(Dispatchers.IO) { keyVault.delete(accountId) }
-        database.apiAccountDao().deleteById(accountId)
+        database.withTransaction {
+            val dao = database.apiAccountDao()
+            dao.deleteById(accountId)
+            if (account.isDefault) {
+                dao.clearDefaultFlags()
+                dao.getAll().firstOrNull()?.let { dao.setDefaultById(it.id) }
+            }
+        }
     }
 }
