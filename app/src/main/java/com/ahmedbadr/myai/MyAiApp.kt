@@ -215,6 +215,14 @@ fun MyAiApp() {
     val retryFeature = remember(localData, imageStore, generationOwner) {
         MessageRetryFeatureController(localData, imageStore, generationOwner)
     }
+    val composerFeature = rememberSaveable(
+        localData, imageStore, imageFeature, generationOwner, retryFeature,
+        saver = ChatComposerFeatureController.saver {
+            ChatComposerFeatureController(localData, imageStore, imageFeature, generationOwner, retryFeature)
+        }
+    ) {
+        ChatComposerFeatureController(localData, imageStore, imageFeature, generationOwner, retryFeature)
+    }
 
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
@@ -229,16 +237,12 @@ fun MyAiApp() {
         ModelSettingsFeatureController(localData, selectedModelId)
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
-    var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
-    var isPreparingSend by remember { mutableStateOf(false) }
     val streamingText by generationOwner.streamingText
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
     val generationErrorText by generationOwner.errorText
     var errorText by remember { mutableStateOf<String?>(null) }
-    var editingMessageId by remember { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var accountMenuExpanded by remember { mutableStateOf(false) }
@@ -463,77 +467,18 @@ fun MyAiApp() {
     }
 
     fun startSendingDraft() {
-        val message = draft.trim()
-        val accountId = selectedAccountId ?: return
-        val editingId = editingMessageId
-        if (message.isBlank() && imageFeature.selectedImages.isEmpty()) return
-        retryFeature.clearError()
-        val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
-        val modelId = if (editingId != null) {
-            ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
-        } else selectedModelId
-        val settings = if (modelId == selectedModelId) currentModelSettings
-            ?: ModelCapabilityRegistry.defaultSettings(modelId)
-            else ModelCapabilityRegistry.defaultSettings(modelId)
-        val (imagesBeingSent, attachmentsJson) = imageFeature.takeForSend()
-        val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
-        draft = ""
-        isPreparingSend = true
-        generationOwner.launch {
-            try {
-                val conversationId = selectedConversationId
-                    ?: localData.createConversation(selectedModelId = modelId).id
-                selectedConversationId = conversationId
-                val retry = RetryContext(
-                    conversationId = conversationId,
-                    accountId = accountId,
-                    modelId = modelId,
-                    message = message,
-                    settings = settings,
-                    attachmentsJson = attachmentsJson
-                )
-                if (editingId != null) {
-                    try {
-                        val oldImages = sourceMessage?.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                        val removed = localData.replaceMessageAndDeleteFollowing(
-                            editingId, message, attachmentsJson, ModelSettingsCodec.encode(settings)
-                        )
-                        val stillReferencedNames = localData.observeMessages(conversationId).first().flatMap { stored ->
-                            stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                        }.map { it.fileName }.toSet() + retainedNames
-                        val noLongerOwnedImages = removed.flatMap { stored ->
-                            stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                        } + oldImages
-                        imageFeature.completeEditSave(
-                            candidates = noLongerOwnedImages,
-                            stillReferencedNames = stillReferencedNames
-                        )
-                        editingMessageId = null
-                        retryContext = retry
-                        startStreaming(retry, retry = false, existingMessage = true)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        draft = message
-                        imageFeature.restoreAfterFailedSend(imagesBeingSent)
-                        errorText = error.message ?: "Unable to edit this message."
-                    }
-                } else {
-                    retryContext = retry
-                    startStreaming(retry, retry = false)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-    
-
-            draft = message
-                imageFeature.restoreAfterFailedSend(imagesBeingSent)
-                errorText = error.message ?: "Unable to send this message."
-            } finally {
-                isPreparingSend = false
-            }
-        }
+        composerFeature.startSendingDraft(
+            accountId = selectedAccountId,
+            selectedConversationId = selectedConversationId,
+            selectedModelId = selectedModelId,
+            currentModelSettings = currentModelSettings,
+            messages = messages,
+            onConversationSelected = { selectedConversationId = it },
+            onStartStreaming = { context, retry, existingMessage ->
+                startStreaming(context, retry, existingMessage)
+            },
+            onError = { errorText = it }
+        )
     }
 
     fun savePrivacyNoticeChoice() {
@@ -655,7 +600,7 @@ fun MyAiApp() {
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceFeature.session == null && !liveVoiceFeature.isConnecting,
+                gesturesEnabled = !isSending && !composerFeature.isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceFeature.session == null && !liveVoiceFeature.isConnecting,
                 drawerContent = {
                     ModalDrawerSheet {
                         ChatHistoryDrawerContent(
@@ -664,11 +609,8 @@ fun MyAiApp() {
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
                             onNewChat = {
-                                val discardedImages = imageFeature.discardDraft()
-                                scope.launch { imageStore.delete(discardedImages) }
+                                composerFeature.resetDraft(scope)
                                 selectedConversationId = null
-                                draft = ""
-                                editingMessageId = null
                                 generationOwner.clearRetryContext()
                                 errorText = null
                                 scope.launch { drawerState.close() }
@@ -676,10 +618,7 @@ fun MyAiApp() {
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id ->
-                                val discardedImages = imageFeature.discardDraft()
-                                scope.launch { imageStore.delete(discardedImages) }
-                                draft = ""
-                                editingMessageId = null
+                                composerFeature.resetDraft(scope)
                                 generationOwner.clearRetryContext()
                                 errorText = null
                                 selectedConversationId = id
@@ -766,7 +705,7 @@ fun MyAiApp() {
                             scope.launch { modelSettingsFeature.save(selectedModelId, settings) }
                         },
                         onBack = { showSettings = false },
-                        isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
+                        isBusy = isSending || composerFeature.isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
                             liveTranscriptionFeature.session != null || liveVoiceFeature.session != null || liveTranscriptionFeature.isConnecting || liveVoiceFeature.isConnecting,
                         memories = memories,
                         memoryEnabled = memoryFeature.memoryEnabled,
@@ -800,7 +739,7 @@ fun MyAiApp() {
                             backupStatus = backupFeature.status,
                             hasApiAccounts = accounts.isNotEmpty(),
                             isSending = isSending,
-                            isPreparingSend = isPreparingSend,
+                            isPreparingSend = composerFeature.isPreparingSend,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             hasLiveVoiceSession = liveVoiceFeature.session != null,
@@ -837,12 +776,7 @@ fun MyAiApp() {
                                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                             },
                             onEdit = { message ->
-                                val discardedImages = imageFeature.discardDraft()
-                                scope.launch { imageStore.delete(discardedImages) }
-                                val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                                editingMessageId = message.id
-                                draft = message.content
-                                imageFeature.beginEditing(originalImages)
+                                composerFeature.beginEditing(message, scope)
                             },
                             onRegenerate = { userMessage -> startRegenerating(userMessage) },
                             onShare = { sharedText ->
@@ -983,10 +917,10 @@ fun MyAiApp() {
                             }
                         )
                         ChatComposer(
-                            draft = draft,
-                            onDraftChange = { draft = it },
+                            draft = composerFeature.draft,
+                            onDraftChange = composerFeature::updateDraft,
                             selectedImages = selectedImages,
-                            isEditingMessage = editingMessageId != null,
+                            isEditingMessage = composerFeature.isEditingMessage,
                             isSending = isSending,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
@@ -999,14 +933,9 @@ fun MyAiApp() {
                             hasCurrentModelSettings = currentModelSettings != null,
                             isTtsBusy = ttsFeature.isBusy,
                             isStreaming = isSending,
-                            composerToolsExpanded = composerToolsExpanded,
-                            onComposerToolsExpandedChange = { composerToolsExpanded = it },
-                            onCancelEditing = {
-                                val discardedImages = imageFeature.discardDraft()
-                                scope.launch { imageStore.delete(discardedImages) }
-                                editingMessageId = null
-                                draft = ""
-                            },
+                            composerToolsExpanded = composerFeature.composerToolsExpanded,
+                            onComposerToolsExpandedChange = composerFeature::setComposerToolsExpanded,
+                            onCancelEditing = { composerFeature.cancelEditing(scope) },
                             onStartLiveTranscription = {
                                 liveTranscriptionFeature.requestStart(
                                     suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
