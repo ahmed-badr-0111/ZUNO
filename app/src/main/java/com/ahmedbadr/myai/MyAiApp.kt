@@ -80,6 +80,13 @@ fun MyAiApp() {
     val mediaPrivacyFeature = featureGraph.mediaPrivacyFeature
     val memoryFeature = featureGraph.memoryFeature
     val conversationPreferences = featureGraph.conversationPreferences
+    val conversations by remember(localData) { localData.observeConversations() }
+        .collectAsState(initial = null as List<ConversationEntity>?)
+    val conversationList = conversations.orEmpty()
+    val accounts by remember(localData) { localData.observeApiAccounts() }
+        .collectAsState(initial = emptyList())
+    val memories by remember(localData) { localData.observeMemories() }
+        .collectAsState(initial = emptyList())
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
