@@ -113,7 +113,6 @@ import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
-import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
@@ -164,6 +163,9 @@ fun MyAiApp() {
     }
     val conversationManagementFeature = remember(localData, imageStore) {
         ConversationManagementFeatureController(localData, imageStore)
+    }
+    val conversationMaintenanceFeature = remember(localData, imageStore) {
+        ConversationMaintenanceFeatureController(localData, imageStore)
     }
     val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
         GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
@@ -255,8 +257,9 @@ fun MyAiApp() {
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
     LaunchedEffect(localData) {
-        runCatching { localData.unarchiveAllConversations() }
-            .onFailure { errorText = it.message ?: "Unable to restore conversations." }
+        conversationMaintenanceFeature.restoreArchivedConversations { message ->
+            errorText = message
+        }
     }
     LaunchedEffect(selectedConversationId) { ttsFeature.onConversationChanged() }
     DisposableEffect(ttsFeature) { onDispose { ttsFeature.release() } }
@@ -419,26 +422,15 @@ fun MyAiApp() {
     val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
 
     val titleEligibleConversationIds = remember(conversations) {
-        defaultTitleConversationIds(conversations.orEmpty())
+        conversationMaintenanceFeature.titleEligibleConversationIds(conversationList)
     }
     LaunchedEffect(titleEligibleConversationIds) {
-        if (titleEligibleConversationIds.isNotEmpty()) {
-            localData.ensureGeneratedConversationTitles(titleEligibleConversationIds)
-        }
+        conversationMaintenanceFeature.ensureGeneratedTitles(titleEligibleConversationIds)
     }
 
     LaunchedEffect(conversations != null) {
         if (conversations != null) {
-            runCatching {
-                val referencedImageNames = localData.snapshotConversations()
-                    .flatMap { it.messages }
-                    .flatMap { message ->
-                        message.attachmentsJson?.let { json -> imageStore.decodeMetadata(json) }.orEmpty()
-                    }
-                    .map { it.fileName }
-                    .toSet()
-                imageStore.cleanupOrphanedImages(referencedImageNames)
-            }
+            conversationMaintenanceFeature.cleanupOrphanedImages()
         }
     }
     LaunchedEffect(accounts) {
