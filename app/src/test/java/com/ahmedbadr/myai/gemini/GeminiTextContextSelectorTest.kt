@@ -52,7 +52,7 @@ class GeminiTextContextSelectorTest {
 
     @Test
     fun reservesOutputAndSystemInstructionTokens() {
-        val turns = listOf(GeminiTurn("user", "x".repeat(600)))
+        val turns = listOf(GeminiTurn("user", "x".repeat(1_000)))
         try {
             selectGeminiTextContext(
                 turns = turns,
