@@ -11,7 +11,6 @@ Rules:
 ## P2 — Broken UX / State / Main-Thread / Accuracy
 - [ ] [chat-state] Add a token-aware context window for text history while preserving the full local conversation — `gemini/GeminiChatRepository.kt`
 - [ ] [data-backup] Verify reconstructed Room v1/v2 migration fixtures against historical app databases if available — `app/src/androidTest/`
-- [ ] [pool-usage] Add a confirmed API-account removal flow that also clears its vault key and related pool/usage state — `MyAiApp.kt`
 
 ## P3 — Meaningful Perf / Docs / Hardening
 - [ ] [ci-security] Add Debug-build and critical UI-flow coverage to CI; keep emulator instrumentation opt-in — `.github/workflows/android-build.yml`
