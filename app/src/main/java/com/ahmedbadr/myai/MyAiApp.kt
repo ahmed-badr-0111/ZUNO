@@ -174,6 +174,9 @@ fun MyAiApp() {
         AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
     }
     val liveTranscriptionFeature = remember { LiveTranscriptionFeatureController() }
+    val conversationOutputFeature = remember(localData, audioFeature, liveTranscriptionFeature) {
+        ConversationOutputFeatureController(localData, audioFeature, liveTranscriptionFeature)
+    }
     val liveVoiceFeature = remember(context) { LiveVoiceFeatureController(GeminiLiveVoiceClient(context)) }
     val ttsFeature = remember(context) { TtsFeatureController(context) }
     val conversations by remember(localData) { localData.observeConversations() }
@@ -846,13 +849,17 @@ fun MyAiApp() {
                             result = audioFeature.audioAnalysisResult,
                             isSending = isSending,
                             onAddToChat = { result ->
-                                val content = "Audio analysis (${audioFeature.transcriptionFileName ?: audioFeature.selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
-                                scope.launch {
-                                    val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                    selectedConversationId = conversationId
-                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                    audioFeature.clearAudioAnalysisResult()
-                                }
+                                conversationOutputFeature.addAudioAnalysisResult(
+                                    result = result,
+                                    instruction = audioInstruction,
+                                    fileName = audioFeature.transcriptionFileName
+                                        ?: audioFeature.selectedAudioFile?.name
+                                        ?: "recording",
+                                    selectedConversationId = selectedConversationId,
+                                    selectedModelId = selectedModelId,
+                                    scope = scope,
+                                    onConversationSelected = { selectedConversationId = it }
+                                )
                             },
                             onDiscard = { audioFeature.clearAudioAnalysisResult() }
                         )
@@ -869,15 +876,13 @@ fun MyAiApp() {
                             isSending = isSending,
                             onStop = { liveTranscriptionFeature.stopSession() },
                             onAddToChat = { transcript ->
-                                scope.launch {
-                                    val conversationId = selectedConversationId
-                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                    selectedConversationId = conversationId
-                                    localData.appendMessage(
-                                        conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId
-                                    )
-                                    liveTranscriptionFeature.clearTranscript()
-                                }
+                                conversationOutputFeature.addLiveTranscript(
+                                    transcript = transcript,
+                                    selectedConversationId = selectedConversationId,
+                                    selectedModelId = selectedModelId,
+                                    scope = scope,
+                                    onConversationSelected = { selectedConversationId = it }
+                                )
                             },
                             onDiscard = { liveTranscriptionFeature.clearTranscript() }
                         )
@@ -903,14 +908,14 @@ fun MyAiApp() {
                             isSending = isSending,
                             isTranscribing = audioFeature.isTranscribing,
                             onAddToChat = { transcript ->
-                                val content = "Transcript from ${audioFeature.transcriptionFileName ?: "audio file"}:\n\n$transcript"
-                                scope.launch {
-                                    val conversationId = selectedConversationId
-                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                    selectedConversationId = conversationId
-                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                    audioFeature.clearTranscriptionResult()
-                                }
+                                conversationOutputFeature.addTranscriptionResult(
+                                    transcript = transcript,
+                                    fileName = audioFeature.transcriptionFileName ?: "audio file",
+                                    selectedConversationId = selectedConversationId,
+                                    selectedModelId = selectedModelId,
+                                    scope = scope,
+                                    onConversationSelected = { selectedConversationId = it }
+                                )
                             },
                             onDiscard = {
                                 audioFeature.clearTranscriptionResult()
