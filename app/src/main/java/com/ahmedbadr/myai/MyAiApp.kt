@@ -1547,108 +1547,56 @@ fun MyAiApp() {
                             }
                         }
 
-                        val previousUserMessages = remember(messages) {
-                            previousUserMessagesByMessageId(messages)
-                        }
-                        LazyColumn(
+                        ChatMessagesList(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (messages.isEmpty() && selectedConversationId == null && streamingText.isEmpty()) {
-                                item(key = "zuno-welcome") {
-                                    Column(
-                                        modifier = Modifier.fillParentMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.zuno_robot),
-                                            contentDescription = "ZUNO AI assistant",
-                                            modifier = Modifier.size(250.dp),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = "Welcome to ZUNO",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = "How can I help you today?",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                    }
+                            messages = messages,
+                            selectedConversationId = selectedConversationId,
+                            streamingText = streamingText,
+                            isSending = isSending,
+                            partialSaved = partialSaved,
+                            listState = listState,
+                            imageStore = imageStore,
+                            hasSelectedAccount = selectedAccountId != null,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            liveVoiceSession = liveVoiceSession,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            ttsLoadingMessageId = ttsLoadingMessageId,
+                            ttsPlayingMessageId = ttsPlayingMessageId,
+                            onCopy = { copiedText ->
+                                clipboardManager.setText(AnnotatedString(copiedText))
+                                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                            },
+                            onEdit = { message ->
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
+                                val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                                editingMessageId = message.id
+                                draft = message.content
+                                selectedImages = originalImages
+                                editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
+                            },
+                            onRegenerate = { userMessage -> startRegenerating(userMessage) },
+                            onShare = { sharedText ->
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, sharedText)
                                 }
+                                context.startActivity(Intent.createChooser(sendIntent, "Share message"))
+                            },
+                            onReadAloud = { message ->
+                                pendingTtsMessage = message
+                                ttsError = null
+                                if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
+                            },
+                            onStopSpeech = {
+                                ttsJob?.cancel()
+                                ttsJob = null
+                                ttsPlayer.stop()
+                                ttsLoadingMessageId = null
+                                ttsPlayingMessageId = null
                             }
-                            itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
-                                val previousUserMessage = previousUserMessages[message.id]
-                                MessageBubble(
-                                    message = message,
-                                    imageStore = imageStore,
-                                    canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
-                                    isGeneratingSpeech = ttsLoadingMessageId == message.id,
-                                    isPlayingSpeech = ttsPlayingMessageId == message.id,
-                                    canEdit = message.role == "user" && !isSending && selectedAccountId != null &&
-                                        !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    canRegenerate = message.role != "user" && previousUserMessage != null &&
-                                        !isSending && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
-                                        liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    onCopy = { copiedText ->
-                                        clipboardManager.setText(AnnotatedString(copiedText))
-                                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onEdit = {
-                                        val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                        scope.launch { imageStore.delete(discardedImages) }
-                                        val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                                        editingMessageId = message.id
-                                        draft = message.content
-                                        selectedImages = originalImages
-                                        editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
-                                    },
-                                    onRegenerate = { previousUserMessage?.let(::startRegenerating) },
-                                    onShare = { sharedText ->
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, sharedText)
-                                        }
-                                        context.startActivity(Intent.createChooser(sendIntent, "Share message"))
-                                    },
-                                    onReadAloud = {
-                                        pendingTtsMessage = message
-                                        ttsError = null
-                                        if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
-                                    },
-                                    onStopSpeech = {
-                                        ttsJob?.cancel()
-                                        ttsJob = null
-                                        ttsPlayer.stop()
-                                        ttsLoadingMessageId = null
-                                        ttsPlayingMessageId = null
-                                    }
-                                )
-                            }
-                            if (streamingText.isNotEmpty()) {
-                                item(key = "streaming-response") {
-                                    StreamingBubble(text = streamingText, isStreaming = isSending, isSaved = partialSaved)
-                                }
-                            }
-                        }
-                        LaunchedEffect(messages.size, streamingText.isNotEmpty()) {
-                            if (streamingText.isNotEmpty()) {
-                                snapshotFlow { streamingText.length }
-                                    .distinctUntilChanged()
-                                    .collect {
-                                        delay(120)
-                                        listState.scrollToItem(messages.size)
-                                    }
-                            } else if (messages.isNotEmpty()) {
-                                listState.animateScrollToItem(messages.lastIndex)
-                            }
-                        }
+                        )
 
                         ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
