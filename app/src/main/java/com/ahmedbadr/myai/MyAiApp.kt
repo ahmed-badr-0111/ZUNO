@@ -8,8 +8,6 @@ import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +23,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,7 +43,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import com.ahmedbadr.myai.data.local.MyAiDatabase
-import com.ahmedbadr.myai.data.backup.ChatBackupArchive
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
@@ -61,7 +57,6 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.security.ApiKeyVault
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -188,46 +183,19 @@ fun MyAiApp() {
     }
     LaunchedEffect(selectedConversationId) { ttsFeature.onConversationChanged() }
     DisposableEffect(ttsFeature) { onDispose { ttsFeature.release() } }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        audioFeature.onAudioPicked(uri)
-    }
     val scope = rememberCoroutineScope()
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
-    ) { uri ->
-        if (uri != null) backupFeature.exportAll(uri, scope)
-    }
-    val exportConversationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
-    ) { uri ->
-        if (uri != null) backupFeature.exportConversation(uri, scope)
-        else backupFeature.cancelConversationExport()
-    }
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            backupFeature.importBackup(uri, scope) { importedConversationId ->
-                if (importedConversationId != null) {
-                    selectedConversationId = importedConversationId
-                }
-            }
-        }
-    }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                try {
-                    imageFeature.addImages(uris)
-                    errorText = null
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    errorText = error.message ?: "Unable to add the selected images."
-                }
-            }
-        }
-    }
+    val appPlatformRequests = remember { AppPlatformRequests() }
+    AppPlatformRuntimeHost(
+        requests = appPlatformRequests,
+        audioFeature = audioFeature,
+        imageFeature = imageFeature,
+        backupFeature = backupFeature,
+        ttsFeature = ttsFeature,
+        selectedConversationId = selectedConversationId,
+        scope = scope,
+        onConversationImported = { selectedConversationId = it },
+        onError = { errorText = it }
+    )
     val liveSessionPermissionRequests = remember { LiveSessionPermissionRequests() }
     LiveSessionRuntimeHost(
         liveTranscriptionFeature = liveTranscriptionFeature,
@@ -381,8 +349,8 @@ fun MyAiApp() {
                                 errorText = null
                                 scope.launch { drawerState.close() }
                             },
-                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                            onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
+                            onImportBackup = { appPlatformRequests.importBackup?.invoke() },
+                            onExportAll = { appPlatformRequests.exportAllBackup?.invoke() },
                             onSelect = { id ->
                                 composerFeature.resetDraft(scope)
                                 generationOwner.clearRetryContext()
@@ -398,10 +366,8 @@ fun MyAiApp() {
                                 scope.launch { drawerState.close() }
                             },
                             onExport = { id ->
-                                backupFeature.requestConversationExport(id)
                                 val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
-                                val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "conversation" }
-                                exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
+                                appPlatformRequests.exportConversationBackup?.invoke(id, title)
                             },
                             onDelete = { id ->
                                 conversationManagementFeature.requestDelete(id)
@@ -496,10 +462,8 @@ fun MyAiApp() {
                         conversationOutputFeature = conversationOutputFeature,
                         liveTranscriptionFeature = liveTranscriptionFeature,
                         onSelectedConversationChange = { selectedConversationId = it },
-                        onPickImage = {
-                            imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                        },
-                        onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                        onPickImage = { appPlatformRequests.pickImages?.invoke() },
+                        onPickAudio = { appPlatformRequests.pickAudio?.invoke() },
                         onSend = {
                             if (selectedImages.isNotEmpty()) {
                                 if (mediaPrivacyFeature.suppressNotices) confirmImagePrivacy()
