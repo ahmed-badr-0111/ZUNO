@@ -2503,48 +2503,12 @@ private fun SettingsScreen(
         )
 
         if (smartApiPoolEnabled) {
-            val monitoredModels = listOf(
-                "Chat · ${capability.displayName}" to capability.id,
-                "Audio transcription" to GeminiTranscriptionClient.MODEL_ID,
-                "Audio analysis" to GeminiAudioUnderstandingClient.MODEL_ID,
-                "Live transcription" to GeminiLiveTranscriptionClient.MODEL_ID,
-                "Live voice" to GeminiLiveVoiceClient.MODEL_ID,
-                "Text to speech" to GeminiTtsClient.MODEL_ID
-            ).distinctBy { it.second }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("API Pool Health", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Status and local request counts are tracked separately for each account and model.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    accounts.forEach { account ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall)
-                            monitoredModels.forEach { (modelLabel, modelId) ->
-                                val health = smartApiPool.snapshot(account.id, modelId)
-                                val usage = usageTracker.snapshot(account.id, modelId)
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(modelLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(health.status, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(
-                                        "Requests today: ${usage.requestsToday} · Last minute: ${usage.requestsLastMinute} · Success: ${health.successes} · Failures: ${health.failures}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            ApiPoolHealthPanel(
+                accounts = accounts,
+                capability = capability,
+                smartApiPool = smartApiPool,
+                usageTracker = usageTracker
+            )
         }
 
         MemoryManagerPanel(
