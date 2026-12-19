@@ -56,6 +56,7 @@ import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
@@ -324,6 +325,9 @@ fun MyAiApp() {
         liveVoiceFeature.stopIfConversationChanged(selectedConversationId)
     }
     val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
+    val selectedCapability = remember(selectedModelId) {
+        ModelCapabilityRegistry.require(selectedModelId)
+    }
 
 
 
