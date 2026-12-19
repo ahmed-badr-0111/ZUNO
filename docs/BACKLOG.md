@@ -9,7 +9,6 @@ Rules:
 <!-- - [ ] [ci-security] Short title — `path/File.kt` -->
 
 ## P2 — Broken UX / State / Main-Thread / Accuracy
-- [ ] [chat-state] Add a token-aware context window for text history while preserving the full local conversation — `gemini/GeminiChatRepository.kt`
 - [ ] [data-backup] Verify reconstructed Room v1/v2 migration fixtures against historical app databases if available — `app/src/androidTest/`
 
 ## P3 — Meaningful Perf / Docs / Hardening
