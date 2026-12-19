@@ -15,14 +15,16 @@ internal class PrivacyConsentFeatureController(
         )
     )
 
-    var dontShowAgainChecked by mutableStateOf(false)
-        private set
+    private var dontShowAgainCheckedState by mutableStateOf(false)
+
+    val dontShowAgainChecked: Boolean
+        get() = dontShowAgainCheckedState
 
     val suppressNotices: Boolean
         get() = preference.suppressNotices
 
     fun setDontShowAgainChecked(checked: Boolean) {
-        dontShowAgainChecked = checked
+        dontShowAgainCheckedState = checked
     }
 
     fun saveChoice() {
@@ -34,6 +36,6 @@ internal class PrivacyConsentFeatureController(
     }
 
     fun resetCheckbox() {
-        dontShowAgainChecked = false
+        dontShowAgainCheckedState = false
     }
 }
