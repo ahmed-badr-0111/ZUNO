@@ -1690,54 +1690,43 @@ fun MyAiApp() {
                             }
                         }
 
-                        if (selectedAudioFile != null) {
-                            val audioFile = selectedAudioFile!!
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Selected audio: ${audioFile.name}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("${formatBytes(audioFile.size)} · ${audioFile.mimeType} · up to 8 hours", style = MaterialTheme.typography.bodySmall)
-                                    OutlinedTextField(
-                                        value = audioInstruction,
-                                        onValueChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isAnalyzingAudio && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        label = { Text("What should ZUNO do with this audio?") },
-                                        supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
-                                        maxLines = 3
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
-                                        TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = { selectedAudioFile = null }) { Text("Remove") }
-                                    }
+                        SelectedAudioPanel(
+                            audioFile = selectedAudioFile,
+                            audioInstruction = audioInstruction,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            isSending = isSending,
+                            hasSelectedAccount = selectedAccountId != null,
+                            isLiveVoiceActive = liveVoiceSession != null,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
+                            onTranscribe = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
+                                else showAudioPrivacyDialog = true
+                            },
+                            onAnalyze = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy()
+                                else showAudioAnalysisPrivacyDialog = true
+                            },
+                            onRemove = { selectedAudioFile = null }
+                        )
+                        AudioAnalysisResultPanel(
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            errorMessage = audioAnalysisError,
+                            result = audioAnalysisResult,
+                            isSending = isSending,
+                            onAddToChat = { result ->
+                                val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                scope.launch {
+                                    val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    audioAnalysisResult = null
                                 }
-                            }
-                        }
-                        if (isTranscribing) Text("Uploading audio and transcribing with Gemini Transcribe 1...", style = MaterialTheme.typography.labelSmall)
-                        if (isAnalyzingAudio) Text("Uploading audio and analyzing with Gemini 3.5 Flash-Lite...", style = MaterialTheme.typography.labelSmall)
-                        audioAnalysisError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        audioAnalysisResult?.let { result ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Audio analysis", style = MaterialTheme.typography.titleSmall)
-                                    Text(result, maxLines = 24)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending, onClick = {
-                                            val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                audioAnalysisResult = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { audioAnalysisResult = null }) { Text("Discard") }
-                                    }
-                                }
-                            }
-                        }
+                            },
+                            onDiscard = { audioAnalysisResult = null }
+                        )
                         if (liveSession != null || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1815,29 +1804,27 @@ fun MyAiApp() {
                                 }
                             }
                         }
-                        transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        transcriptionResult?.let { transcript ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Transcription preview", style = MaterialTheme.typography.titleSmall)
-                                    Text(transcript, maxLines = 10)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending && !isTranscribing, onClick = {
-                                            val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId
-                                                    ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                transcriptionResult = null
-                                                transcriptionFileName = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { transcriptionResult = null; transcriptionFileName = null }) { Text("Discard") }
-                                    }
+                        TranscriptionPreviewPanel(
+                            errorMessage = transcriptionError,
+                            transcript = transcriptionResult,
+                            isSending = isSending,
+                            isTranscribing = isTranscribing,
+                            onAddToChat = { transcript ->
+                                val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    transcriptionResult = null
+                                    transcriptionFileName = null
                                 }
+                            },
+                            onDiscard = {
+                                transcriptionResult = null
+                                transcriptionFileName = null
                             }
-                        }
+                        )
                         if (editingMessageId != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2172,8 +2159,6 @@ fun MyAiApp() {
     }
 }
 
-
-private data class AudioFileSelection(val uri: Uri, val name: String, val mimeType: String, val size: Long)
 
 private fun readAudioMetadata(context: android.content.Context, uri: Uri): AudioFileSelection? {
     var name = "audio-file"
