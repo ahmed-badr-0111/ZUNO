@@ -30,8 +30,9 @@ internal class ChatComposerFeatureController(
     var draft by mutableStateOf("")
         private set
 
-    var composerToolsExpanded by mutableStateOf(false)
-        private set
+    private var composerToolsExpandedState by mutableStateOf(false)
+    val composerToolsExpanded: Boolean
+        get() = composerToolsExpandedState
 
     var isPreparingSend by mutableStateOf(false)
         private set
@@ -47,7 +48,7 @@ internal class ChatComposerFeatureController(
     }
 
     fun setComposerToolsExpanded(expanded: Boolean) {
-        composerToolsExpanded = expanded
+        composerToolsExpandedState = expanded
     }
 
     fun resetDraft(scope: CoroutineScope) {
@@ -168,7 +169,7 @@ internal class ChatComposerFeatureController(
 
     private fun restoreSavedState(savedDraft: String, toolsExpanded: Boolean) {
         draft = savedDraft
-        composerToolsExpanded = toolsExpanded
+        composerToolsExpandedState = toolsExpanded
     }
 
     companion object {
