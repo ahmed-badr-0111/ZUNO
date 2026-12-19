@@ -33,7 +33,7 @@ internal fun AppPlatformRuntimeHost(
     selectedConversationId: String?,
     scope: CoroutineScope,
     onConversationImported: (String) -> Unit,
-    onError: (String) -> Unit
+    onError: (String?) -> Unit
 ) {
     val audioPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -47,7 +47,7 @@ internal fun AppPlatformRuntimeHost(
             scope.launch {
                 try {
                     imageFeature.addImages(uris)
-                    onError("")
+                    onError(null)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
