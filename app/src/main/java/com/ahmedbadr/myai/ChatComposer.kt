@@ -1,6 +1,5 @@
 package com.ahmedbadr.myai
 
-import androidx.compose.foundation.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,13 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Card
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
