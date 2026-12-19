@@ -227,6 +227,9 @@ fun MyAiApp() {
                 ?: ModelCapabilityRegistry.chatModels.first().id
         )
     }
+    val modelSettingsFeature = remember(localData, selectedModelId) {
+        ModelSettingsFeatureController(localData, selectedModelId)
+    }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
@@ -240,7 +243,6 @@ fun MyAiApp() {
     val partialSaved by generationOwner.partialSaved
     val generationErrorText by generationOwner.errorText
     var errorText by remember { mutableStateOf<String?>(null) }
-    var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
     var showRenameConversationDialog by remember { mutableStateOf(false) }
@@ -413,82 +415,10 @@ fun MyAiApp() {
     val modelSettingsEntity by remember(localData, selectedModelId) {
         localData.observeModelSettings(selectedModelId)
     }.collectAsState(initial = null)
-    val persistedModelSettings = remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        ModelSettingsCodec.decode(selectedModelId, modelSettingsEntity?.settingsJson)
+    LaunchedEffect(selectedModelId, modelSettingsEntity?.settingsJson) {
+        modelSettingsFeature.load(selectedModelId, modelSettingsEntity?.settingsJson)
     }
-    var thinkingLevel by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.thinkingLevel)
-    }
-    var maxOutputTokensText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.maxOutputTokens.toString())
-    }
-    var temperatureText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.temperature?.toString().orEmpty())
-    }
-    var topPText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.topP?.toString().orEmpty())
-    }
-    var topKText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.topK?.toString().orEmpty())
-    }
-    var systemInstructionText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.systemInstruction)
-    }
-    var stopSequencesText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.stopSequences.joinToString("\n"))
-    }
-    var seedText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.seed?.toString().orEmpty())
-    }
-    var presencePenaltyText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.presencePenalty?.toString().orEmpty())
-    }
-    var frequencyPenaltyText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.frequencyPenalty?.toString().orEmpty())
-    }
-    var thinkingBudgetText by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.thinkingBudget?.toString().orEmpty())
-    }
-    var includeThoughts by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.includeThoughts)
-    }
-    var creativity by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.creativity)
-    }
-    var safetySettings by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
-        mutableStateOf(persistedModelSettings.safetySettings)
-    }
-    val currentModelSettings = maxOutputTokensText.toIntOrNull()?.let { outputLimit ->
-        runCatching {
-            ModelCapabilityRegistry.validate(
-                selectedModelId,
-                ModelGenerationSettings(
-                    thinkingLevel = if (selectedCapability.supportsThinking) thinkingLevel else "",
-                    maxOutputTokens = outputLimit,
-                    temperature = if (selectedCapability.supportsSampling) temperatureText.toDoubleOrNull() else null,
-                    topP = if (selectedCapability.supportsSampling) topPText.toDoubleOrNull() else null,
-                    topK = if (selectedCapability.supportsSampling) topKText.toIntOrNull() else null,
-                    systemInstruction = if (selectedCapability.supportsSystemInstruction) systemInstructionText else "",
-                    stopSequences = if (selectedCapability.supportsStopSequences) stopSequencesText.lines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList(),
-                    seed = if (selectedCapability.supportsSeed) {
-                        if (seedText.isBlank()) null else seedText.toIntOrNull() ?: -1
-                    } else null,
-                    presencePenalty = if (selectedCapability.supportsPenalties) {
-                        if (presencePenaltyText.isBlank()) null else presencePenaltyText.toDoubleOrNull() ?: -3.0
-                    } else null,
-                    frequencyPenalty = if (selectedCapability.supportsPenalties) {
-                        if (frequencyPenaltyText.isBlank()) null else frequencyPenaltyText.toDoubleOrNull() ?: -3.0
-                    } else null,
-                    thinkingBudget = if (selectedCapability.supportsThinkingBudget) {
-                        if (thinkingBudgetText.isBlank()) null else thinkingBudgetText.toIntOrNull() ?: -1
-                    } else null,
-                    includeThoughts = selectedCapability.supportsIncludeThoughts && includeThoughts,
-                    creativity = if (selectedCapability.supportsSampling) creativity else "balanced",
-                    safetySettings = if (selectedCapability.supportsSafetySettings) safetySettings else emptyList()
-                )
-            )
-        }.getOrNull()
-    }
+    val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
 
     LaunchedEffect(selectedModelId) {
         conversationPreferences.edit().putString("selected_model_id", selectedModelId).apply()
@@ -841,7 +771,7 @@ fun MyAiApp() {
                         smartApiPoolEnabled = smartApiPoolEnabled,
                         smartApiPool = smartApiPool,
                         usageTracker = usageTracker,
-                        modelSettingsErrorText = modelSettingsErrorText,
+                        modelSettingsErrorText = modelSettingsFeature.errorMessage,
                         onSmartApiPoolEnabledChange = { enabled ->
                             smartApiPool.setEnabled(enabled)
                             smartApiPoolEnabled = enabled
@@ -854,56 +784,34 @@ fun MyAiApp() {
                         },
                         capability = selectedCapability,
                         usageSnapshot = selectedUsageSnapshot,
-                        thinkingLevel = thinkingLevel,
-                        onThinkingLevelChange = { thinkingLevel = it },
-                        maxOutputTokens = maxOutputTokensText,
-                        onMaxOutputTokensChange = { maxOutputTokensText = it },
-                        temperature = temperatureText,
-                        onTemperatureChange = { temperatureText = it },
-                        topP = topPText,
-                        onTopPChange = { topPText = it },
-                        topK = topKText,
-                        onTopKChange = { topKText = it },
-                        systemInstruction = systemInstructionText,
-                        onSystemInstructionChange = { systemInstructionText = it },
-                        stopSequences = stopSequencesText,
-                        onStopSequencesChange = { stopSequencesText = it },
-                        seed = seedText,
-                        onSeedChange = { seedText = it },
-                        presencePenalty = presencePenaltyText,
-                        onPresencePenaltyChange = { presencePenaltyText = it },
-                        frequencyPenalty = frequencyPenaltyText,
-                        onFrequencyPenaltyChange = { frequencyPenaltyText = it },
-                        thinkingBudget = thinkingBudgetText,
-                        onThinkingBudgetChange = { thinkingBudgetText = it },
-                        creativity = creativity,
-                        onCreativityChange = { creativity = it },
-                        safetySettings = safetySettings,
-                        onSafetySettingsChange = { safetySettings = it },
+                        thinkingLevel = modelSettingsFeature.thinkingLevel,
+                        onThinkingLevelChange = { modelSettingsFeature.thinkingLevel = it },
+                        maxOutputTokens = modelSettingsFeature.maxOutputTokensText,
+                        onMaxOutputTokensChange = { modelSettingsFeature.maxOutputTokensText = it },
+                        temperature = modelSettingsFeature.temperatureText,
+                        onTemperatureChange = { modelSettingsFeature.temperatureText = it },
+                        topP = modelSettingsFeature.topPText,
+                        onTopPChange = { modelSettingsFeature.topPText = it },
+                        topK = modelSettingsFeature.topKText,
+                        onTopKChange = { modelSettingsFeature.topKText = it },
+                        systemInstruction = modelSettingsFeature.systemInstructionText,
+                        onSystemInstructionChange = { modelSettingsFeature.systemInstructionText = it },
+                        stopSequences = modelSettingsFeature.stopSequencesText,
+                        onStopSequencesChange = { modelSettingsFeature.stopSequencesText = it },
+                        seed = modelSettingsFeature.seedText,
+                        onSeedChange = { modelSettingsFeature.seedText = it },
+                        presencePenalty = modelSettingsFeature.presencePenaltyText,
+                        onPresencePenaltyChange = { modelSettingsFeature.presencePenaltyText = it },
+                        frequencyPenalty = modelSettingsFeature.frequencyPenaltyText,
+                        onFrequencyPenaltyChange = { modelSettingsFeature.frequencyPenaltyText = it },
+                        thinkingBudget = modelSettingsFeature.thinkingBudgetText,
+                        onThinkingBudgetChange = { modelSettingsFeature.thinkingBudgetText = it },
+                        creativity = modelSettingsFeature.creativity,
+                        onCreativityChange = { modelSettingsFeature.creativity = it },
+                        safetySettings = modelSettingsFeature.safetySettings,
+                        onSafetySettingsChange = { modelSettingsFeature.safetySettings = it },
                         onSaveModelSettings = { settings ->
-                            modelSettingsErrorText = null
-                            scope.launch {
-                                try {
-                                    val preservedSettings = settings.copy(
-                                        topP = persistedModelSettings.topP ?: settings.topP,
-                                        topK = persistedModelSettings.topK ?: settings.topK,
-                                        stopSequences = persistedModelSettings.stopSequences,
-                                        seed = persistedModelSettings.seed,
-                                        presencePenalty = persistedModelSettings.presencePenalty,
-                                        frequencyPenalty = persistedModelSettings.frequencyPenalty,
-                                        thinkingBudget = persistedModelSettings.thinkingBudget,
-                                        includeThoughts = persistedModelSettings.includeThoughts
-                                    )
-                                    localData.saveModelSettings(
-                                        selectedModelId,
-                                        ModelSettingsCodec.encode(preservedSettings)
-                                    )
-                                    modelSettingsErrorText = null
-                                } catch (error: Exception) {
-                                    modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
-                                        ?: "Unable to save model settings"
-                                }
-                            }
+                            scope.launch { modelSettingsFeature.save(selectedModelId, settings) }
                         },
                         onBack = { showSettings = false },
                         isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
