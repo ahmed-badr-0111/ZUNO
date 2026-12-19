@@ -1482,30 +1482,12 @@ fun MyAiApp() {
                             onOpenSettings = { showSettings = true }
                         )
 
-                        if (!isSending && interruptedUserMessage != null &&
-                            retryContext?.conversationId != interruptedUserMessage.conversationId
-                        ) {
-                            val interrupted = interruptedUserMessage
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "The last reply was not completed. Retry the saved message without duplicating it.",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    Button(
-                                        enabled = selectedAccountId != null && !isSending,
-                                        onClick = { retryInterruptedMessage(interrupted) }
-                                    ) { Text("Retry") }
-                                }
-                            }
-                        }
+                        InterruptedResponseNotice(
+                            visible = !isSending && interruptedUserMessage != null &&
+                                retryContext?.conversationId != interruptedUserMessage.conversationId,
+                            canRetry = selectedAccountId != null && !isSending,
+                            onRetry = { interruptedUserMessage?.let(::retryInterruptedMessage) }
+                        )
 
                         ChatMessagesList(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -1558,25 +1540,17 @@ fun MyAiApp() {
                             }
                         )
 
-                        ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (streamingText.isNotBlank() && !partialSaved) {
-                                    OutlinedButton(onClick = {
-                                        generationOwner.savePartialResponse()
-                                    }) { Text("Save partial") }
-                                }
-                                Button(onClick = {
-                                    retryContext?.let { startStreaming(it, retry = true) }
-                                }) { Text("Retry") }
-                            }
-                        }
-
-                        generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        ChatGenerationFeedback(
+                            showRetryActions = !isSending && retryContext != null &&
+                                (generationErrorText != null || errorText != null),
+                            hasPartialResponse = streamingText.isNotBlank(),
+                            partialSaved = partialSaved,
+                            ttsError = ttsError,
+                            generationErrorText = generationErrorText,
+                            errorText = errorText,
+                            onSavePartial = { generationOwner.savePartialResponse() },
+                            onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
+                        )
 
                         if (selectedImages.isNotEmpty()) {
                             Card(modifier = Modifier.fillMaxWidth()) {
