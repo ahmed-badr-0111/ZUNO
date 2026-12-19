@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
+import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import kotlinx.coroutines.flow.flowOf
 
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.flowOf
 internal data class ConversationRuntimeState(
     val conversations: List<ConversationEntity>,
     val accounts: List<ApiAccountEntity>,
-    val memories: List<com.ahmedbadr.myai.data.local.entity.MemoryEntity>,
+    val memories: List<MemoryEntity>,
     val messages: List<MessageEntity>
 )
 
@@ -28,7 +29,8 @@ internal fun rememberConversationRuntimeState(
     maintenanceFeature: ConversationMaintenanceFeatureController,
     selectedConversationId: String?,
     selectedAccountId: String?,
-    onSelectedAccountChange: (String?) -> Unit
+    onSelectedAccountChange: (String?) -> Unit,
+    onError: (String) -> Unit
 ): ConversationRuntimeState {
     val observedConversations by remember(localData) { localData.observeConversations() }
         .collectAsState(initial = null as List<ConversationEntity>?)
@@ -38,7 +40,7 @@ internal fun rememberConversationRuntimeState(
         .collectAsState(initial = emptyList())
 
     LaunchedEffect(localData) {
-        maintenanceFeature.restoreArchivedConversations { /* existing best-effort behavior */ }
+        maintenanceFeature.restoreArchivedConversations(onError)
     }
 
     val conversationList = observedConversations.orEmpty()
