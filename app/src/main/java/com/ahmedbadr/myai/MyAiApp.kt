@@ -4,12 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
@@ -22,13 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -39,68 +34,46 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackup
@@ -109,9 +82,7 @@ import com.ahmedbadr.myai.data.backup.cleanupAfterBackupImportFailure
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
-import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
-import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
@@ -130,7 +101,6 @@ import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
-import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
@@ -2331,656 +2301,3 @@ fun MyAiApp() {
     }
 }
 
-@Composable
-private fun SettingsScreen(
-    modifier: Modifier,
-    accounts: List<ApiAccountEntity>,
-    selectedAccountId: String?,
-    smartApiPoolEnabled: Boolean,
-    smartApiPool: SmartApiPool,
-    usageTracker: ModelUsageTracker,
-    modelSettingsErrorText: String?,
-    onSmartApiPoolEnabledChange: (Boolean) -> Unit,
-    onAccountSelected: (String) -> Unit,
-    onAddAccount: () -> Unit,
-    onUpdateAccountKey: () -> Unit,
-    onDeleteAccount: () -> Unit,
-    capability: com.ahmedbadr.myai.gemini.ModelCapability,
-    usageSnapshot: ModelUsageSnapshot?,
-    thinkingLevel: String,
-    onThinkingLevelChange: (String) -> Unit,
-    maxOutputTokens: String,
-    onMaxOutputTokensChange: (String) -> Unit,
-    temperature: String,
-    onTemperatureChange: (String) -> Unit,
-    topP: String,
-    onTopPChange: (String) -> Unit,
-    topK: String,
-    onTopKChange: (String) -> Unit,
-    systemInstruction: String,
-    onSystemInstructionChange: (String) -> Unit,
-    stopSequences: String,
-    onStopSequencesChange: (String) -> Unit,
-    seed: String,
-    onSeedChange: (String) -> Unit,
-    presencePenalty: String,
-    onPresencePenaltyChange: (String) -> Unit,
-    frequencyPenalty: String,
-    onFrequencyPenaltyChange: (String) -> Unit,
-    thinkingBudget: String,
-    onThinkingBudgetChange: (String) -> Unit,
-    creativity: String,
-    onCreativityChange: (String) -> Unit,
-    safetySettings: List<com.ahmedbadr.myai.gemini.ModelSafetySetting>,
-    onSafetySettingsChange: (List<com.ahmedbadr.myai.gemini.ModelSafetySetting>) -> Unit,
-    onSaveModelSettings: (ModelGenerationSettings) -> Unit,
-    onBack: () -> Unit,
-    isBusy: Boolean,
-    memories: List<MemoryEntity>,
-    memoryEnabled: Boolean,
-    onMemoryEnabledChange: (Boolean) -> Unit,
-    suggestionsEnabled: Boolean,
-    onSuggestionsEnabledChange: (Boolean) -> Unit,
-    memoryStatus: String?,
-    onAddMemory: (String, String) -> Unit,
-    onUpdateMemory: (String, String, String) -> Unit,
-    onDeleteMemory: (String) -> Unit,
-    onAcceptMemory: (String) -> Unit,
-    onRejectMemory: (String) -> Unit,
-    onClearMemories: () -> Unit
-) {
-    var accountMenuExpanded by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Manage your API accounts and model behavior", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = onBack) { Text("Back to Chat") }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Smart API Pool", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (smartApiPoolEnabled) "Automatically rotates eligible accounts for each new request."
-                        else "Uses the manually selected API account.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(checked = smartApiPoolEnabled, onCheckedChange = onSmartApiPoolEnabledChange)
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("API Accounts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    accounts.firstOrNull { it.id == selectedAccountId }?.let {
-                        "Selected: ${it.accountLabel} · ${it.projectLabel}"
-                    } ?: "No API account selected",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
-                        OutlinedButton(
-                            enabled = accounts.isNotEmpty() && !isBusy,
-                            onClick = { accountMenuExpanded = true }
-                        ) { Text("Choose account") }
-                        DropdownMenu(
-                            expanded = accountMenuExpanded,
-                            onDismissRequest = { accountMenuExpanded = false }
-                        ) {
-                            accounts.forEach { account ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (account.isDefault) "${account.accountLabel} (Default)"
-                                            else account.accountLabel
-                                        )
-                                    },
-                                    onClick = {
-                                        onAccountSelected(account.id)
-                                        accountMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
-                        Text("Add API Account")
-                    }
-                }
-                if (selectedAccountId != null) {
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onUpdateAccountKey
-                    ) {
-                        Text("Update selected API key")
-                    }
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onDeleteAccount,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Text("Delete selected API account")
-                    }
-                }
-            }
-        }
-
-        ModelUsagePanel(
-            capability = capability,
-            snapshot = usageSnapshot,
-            hasAccount = selectedAccountId != null
-        )
-
-        if (smartApiPoolEnabled) {
-            val monitoredModels = listOf(
-                "Chat · ${capability.displayName}" to capability.id,
-                "Audio transcription" to GeminiTranscriptionClient.MODEL_ID,
-                "Audio analysis" to GeminiAudioUnderstandingClient.MODEL_ID,
-                "Live transcription" to GeminiLiveTranscriptionClient.MODEL_ID,
-                "Live voice" to GeminiLiveVoiceClient.MODEL_ID,
-                "Text to speech" to GeminiTtsClient.MODEL_ID
-            ).distinctBy { it.second }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("API Pool Health", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Status and local request counts are tracked separately for each account and model.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    accounts.forEach { account ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall)
-                            monitoredModels.forEach { (modelLabel, modelId) ->
-                                val health = smartApiPool.snapshot(account.id, modelId)
-                                val usage = usageTracker.snapshot(account.id, modelId)
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(modelLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(health.status, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(
-                                        "Requests today: ${usage.requestsToday} · Last minute: ${usage.requestsLastMinute} · Success: ${health.successes} · Failures: ${health.failures}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        MemoryManagerPanel(
-            memories = memories,
-            memoryEnabled = memoryEnabled,
-            onMemoryEnabledChange = onMemoryEnabledChange,
-            suggestionsEnabled = suggestionsEnabled,
-            onSuggestionsEnabledChange = onSuggestionsEnabledChange,
-            onAdd = onAddMemory,
-            onUpdate = onUpdateMemory,
-            onDelete = onDeleteMemory,
-            onAccept = onAcceptMemory,
-            onReject = onRejectMemory,
-            onClearAll = onClearMemories
-        )
-        memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Generation settings", style = MaterialTheme.typography.titleMedium)
-            ModelSettingsPanel(
-                capability = capability,
-                thinkingLevel = thinkingLevel,
-                onThinkingLevelChange = onThinkingLevelChange,
-                maxOutputTokens = maxOutputTokens,
-                systemInstruction = systemInstruction,
-                onSystemInstructionChange = onSystemInstructionChange,
-                creativity = creativity,
-                onCreativityChange = onCreativityChange,
-                safetySettings = safetySettings,
-                onSafetySettingsChange = onSafetySettingsChange,
-                errorMessage = modelSettingsErrorText,
-                onSave = onSaveModelSettings
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChatHistoryDrawerContent(
-    conversations: List<ConversationEntity>,
-    selectedConversationId: String?,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    onNewChat: () -> Unit,
-    onImportBackup: () -> Unit,
-    onExportAll: () -> Unit,
-    onSelect: (String) -> Unit,
-    onRename: (String) -> Unit,
-    onExport: (String) -> Unit,
-    onDelete: (String) -> Unit
-) {
-    val filtered = conversations.filter { it.title.contains(searchQuery.trim(), ignoreCase = true) }
-    val active = filtered
-    Column(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth()) { Text("＋  New chat") }
-        OutlinedButton(onClick = onImportBackup, modifier = Modifier.fillMaxWidth()) { Text("Import backup") }
-        TextButton(onClick = onExportAll, modifier = Modifier.fillMaxWidth()) { Text("Export all chats") }
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Search conversations") }
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            item { Text("Recent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 6.dp)) }
-            if (active.isEmpty()) {
-                item { Text("No conversations found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            } else {
-                items(active, key = { it.id }) { conversation ->
-                    ConversationDrawerRow(
-                        conversation = conversation,
-                        selected = conversation.id == selectedConversationId,
-                        onSelect = { onSelect(conversation.id) },
-                        onRename = { onRename(conversation.id) },
-                        onExport = { onExport(conversation.id) },
-                        onDelete = { onDelete(conversation.id) }
-                    )
-                }
-            }
-        }
-        Text(
-            text = "${conversations.size} conversations",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ConversationDrawerRow(
-    conversation: ConversationEntity,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onRename: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var menuExpanded by remember(conversation.id) { mutableStateOf(false) }
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        NavigationDrawerItem(
-            label = {
-                Text(
-                    conversation.title.ifBlank { "New conversation" },
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-            },
-            selected = selected,
-            onClick = onSelect,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = { menuExpanded = true }) { Text("⋮") }
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuExpanded = false; onRename() })
-            DropdownMenuItem(text = { Text("Export conversation") }, onClick = { menuExpanded = false; onExport() })
-            DropdownMenuItem(text = { Text("Delete") }, onClick = { menuExpanded = false; onDelete() })
-        }
-    }
-}
-
-@Composable
-private fun ChatConversationHistorySelector(
-    conversations: List<ConversationEntity>,
-    selectedConversationId: String?,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelect: (String) -> Unit
-) {
-    val selectedTitle = conversations.firstOrNull { it.id == selectedConversationId }?.title
-        ?: "Conversations"
-    Column {
-        OutlinedButton(
-            enabled = conversations.isNotEmpty(),
-            onClick = { onExpandedChange(true) }
-        ) {
-            Text(selectedTitle)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
-            conversations.forEach { conversation ->
-                DropdownMenuItem(
-                    text = { Text(conversation.title.ifBlank { "New conversation" }) },
-                    onClick = {
-                        onSelect(conversation.id)
-                        onExpandedChange(false)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelPicker(
-    selectedModelId: String,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelect: (String) -> Unit
-) {
-    Column {
-        val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
-        OutlinedButton(onClick = { onExpandedChange(true) }) {
-            Text(selectedModel?.displayName ?: selectedModelId)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
-            ModelCapabilityRegistry.chatModels.forEach { model ->
-                DropdownMenuItem(
-                    text = { Text(model.displayName) },
-                    onClick = { onSelect(model.id) }
-                )
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val targetSizePx = (76f * LocalDensity.current.density).toInt().coerceAtLeast(1)
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = store.read(image)
-                try {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    val options = BitmapFactory.Options().apply {
-                        inSampleSize = calculateThumbnailInSampleSize(
-                            bounds.outWidth,
-                            bounds.outHeight,
-                            targetSizePx,
-                            targetSizePx
-                        )
-                    }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                } finally {
-                    bytes.fill(0)
-                }
-            }.getOrNull()
-        }
-    }
-    bitmap?.let {
-        Image(
-            bitmap = it.asImageBitmap(),
-            contentDescription = image.displayName,
-            modifier = Modifier.size(76.dp).clip(MaterialTheme.shapes.small),
-            contentScale = ContentScale.Crop
-        )
-    }
-}
-
-@Composable
-private fun MessageBubble(
-    message: MessageEntity,
-    imageStore: GeminiImageAttachmentStore,
-    canSpeak: Boolean,
-    isGeneratingSpeech: Boolean,
-    isPlayingSpeech: Boolean,
-    canEdit: Boolean,
-    canRegenerate: Boolean,
-    onCopy: (String) -> Unit,
-    onEdit: () -> Unit,
-    onRegenerate: () -> Unit,
-    onShare: (String) -> Unit,
-    onReadAloud: () -> Unit,
-    onStopSpeech: () -> Unit
-) {
-    val isUser = message.role == "user"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!message.attachmentsJson.isNullOrBlank()) {
-                    val images = remember(message.attachmentsJson) {
-                        runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        images.forEach { ImageAttachmentThumbnail(it, imageStore) }
-                    }
-                }
-                if (message.content.isNotBlank()) {
-                    MarkdownMessage(message.content)
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.ContentCopy,
-                        description = "Copy message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onCopy(message.content) }
-                    )
-                    if (isUser && canEdit) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Edit,
-                            description = "Edit message",
-                            onClick = onEdit
-                        )
-                    }
-                    if (!isUser && canRegenerate) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Refresh,
-                            description = "Regenerate response",
-                            onClick = onRegenerate
-                        )
-                    }
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.Share,
-                        description = "Share message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onShare(message.content) }
-                    )
-                    if (!isUser) {
-                        MessageActionIconButton(
-                            imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop else Icons.Filled.VolumeUp,
-                            description = when {
-                                isGeneratingSpeech -> "Stop speech generation"
-                                isPlayingSpeech -> "Stop reading"
-                                else -> "Read aloud"
-                            },
-                            enabled = canSpeak || isGeneratingSpeech || isPlayingSpeech,
-                            onClick = if (isPlayingSpeech || isGeneratingSpeech) onStopSpeech else onReadAloud
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MessageActionIconButton(
-    imageVector: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    onClick: () -> Unit
-) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(description) } },
-        state = rememberTooltipState()
-    ) {
-        IconButton(onClick = onClick, enabled = enabled) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = description,
-                tint = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = when { isStreaming -> "Gemini is responding..."; isSaved -> "Partial response saved"; else -> "Partial response (not saved)" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                MarkdownMessage(text)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddApiAccountDialog(
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
-) {
-    var label by rememberSaveable { mutableStateOf("My account") }
-    var project by rememberSaveable { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Gemini Account") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Account name") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = project,
-                    onValueChange = { project = it },
-                    label = { Text("Project name") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
-                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = label.isNotBlank() && project.isNotBlank() && key.isNotBlank(),
-                onClick = {
-                    val submittedKey = key
-                    key = ""
-                    onSave(label, project, submittedKey)
-                }
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-
-@Composable
-private fun UpdateApiKeyDialog(
-    accountLabel: String,
-    projectLabel: String,
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var key by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Update API Key") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Account: $accountLabel · $projectLabel")
-                Text("The existing account and its settings will be kept.")
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("New Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
-                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = key.isNotBlank(),
-                onClick = {
-                    val submittedKey = key
-                    key = ""
-                    onSave(submittedKey)
-                }
-            ) {
-                Text("Save new key")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
