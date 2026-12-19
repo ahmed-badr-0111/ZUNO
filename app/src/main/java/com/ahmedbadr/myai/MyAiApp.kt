@@ -105,9 +105,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
-import com.ahmedbadr.myai.data.backup.ChatBackup
 import com.ahmedbadr.myai.data.backup.ChatBackupArchive
-import com.ahmedbadr.myai.data.backup.cleanupAfterBackupImportFailure
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
@@ -167,6 +165,9 @@ fun MyAiApp() {
         ApiAccountFeatureController(accountRepository, smartApiPool, usageTracker)
     }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
+    val backupFeature = remember(context, localData, imageStore) {
+        ChatBackupFeatureController(context, localData, imageStore)
+    }
     val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
         GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
     }
@@ -247,11 +248,8 @@ fun MyAiApp() {
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
-    var backupBusy by remember { mutableStateOf(false) }
-    var backupStatus by remember { mutableStateOf<String?>(null) }
     var showRenameConversationDialog by remember { mutableStateOf(false) }
     var conversationActionId by remember { mutableStateOf<String?>(null) }
-    var exportConversationId by remember { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var renameConversationDraft by rememberSaveable { mutableStateOf("") }
@@ -274,149 +272,22 @@ fun MyAiApp() {
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
     ) { uri ->
-        if (uri != null) scope.launch {
-            backupBusy = true
-            backupStatus = null
-            val imageBytes = linkedMapOf<String, ByteArray>()
-            var archive: ByteArray? = null
-            try {
-                val snapshot = withContext(Dispatchers.IO) { localData.snapshotConversations() }
-                var totalImageBytes = 0L
-                snapshot.flatMap { it.messages }.forEach { message ->
-                    if (!message.attachmentsJson.isNullOrBlank()) {
-                        imageStore.decodeMetadata(message.attachmentsJson).forEach { image ->
-                            if (!imageBytes.containsKey(image.fileName)) {
-                                totalImageBytes += image.sizeBytes
-                                require(totalImageBytes <= 32L * 1024L * 1024L) { "Image attachments exceed the 32 MB backup limit." }
-                                imageBytes[image.fileName] = withContext(Dispatchers.IO) { imageStore.read(image) }
-                            }
-                        }
-                    }
-                }
-                archive = withContext(Dispatchers.IO) {
-                    ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes))
-                }
-                withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri)
-                        ?: throw IllegalStateException("Unable to create the selected backup file.")
-                    output.use { it.write(archive!!) }
-                }
-                backupStatus = "Backup exported successfully."
-            } catch (error: Exception) {
-                backupStatus = error.message ?: "Unable to export chats."
-            } finally {
-                archive?.fill(0)
-                imageBytes.values.forEach { it.fill(0) }
-                backupBusy = false
-            }
-        }
+        if (uri != null) backupFeature.exportAll(uri, scope)
     }
     val exportConversationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
     ) { uri ->
-        val targetId = exportConversationId
-        if (uri != null && targetId != null) scope.launch {
-            backupBusy = true
-            backupStatus = null
-            val imageBytes = linkedMapOf<String, ByteArray>()
-            var archive: ByteArray? = null
-            try {
-                val snapshot = withContext(Dispatchers.IO) {
-                    localData.snapshotConversations().filter { it.conversation.id == targetId }
-                }
-                require(snapshot.isNotEmpty()) { "Conversation no longer exists." }
-                snapshot.flatMap { it.messages }.forEach { message ->
-                    if (!message.attachmentsJson.isNullOrBlank()) {
-                        imageStore.decodeMetadata(message.attachmentsJson).forEach { image ->
-                            if (!imageBytes.containsKey(image.fileName)) {
-                                require(imageBytes.values.sumOf { it.size.toLong() } + image.sizeBytes <= 32L * 1024L * 1024L) {
-                                    "Image attachments exceed the 32 MB backup limit."
-                                }
-                                imageBytes[image.fileName] = withContext(Dispatchers.IO) { imageStore.read(image) }
-                            }
-                        }
-                    }
-                }
-                archive = withContext(Dispatchers.IO) { ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes)) }
-                withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri)
-                        ?: throw IllegalStateException("Unable to create the selected backup file.")
-                    output.use { it.write(archive!!) }
-                }
-                backupStatus = "Conversation exported successfully."
-            } catch (error: Exception) {
-                backupStatus = error.message ?: "Unable to export this conversation."
-            } finally {
-                archive?.fill(0)
-                imageBytes.values.forEach { it.fill(0) }
-                backupBusy = false
-                exportConversationId = null
-            }
-        }
+        if (uri != null) backupFeature.exportConversation(uri, scope)
+        else backupFeature.cancelConversationExport()
     }
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) scope.launch {
-            backupBusy = true
-            backupStatus = null
-            val restoredImages = mutableListOf<StoredGeminiImage>()
-            try {
-                val raw = withContext(Dispatchers.IO) {
-                    val input = context.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("Unable to open the selected backup.")
-                    input.use { stream ->
-                        val output = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        var total = 0L
-                        while (true) {
-                            val count = stream.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            require(total <= 40L * 1024L * 1024L) { "Backup file exceeds the 40 MB limit." }
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
-                    }
+        if (uri != null) {
+            backupFeature.importBackup(uri, scope) { importedConversationId ->
+                if (importedConversationId != null) {
+                    selectedConversationId = importedConversationId
                 }
-                val backup = withContext(Dispatchers.IO) { ChatBackupArchive.decode(raw) }
-                raw.fill(0)
-                val metadataByName = backup.conversations.flatMap { it.messages }
-                    .flatMap { message ->
-                        if (message.attachmentsJson.isNullOrBlank()) emptyList()
-                        else imageStore.decodeMetadata(message.attachmentsJson)
-                    }.associateBy { it.fileName }
-                try {
-                    backup.images.forEach { (fileName, bytes) ->
-                        val metadata = metadataByName[fileName]
-                            ?: throw IllegalArgumentException("Backup image metadata is missing.")
-                        restoredImages += withContext(Dispatchers.IO) {
-                            imageStore.restoreBackupImage(fileName, metadata.mimeType, metadata.displayName, bytes)
-                        }
-                    }
-                    withContext(Dispatchers.IO) { localData.importConversations(backup) }
-                    selectedConversationId = backup.conversations.firstOrNull()?.conversation?.id
-                        ?: selectedConversationId
-                    backupStatus = "Imported ${backup.conversations.size} conversations successfully."
-                } catch (cancelled: CancellationException) {
-                    runCatching {
-                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
-                    }
-                    throw cancelled
-                } catch (error: Exception) {
-                    runCatching {
-                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
-                    }
-                    throw error
-                } finally {
-                    backup.images.values.forEach { it.fill(0) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                backupStatus = error.message ?: "Unable to import this backup."
-            } finally {
-                backupBusy = false
             }
         }
     }
@@ -963,7 +834,7 @@ fun MyAiApp() {
                                 scope.launch { drawerState.close() }
                             },
                             onExport = { id ->
-                                exportConversationId = id
+                                backupFeature.requestConversationExport(id)
                                 val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
                                 val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "conversation" }
                                 exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
@@ -1096,7 +967,7 @@ fun MyAiApp() {
                                 selectedModelId = it
                                 modelMenuExpanded = false
                             },
-                            backupStatus = backupStatus,
+                            backupStatus = backupFeature.status,
                             hasApiAccounts = accounts.isNotEmpty(),
                             isSending = isSending,
                             isPreparingSend = isPreparingSend,
