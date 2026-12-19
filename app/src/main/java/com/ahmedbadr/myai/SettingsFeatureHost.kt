@@ -40,8 +40,7 @@ internal fun SettingsFeatureHost(
     onBack: () -> Unit,
     isBusy: Boolean,
     memories: List<MemoryEntity>,
-    memoryFeature: MemoryFeatureController,
-    onOperationSuccess: () -> Unit
+    memoryFeature: MemoryFeatureController
 ) {
     var usageRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(selectedAccountId, selectedModelId) {
