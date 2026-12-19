@@ -126,8 +126,6 @@ import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
-import com.ahmedbadr.myai.gemini.LiveVoiceSession
-import com.ahmedbadr.myai.gemini.VoiceStatus
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
@@ -175,7 +173,7 @@ fun MyAiApp() {
         AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
     }
     val liveTranscriptionFeature = remember { LiveTranscriptionFeatureController() }
-    val liveVoiceClient = remember(context) { GeminiLiveVoiceClient(context) }
+    val liveVoiceFeature = remember(context) { LiveVoiceFeatureController(GeminiLiveVoiceClient(context)) }
     val ttsFeature = remember(context) { TtsFeatureController(context) }
     val conversations by remember(localData) { localData.observeConversations() }
         .collectAsState(initial = null as List<ConversationEntity>?)
@@ -266,18 +264,6 @@ fun MyAiApp() {
     var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
-    var showLiveVoicePrivacyDialog by remember { mutableStateOf(false) }
-    var shouldStartLiveVoiceSession by remember { mutableStateOf(false) }
-    var isLiveVoiceConnecting by remember { mutableStateOf(false) }
-    var liveVoiceStatus by remember { mutableStateOf(VoiceStatus.STOPPED) }
-    var liveVoiceInputText by remember { mutableStateOf("") }
-    var liveVoiceInputInterim by remember { mutableStateOf("") }
-    var liveVoiceAssistantText by remember { mutableStateOf("") }
-    var liveVoiceAssistantPending by remember { mutableStateOf("") }
-    var liveVoiceError by remember { mutableStateOf<String?>(null) }
-    var liveVoiceMuted by remember { mutableStateOf(false) }
-    var liveVoiceSession by remember { mutableStateOf<LiveVoiceSession?>(null) }
-    var liveVoiceConversationId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(localData) {
         runCatching { localData.unarchiveAllConversations() }
             .onFailure { errorText = it.message ?: "Unable to restore conversations." }
@@ -470,11 +456,7 @@ fun MyAiApp() {
     val liveVoicePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            shouldStartLiveVoiceSession = true
-        } else {
-            liveVoiceError = "Microphone permission was denied. Allow microphone access to use Live voice."
-        }
+        liveVoiceFeature.onMicrophonePermissionResult(granted)
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(liveTranscriptionFeature.shouldStartSession) {
@@ -490,172 +472,52 @@ fun MyAiApp() {
             )
         }
     }
-    LaunchedEffect(shouldStartLiveVoiceSession) {
-        if (shouldStartLiveVoiceSession) {
-            shouldStartLiveVoiceSession = false
-            val accountId = selectedAccountId
-            if (accountId == null) {
-                liveVoiceError = "Select an API account in Settings before starting Live voice."
-                return@LaunchedEffect
-            }
-            lifecycleOwner.lifecycleScope.launch {
-                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    liveVoiceError = "Return to ZUNO before starting a live voice call."
-                    return@launch
-                }
-                isLiveVoiceConnecting = true
-                liveVoiceStatus = VoiceStatus.CONNECTING
-                liveVoiceInputText = ""
-                liveVoiceInputInterim = ""
-                liveVoiceAssistantText = ""
-                liveVoiceAssistantPending = ""
-                liveVoiceError = null
-                liveVoiceMuted = false
-                liveVoiceSession?.stop()
-                try {
-                    val conversationId = selectedConversationId
-                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                    selectedConversationId = conversationId
-                    liveVoiceConversationId = conversationId
-                    val sessionAccount = smartApiPool.candidates(
-                        accounts, GeminiLiveVoiceClient.MODEL_ID, accountId
-                    ).firstOrNull() ?: throw IllegalStateException("No API account is currently available for Live voice.")
-                    smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                    val requestKey = accountRepository.readApiKey(sessionAccount.id)
-                    try {
-                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            liveVoiceError = "The app left the foreground before the voice connection started."
-                            val resetState = LiveVoiceLaunchState(
-                                isConnecting = isLiveVoiceConnecting,
-                                conversationId = liveVoiceConversationId
-                            ).afterForegroundExit()
-                            isLiveVoiceConnecting = resetState.isConnecting
-                            liveVoiceStatus = VoiceStatus.STOPPED
-                            liveVoiceConversationId = resetState.conversationId
-                            return@launch
+    LaunchedEffect(liveVoiceFeature.shouldStartSession) {
+        if (liveVoiceFeature.shouldStartSession) {
+            liveVoiceFeature.consumeStartRequest()
+            liveVoiceFeature.startSession(
+                accountId = selectedAccountId,
+                selectedConversationId = selectedConversationId,
+                selectedModelId = selectedModelId,
+                scope = lifecycleOwner.lifecycleScope,
+                accounts = accounts,
+                smartApiPool = smartApiPool,
+                accountRepository = accountRepository,
+                usageTracker = usageTracker,
+                isForeground = {
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                },
+                createConversation = { modelId ->
+                    localData.createConversation(selectedModelId = modelId).id
+                },
+                onConversationSelected = { selectedConversationId = it },
+                onInputTranscriptCommitted = { conversationId, text ->
+                    scope.launch {
+                        runCatching {
+                            localData.appendMessage(
+                                conversationId, "user", text, GeminiLiveVoiceClient.MODEL_ID
+                            )
+                        }.onFailure {
+                            liveVoiceFeature.reportPersistenceError(
+                                "Could not save the recognized speech to this conversation."
+                            )
                         }
-                        liveVoiceSession = liveVoiceClient.start(
-                            requestKey,
-                            object : GeminiLiveVoiceClient.Callbacks {
-                                override fun onConnecting() {
-                                    isLiveVoiceConnecting = true
-                                    liveVoiceStatus = VoiceStatus.CONNECTING
-                                }
-                                override fun onReady() {
-                                    isLiveVoiceConnecting = false
-                                    liveVoiceStatus = VoiceStatus.LISTENING
-                                    usageTracker.recordRequest(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                                    smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                                }
-                                override fun onStatus(status: VoiceStatus) {
-                                    liveVoiceStatus = status
-                                    liveVoiceMuted = status == VoiceStatus.MUTED
-                                }
-                                override fun onInputTranscript(text: String, interim: Boolean) {
-                                    if (interim) {
-                                        liveVoiceInputInterim = text
-                                    } else if (text.isNotBlank()) {
-                                        liveVoiceInputText = if (liveVoiceInputText.isBlank()) text
-                                            else liveVoiceInputText + "\n" + text
-                                        liveVoiceInputInterim = ""
-                                        scope.launch {
-                                            runCatching {
-                                                localData.appendMessage(
-                                                    conversationId,
-                                                    "user",
-                                                    text,
-                                                    GeminiLiveVoiceClient.MODEL_ID
-                                                )
-                                            }.onFailure {
-                                                liveVoiceError = "Could not save the recognized speech to this conversation."
-                                            }
-                                        }
-                                    }
-                                }
-                                override fun onOutputTranscript(text: String) {
-                                    if (text.isNotBlank()) {
-                                        liveVoiceAssistantPending += text
-                                        liveVoiceAssistantText = liveVoiceAssistantPending
-                                    }
-                                }
-                                override fun onTurnComplete() {
-                                    val assistantText = liveVoiceAssistantPending.trim()
-                                    liveVoiceAssistantPending = ""
-                                    liveVoiceAssistantText = ""
-                                    if (assistantText.isNotBlank()) {
-                                        scope.launch {
-                                            runCatching {
-                                                localData.appendMessage(
-                                                    conversationId,
-                                                    "model",
-                                                    assistantText,
-                                                    GeminiLiveVoiceClient.MODEL_ID
-                                                )
-                                            }.onFailure {
-                                                liveVoiceError = "Could not save Gemini's reply to this conversation."
-                                            }
-                                        }
-                                    }
-                                }
-                                override fun onSessionEnding() {
-                                    liveVoiceError = "Gemini is ending this connection. The current call will stop safely."
-                                }
-                                override fun onError(message: String) {
-                                    onError(message, null, null)
-                                }
-                                override fun onError(message: String, httpStatus: Int?) {
-                                    onError(message, httpStatus, null)
-                                }
-                                override fun onError(
-                                    message: String,
-                                    httpStatus: Int?,
-                                    retryAfterSeconds: Long?
-                                ) {
-                                    if (httpStatus != null) {
-                                        smartApiPool.recordFailure(
-                                            sessionAccount.id,
-                                            GeminiLiveVoiceClient.MODEL_ID,
-                                            httpStatus,
-                                            retryAfterSeconds
-                                        )
-                                    }
-                                    liveVoiceError = message
-                                    isLiveVoiceConnecting = false
-                                }
-                                override fun onTokenUsage(totalTokens: Int) {
-                                    usageTracker.recordTokenUsage(
-                                        sessionAccount.id,
-                                        GeminiLiveVoiceClient.MODEL_ID,
-                                        totalTokens
-                                    )
-                                }
-                                override fun onStopped() {
-                                    isLiveVoiceConnecting = false
-                                    liveVoiceStatus = VoiceStatus.STOPPED
-                                    liveVoiceSession = null
-                                    liveVoiceConversationId = null
-                                    liveVoiceMuted = false
-                                    liveVoiceInputInterim = ""
-                                    liveVoiceAssistantPending = ""
-                                    liveVoiceAssistantText = ""
-                                }
-                            }
-                        )
-                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            liveVoiceSession?.stop()
-                        }
-                    } finally {
-                        requestKey.fill(0)
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    liveVoiceError = error.message ?: "Unable to start Live voice."
-                    isLiveVoiceConnecting = false
-                    liveVoiceStatus = VoiceStatus.STOPPED
-                    liveVoiceConversationId = null
+                },
+                onAssistantTurnCompleted = { conversationId, text ->
+                    scope.launch {
+                        runCatching {
+                            localData.appendMessage(
+                                conversationId, "model", text, GeminiLiveVoiceClient.MODEL_ID
+                            )
+                        }.onFailure {
+                            liveVoiceFeature.reportPersistenceError(
+                                "Could not save Gemini's reply to this conversation."
+                            )
+                        }
+                    }
                 }
-            }
+            )
         }
     }
     // Keep this effect stable for the screen lifetime. Keying it by liveTranscriptionFeature.session
@@ -665,21 +527,19 @@ fun MyAiApp() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 liveTranscriptionFeature.stopSession()
-                liveVoiceSession?.stop()
+                liveVoiceFeature.stopSession()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             liveTranscriptionFeature.stopSession()
-            liveVoiceSession?.stop()
+            liveVoiceFeature.stopSession()
         }
     }
     LaunchedEffect(selectedConversationId) {
         liveTranscriptionFeature.stopSession()
-        if (liveVoiceConversationId != null && selectedConversationId != liveVoiceConversationId) {
-            liveVoiceSession?.stop()
-        }
+        liveVoiceFeature.stopIfConversationChanged(selectedConversationId)
     }
     var usageRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
 
@@ -964,14 +824,13 @@ fun MyAiApp() {
     }
 
     fun confirmLiveVoicePrivacy() {
-        savePrivacyNoticeChoice()
-        showLiveVoicePrivacyDialog = false
-        liveVoiceError = null
-                            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                shouldStartLiveVoiceSession = true
-                            } else {
-                                liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
+        liveVoiceFeature.confirmPrivacy(
+            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
+            hasMicrophonePermission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            requestMicrophonePermission = {
+                liveVoicePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        )
     }
 
     fun confirmLiveTranscriptionPrivacy() {
@@ -1066,7 +925,7 @@ fun MyAiApp() {
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                gesturesEnabled = !isSending && !isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceFeature.session == null && !liveVoiceFeature.isConnecting,
                 drawerContent = {
                     ModalDrawerSheet {
                         ChatHistoryDrawerContent(
@@ -1210,7 +1069,7 @@ fun MyAiApp() {
                         },
                         onBack = { showSettings = false },
                         isBusy = isSending || isPreparingSend || audioFeature.isTranscribing || audioFeature.isAnalyzingAudio ||
-                            liveTranscriptionFeature.session != null || liveVoiceSession != null || liveTranscriptionFeature.isConnecting || isLiveVoiceConnecting,
+                            liveTranscriptionFeature.session != null || liveVoiceFeature.session != null || liveTranscriptionFeature.isConnecting || liveVoiceFeature.isConnecting,
                         memories = memories,
                         memoryEnabled = memoryEnabled,
                         onMemoryEnabledChange = { enabled ->
@@ -1252,8 +1111,8 @@ fun MyAiApp() {
                             isPreparingSend = isPreparingSend,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            hasLiveVoiceSession = liveVoiceSession != null,
-                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            hasLiveVoiceSession = liveVoiceFeature.session != null,
+                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true }
                         )
@@ -1277,8 +1136,8 @@ fun MyAiApp() {
                             hasSelectedAccount = selectedAccountId != null,
                             isTranscribing = audioFeature.isTranscribing,
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
-                            liveVoiceSession = liveVoiceSession,
-                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            liveVoiceFeature.session = liveVoiceFeature.session,
+                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
                             ttsLoadingMessageId = ttsFeature.loadingMessageId,
                             ttsPlayingMessageId = ttsFeature.playingMessageId,
                             onCopy = { copiedText ->
@@ -1342,8 +1201,8 @@ fun MyAiApp() {
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             isSending = isSending,
                             hasSelectedAccount = selectedAccountId != null,
-                            isLiveVoiceActive = liveVoiceSession != null,
-                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            isLiveVoiceActive = liveVoiceFeature.session != null,
+                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
                             onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                             onTranscribe = {
                                 if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
@@ -1398,22 +1257,20 @@ fun MyAiApp() {
                             onDiscard = { liveTranscriptionFeature.clearTranscript() }
                         )
                         LiveVoicePanel(
-                            isVisible = liveVoiceSession != null || liveVoiceInputText.isNotBlank() ||
-                                liveVoiceAssistantText.isNotBlank() || liveVoiceError != null,
-                            isConnecting = isLiveVoiceConnecting,
-                            status = liveVoiceStatus,
-                            isMuted = liveVoiceMuted,
-                            interimInput = liveVoiceInputInterim,
-                            inputText = liveVoiceInputText,
-                            assistantText = liveVoiceAssistantText,
-                            errorMessage = liveVoiceError,
-                            isActive = liveVoiceSession != null,
+                            isVisible = liveVoiceFeature.session != null || liveVoiceFeature.inputText.isNotBlank() ||
+                                liveVoiceFeature.assistantText.isNotBlank() || liveVoiceFeature.errorMessage != null,
+                            isConnecting = liveVoiceFeature.isConnecting,
+                            status = liveVoiceFeature.status,
+                            isMuted = liveVoiceFeature.isMuted,
+                            interimInput = liveVoiceFeature.inputInterim,
+                            inputText = liveVoiceFeature.inputText,
+                            assistantText = liveVoiceFeature.assistantText,
+                            errorMessage = liveVoiceFeature.errorMessage,
+                            isActive = liveVoiceFeature.session != null,
                             onToggleMute = {
-                                val nextMuted = !liveVoiceMuted
-                                liveVoiceSession?.setMuted(nextMuted)
-                                liveVoiceMuted = nextMuted
+                                liveVoiceFeature.toggleMute()
                             },
-                            onEndCall = { liveVoiceSession?.stop() }
+                            onEndCall = { liveVoiceFeature.stopSession() }
                         )
                         TranscriptionPreviewPanel(
                             errorMessage = audioFeature.transcriptionError,
@@ -1444,8 +1301,8 @@ fun MyAiApp() {
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             isLiveTranscriptionActive = liveTranscriptionFeature.session != null,
                             isLiveTranscriptionConnecting = liveTranscriptionFeature.isConnecting,
-                            isLiveVoiceActive = liveVoiceSession != null,
-                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            isLiveVoiceActive = liveVoiceFeature.session != null,
+                            liveVoiceFeature.isConnecting = liveVoiceFeature.isConnecting,
                             hasSelectedAccount = selectedAccountId != null,
                             supportsImageInput = selectedCapability.inputTypes.contains("image"),
                             hasCurrentModelSettings = currentModelSettings != null,
@@ -1468,8 +1325,10 @@ fun MyAiApp() {
                                 )
                             },
                             onStartLiveVoice = {
-                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy()
-                                else showLiveVoicePrivacyDialog = true
+                                liveVoiceFeature.requestStart(
+                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    onConfirmWithoutDialog = ::confirmLiveVoicePrivacy
+                                )
                             },
                             onPickImage = {
                                 imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
@@ -1496,7 +1355,7 @@ fun MyAiApp() {
         showImagePrivacyDialog = showImagePrivacyDialog,
         showAudioPrivacyDialog = audioFeature.showTranscriptionPrivacyDialog,
         showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
-        showLiveVoicePrivacyDialog = showLiveVoicePrivacyDialog,
+        liveVoiceFeature.showPrivacyDialog = liveVoiceFeature.showPrivacyDialog,
         showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
         showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
         dontShowAgainChecked = dontShowPrivacyAgainChecked,
@@ -1504,7 +1363,7 @@ fun MyAiApp() {
         onDismissImage = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissLiveVoice = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+        onDismissLiveVoice = { liveVoiceFeature.dismissPrivacyDialog(); dontShowPrivacyAgainChecked = false },
         onDismissLiveTranscription = { liveTranscriptionFeature.dismissPrivacyDialog(); dontShowPrivacyAgainChecked = false },
         onDismissTts = {
             ttsFeature.dismissPrivacyDialog()
