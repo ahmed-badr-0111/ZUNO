@@ -59,61 +59,26 @@ import kotlinx.coroutines.launch
 fun MyAiApp() {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val database = remember(context) { MyAiDatabase.getInstance(context) }
-    val localData = remember(database) { LocalDataRepository(database) }
-    val accountRepository = remember(database, context) {
-        SecureApiAccountRepository(database, ApiKeyVault(context))
-    }
-    val usageTracker = remember(context) { ModelUsageTracker(context) }
-    val smartApiPool = remember(context) { SmartApiPool(context) }
-    val apiAccountFeature = remember(accountRepository, smartApiPool, usageTracker) {
-        ApiAccountFeatureController(accountRepository, smartApiPool, usageTracker)
-    }
-    val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
-    val imageFeature = remember(context, imageStore) { ImageAttachmentFeatureController(context, imageStore) }
-    val backupFeature = remember(context, localData, imageStore) {
-        ChatBackupFeatureController(context, localData, imageStore)
-    }
-    val conversationManagementFeature = remember(localData, imageStore) {
-        ConversationManagementFeatureController(localData, imageStore)
-    }
-    val conversationMaintenanceFeature = remember(localData, imageStore) {
-        ConversationMaintenanceFeatureController(localData, imageStore)
-    }
-    val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
-        GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
-    }
-    val transcriptionClient = remember { GeminiTranscriptionClient() }
-    val audioUnderstandingClient = remember { GeminiAudioUnderstandingClient() }
-    val audioFeature = remember(context, transcriptionClient, audioUnderstandingClient) {
-        AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
-    }
-    val liveTranscriptionFeature = remember { LiveTranscriptionFeatureController() }
-    val conversationOutputFeature = remember(localData, audioFeature, liveTranscriptionFeature) {
-        ConversationOutputFeatureController(localData, audioFeature, liveTranscriptionFeature)
-    }
-    val liveVoiceFeature = remember(context) { LiveVoiceFeatureController(GeminiLiveVoiceClient(context)) }
-    val ttsFeature = remember(context) { TtsFeatureController(context) }
-    val conversations by remember(localData) { localData.observeConversations() }
-        .collectAsState(initial = null as List<ConversationEntity>?)
-    val conversationList = conversations.orEmpty()
-    val conversationPreferences = remember(context) {
-        context.getSharedPreferences("my_ai_preferences", 0)
-    }
-    val privacyConsentFeature = remember(conversationPreferences) {
-        PrivacyConsentFeatureController(conversationPreferences)
-    }
-    val mediaPrivacyFeature = remember(privacyConsentFeature, smartApiPool, accountRepository, usageTracker) {
-        MediaPrivacyFeatureController(privacyConsentFeature, smartApiPool, accountRepository, usageTracker)
-    }
-    val accounts by remember(localData) { localData.observeApiAccounts() }
-        .collectAsState(initial = emptyList())
-    val memories by remember(localData) { localData.observeMemories() }
-        .collectAsState(initial = emptyList())
-    val memoryFeature = remember(conversationPreferences, localData, accountRepository, usageTracker) {
-        MemoryFeatureController(conversationPreferences, localData, accountRepository, usageTracker)
-    }
-
+    val featureGraph = rememberAppFeatureGraph(context)
+    val localData = featureGraph.localData
+    val accountRepository = featureGraph.accountRepository
+    val usageTracker = featureGraph.usageTracker
+    val smartApiPool = featureGraph.smartApiPool
+    val apiAccountFeature = featureGraph.apiAccountFeature
+    val imageStore = featureGraph.imageStore
+    val imageFeature = featureGraph.imageFeature
+    val backupFeature = featureGraph.backupFeature
+    val conversationManagementFeature = featureGraph.conversationManagementFeature
+    val conversationMaintenanceFeature = featureGraph.conversationMaintenanceFeature
+    val chatRepository = featureGraph.chatRepository
+    val audioFeature = featureGraph.audioFeature
+    val liveTranscriptionFeature = featureGraph.liveTranscriptionFeature
+    val conversationOutputFeature = featureGraph.conversationOutputFeature
+    val liveVoiceFeature = featureGraph.liveVoiceFeature
+    val ttsFeature = featureGraph.ttsFeature
+    val privacyConsentFeature = featureGraph.privacyConsentFeature
+    val mediaPrivacyFeature = featureGraph.mediaPrivacyFeature
+    val memoryFeature = featureGraph.memoryFeature
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
