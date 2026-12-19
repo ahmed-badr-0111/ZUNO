@@ -182,12 +182,9 @@ fun MyAiApp() {
     val conversationPreferences = remember(context) {
         context.getSharedPreferences("my_ai_preferences", 0)
     }
-    var privacyNoticePreference by remember(conversationPreferences) {
-        mutableStateOf(PrivacyNoticePreferenceState(
-            suppressNotices = conversationPreferences.getBoolean(PrivacyNoticePreferenceState.KEY, false)
-        ))
+    val privacyConsentFeature = remember(conversationPreferences) {
+        PrivacyConsentFeatureController(conversationPreferences)
     }
-    var dontShowPrivacyAgainChecked by remember { mutableStateOf(false) }
     val accounts by remember(localData) { localData.observeApiAccounts() }
         .collectAsState(initial = emptyList())
     val memories by remember(localData) { localData.observeMemories() }
@@ -224,13 +221,10 @@ fun MyAiApp() {
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var smartApiPoolEnabled by remember(smartApiPool) { mutableStateOf(smartApiPool.isEnabled) }
     // Keep the last explicitly selected chat model across process death and app restarts.
-    var selectedModelId by remember {
-        mutableStateOf(
-            conversationPreferences.getString("selected_model_id", null)
-                ?.takeIf { ModelCapabilityRegistry.find(it) != null }
-                ?: ModelCapabilityRegistry.chatModels.first().id
-        )
+    val modelSelectionFeature = remember(conversationPreferences) {
+        ModelSelectionFeatureController(conversationPreferences)
     }
+    val selectedModelId = modelSelectionFeature.selectedModelId
     val modelSettingsFeature = remember(localData, selectedModelId) {
         ModelSettingsFeatureController(localData, selectedModelId)
     }
@@ -417,10 +411,6 @@ fun MyAiApp() {
     }
     val currentModelSettings = modelSettingsFeature.currentSettings(selectedModelId)
 
-    LaunchedEffect(selectedModelId) {
-        conversationPreferences.edit().putString("selected_model_id", selectedModelId).apply()
-    }
-
     val titleEligibleConversationIds = remember(conversations) {
         defaultTitleConversationIds(conversations.orEmpty())
     }
@@ -547,11 +537,7 @@ fun MyAiApp() {
     }
 
     fun savePrivacyNoticeChoice() {
-        if (dontShowPrivacyAgainChecked) {
-            privacyNoticePreference = privacyNoticePreference.onContinue(dontShowAgain = true)
-            conversationPreferences.edit().putBoolean(PrivacyNoticePreferenceState.KEY, true).apply()
-        }
-        dontShowPrivacyAgainChecked = false
+        privacyConsentFeature.saveChoice()
     }
 
     fun confirmImagePrivacy() {
@@ -808,7 +794,7 @@ fun MyAiApp() {
                             modelMenuExpanded = modelMenuExpanded,
                             onModelMenuExpandedChange = { modelMenuExpanded = it },
                             onModelSelected = {
-                                selectedModelId = it
+                                modelSelectionFeature.select(it)
                                 modelMenuExpanded = false
                             },
                             backupStatus = backupFeature.status,
@@ -869,7 +855,7 @@ fun MyAiApp() {
                             onReadAloud = { message ->
                                 ttsFeature.requestReadAloud(
                                     message = message,
-                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmTtsPrivacy
                                 )
                             },
@@ -910,11 +896,11 @@ fun MyAiApp() {
                             isLiveVoiceConnecting = liveVoiceFeature.isConnecting,
                             onAudioInstructionChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
                             onTranscribe = {
-                                if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy()
+                                if (privacyConsentFeature.suppressNotices) confirmAudioTranscriptionPrivacy()
                                 else audioFeature.showTranscriptionPrivacyDialog = true
                             },
                             onAnalyze = {
-                                if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy()
+                                if (privacyConsentFeature.suppressNotices) confirmAudioAnalysisPrivacy()
                                 else audioFeature.showAnalysisPrivacyDialog = true
                             },
                             onRemove = { audioFeature.removeSelectedAudio() }
@@ -1023,13 +1009,13 @@ fun MyAiApp() {
                             },
                             onStartLiveTranscription = {
                                 liveTranscriptionFeature.requestStart(
-                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmLiveTranscriptionPrivacy
                                 )
                             },
                             onStartLiveVoice = {
                                 liveVoiceFeature.requestStart(
-                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    suppressPrivacyNotice = privacyConsentFeature.suppressNotices,
                                     onConfirmWithoutDialog = ::confirmLiveVoicePrivacy
                                 )
                             },
@@ -1039,7 +1025,7 @@ fun MyAiApp() {
                             onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                             onSend = {
                                 if (selectedImages.isNotEmpty()) {
-                                    if (privacyNoticePreference.suppressNotices) confirmImagePrivacy()
+                                    if (privacyConsentFeature.suppressNotices) confirmImagePrivacy()
                                     else showImagePrivacyDialog = true
                                 } else {
                                     startSendingDraft()
@@ -1061,16 +1047,16 @@ fun MyAiApp() {
         showLiveVoicePrivacyDialog = liveVoiceFeature.showPrivacyDialog,
         showLiveTranscriptionPrivacyDialog = liveTranscriptionFeature.showPrivacyDialog,
         showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
-        dontShowAgainChecked = dontShowPrivacyAgainChecked,
-        onDontShowAgainCheckedChange = { dontShowPrivacyAgainChecked = it },
-        onDismissImage = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-        onDismissLiveVoice = { liveVoiceFeature.dismissPrivacyDialog(); dontShowPrivacyAgainChecked = false },
-        onDismissLiveTranscription = { liveTranscriptionFeature.dismissPrivacyDialog(); dontShowPrivacyAgainChecked = false },
+        dontShowAgainChecked = privacyConsentFeature.dontShowAgainChecked,
+        onDontShowAgainCheckedChange = privacyConsentFeature::setDontShowAgainChecked,
+        onDismissImage = { showImagePrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
+        onDismissAudio = { audioFeature.showTranscriptionPrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
+        onDismissAudioAnalysis = { audioFeature.showAnalysisPrivacyDialog = false; privacyConsentFeature.resetCheckbox() },
+        onDismissLiveVoice = { liveVoiceFeature.dismissPrivacyDialog(); privacyConsentFeature.resetCheckbox() },
+        onDismissLiveTranscription = { liveTranscriptionFeature.dismissPrivacyDialog(); privacyConsentFeature.resetCheckbox() },
         onDismissTts = {
             ttsFeature.dismissPrivacyDialog()
-            dontShowPrivacyAgainChecked = false
+            privacyConsentFeature.resetCheckbox()
         },
         onConfirmImage = { confirmImagePrivacy() },
         onConfirmAudio = { confirmAudioTranscriptionPrivacy() },
