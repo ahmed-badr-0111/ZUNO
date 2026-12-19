@@ -7,19 +7,14 @@ import android.content.Intent
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -330,59 +325,52 @@ fun MyAiApp() {
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         MyAiTheme {
-            ModalNavigationDrawer(
+            AppNavigationHost(
                 drawerState = drawerState,
                 gesturesEnabled = !isSending && !composerFeature.isPreparingSend && !audioFeature.isTranscribing && !audioFeature.isAnalyzingAudio && liveVoiceFeature.session == null && !liveVoiceFeature.isConnecting,
-                drawerContent = {
-                    ModalDrawerSheet {
-                        ChatHistoryDrawerContent(
-                            conversations = conversationList,
-                            selectedConversationId = selectedConversationId,
-                            searchQuery = conversationSearchQuery,
-                            onSearchQueryChange = { conversationSearchQuery = it },
-                            onNewChat = {
-                                composerFeature.resetDraft(scope)
-                                selectedConversationId = null
-                                generationOwner.clearRetryContext()
-                                errorText = null
-                                scope.launch { drawerState.close() }
-                            },
-                            onImportBackup = { appPlatformRequests.importBackup?.invoke() },
-                            onExportAll = { appPlatformRequests.exportAllBackup?.invoke() },
-                            onSelect = { id ->
-                                composerFeature.resetDraft(scope)
-                                generationOwner.clearRetryContext()
-                                errorText = null
-                                selectedConversationId = id
-                                scope.launch { drawerState.close() }
-                            },
-                            onRename = { id ->
-                                val conversation = conversationList.firstOrNull { it.id == id }
-                                if (conversation != null) {
-                                    conversationManagementFeature.requestRename(conversation.id, conversation.title)
-                                }
-                                scope.launch { drawerState.close() }
-                            },
-                            onExport = { id ->
-                                val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
-                                appPlatformRequests.exportConversationBackup?.invoke(id, title)
-                            },
-                            onDelete = { id ->
-                                conversationManagementFeature.requestDelete(id)
-                                scope.launch { drawerState.close() }
-                            }
-                        )
+                conversations = conversationList,
+                selectedConversationId = selectedConversationId,
+                searchQuery = conversationSearchQuery,
+                onSearchQueryChange = { conversationSearchQuery = it },
+                onNewChat = {
+                    composerFeature.resetDraft(scope)
+                    selectedConversationId = null
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    scope.launch { drawerState.close() }
+                },
+                onImportBackup = { appPlatformRequests.importBackup?.invoke() },
+                onExportAll = { appPlatformRequests.exportAllBackup?.invoke() },
+                onSelect = { id ->
+                    composerFeature.resetDraft(scope)
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    selectedConversationId = id
+                    scope.launch { drawerState.close() }
+                },
+                onRename = { id ->
+                    val conversation = conversationList.firstOrNull { it.id == id }
+                    if (conversation != null) {
+                        conversationManagementFeature.requestRename(conversation.id, conversation.title)
                     }
-                }
-            ) {
-            BackHandler(enabled = true) {
-                when {
-                    drawerState.isOpen -> scope.launch { drawerState.close() }
-                    showSettings -> showSettings = false
-                    else -> context.findActivity()?.moveTaskToBack(true)
-                }
-            }
-            Scaffold(modifier = Modifier.imePadding()) { innerPadding ->
+                    scope.launch { drawerState.close() }
+                },
+                onExport = { id ->
+                    val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
+                    appPlatformRequests.exportConversationBackup?.invoke(id, title)
+                },
+                onDelete = { id ->
+                    conversationManagementFeature.requestDelete(id)
+                    scope.launch { drawerState.close() }
+                },
+                onBack = {
+                    when {
+                        drawerState.isOpen -> scope.launch { drawerState.close() }
+                        showSettings -> showSettings = false
+                        else -> context.findActivity()?.moveTaskToBack(true)
+                    }
+                },
+                content = { innerPadding ->
                 if (showSettings) {
                     SettingsFeatureHost(
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
@@ -500,8 +488,8 @@ fun MyAiApp() {
                         onRegenerate = ::startRegenerating
                     )
                 }
-            }
-            }
+                }
+            )
         }
     }
 
