@@ -124,7 +124,6 @@ import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
-import com.ahmedbadr.myai.gemini.GeminiTtsClient
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.GeminiLiveTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
@@ -151,7 +150,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -177,10 +175,9 @@ fun MyAiApp() {
     val audioFeature = remember(context, transcriptionClient, audioUnderstandingClient) {
         AudioFeatureController(context, transcriptionClient, audioUnderstandingClient)
     }
-    val ttsClient = remember { GeminiTtsClient() }
     val liveTranscriptionClient = remember { GeminiLiveTranscriptionClient() }
     val liveVoiceClient = remember(context) { GeminiLiveVoiceClient(context) }
-    val ttsPlayer = remember(context) { TtsAudioPlayer(context) }
+    val ttsFeature = remember(context) { TtsFeatureController(context) }
     val conversations by remember(localData) { localData.observeConversations() }
         .collectAsState(initial = null as List<ConversationEntity>?)
     val conversationList = conversations.orEmpty()
@@ -270,12 +267,6 @@ fun MyAiApp() {
     var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
-    var showTtsPrivacyDialog by remember { mutableStateOf(false) }
-    var pendingTtsMessage by remember { mutableStateOf<MessageEntity?>(null) }
-    var ttsLoadingMessageId by remember { mutableStateOf<String?>(null) }
-    var ttsPlayingMessageId by remember { mutableStateOf<String?>(null) }
-    var ttsError by remember { mutableStateOf<String?>(null) }
-    var ttsJob by remember { mutableStateOf<Job?>(null) }
     var showLivePrivacyDialog by remember { mutableStateOf(false) }
     var shouldStartLiveSession by remember { mutableStateOf(false) }
     var isLiveConnecting by remember { mutableStateOf(false) }
@@ -302,13 +293,8 @@ fun MyAiApp() {
         runCatching { localData.unarchiveAllConversations() }
             .onFailure { errorText = it.message ?: "Unable to restore conversations." }
     }
-    LaunchedEffect(selectedConversationId) {
-        ttsJob?.cancel()
-        ttsPlayer.stop()
-        ttsLoadingMessageId = null
-        ttsPlayingMessageId = null
-    }
-    DisposableEffect(ttsPlayer) { onDispose { ttsPlayer.release() } }
+    LaunchedEffect(selectedConversationId) { ttsFeature.onConversationChanged() }
+    DisposableEffect(ttsFeature) { onDispose { ttsFeature.release() } }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         audioFeature.onAudioPicked(uri)
     }
@@ -1082,66 +1068,23 @@ fun MyAiApp() {
     }
 
     fun confirmTtsPrivacy() {
-        savePrivacyNoticeChoice()
-        showTtsPrivacyDialog = false
-        val message = pendingTtsMessage ?: return
-                            val accountId = selectedAccountId ?: return
-                            pendingTtsMessage = null
-                            ttsJob?.cancel()
-                            ttsPlayer.stop()
-                            ttsPlayingMessageId = null
-                            ttsLoadingMessageId = message.id
-                            ttsError = null
-                            ttsJob = scope.launch {
-                                try {
-                                    // Validate locally before selecting an account or recording usage.
-                                    GeminiTtsClient.validatedText(message.content)
-                                    val (audio, _) = runPooledApiRequest(
-                                        pool = smartApiPool,
-                                        accounts = accounts,
-                                        preferredAccountId = accountId,
-                                        modelId = GeminiTtsClient.MODEL_ID,
-                                        accountRepository = accountRepository,
-                                        usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
-                                        onRequest()
-                                        ttsClient.synthesize(apiKey = requestKey, text = message.content)
-                                    }
-                                    ttsPlayer.play(
-                                        wavBytes = audio,
-                                        onStarted = {
-                                            ttsLoadingMessageId = null
-                                            ttsPlayingMessageId = message.id
-                                        },
-                                        onCompleted = {
-                                            ttsPlayingMessageId = null
-                                            ttsLoadingMessageId = null
-                                        },
-                                        onError = { error ->
-                                            ttsPlayingMessageId = null
-                                            ttsLoadingMessageId = null
-                                            ttsError = error.message ?: "Audio playback failed"
-                                        }
-                                    )
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    ttsLoadingMessageId = null
-                                    ttsPlayingMessageId = null
-                                    ttsError = when (error) {
-                                        is GeminiTtsException -> when (error.httpStatus) {
-                                            429 -> "Gemini TTS quota or rate limit reached. Check the TTS quota, then try later."
-                                            403 -> "Google denied TTS access for this project (HTTP 403). Check model and Free Tier eligibility."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            503 -> "Gemini TTS is temporarily overloaded. Please try again later."
-                                            else -> "Speech generation failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to generate speech for this reply"
-                                    }
-                                } finally {
-                                    // Request keys are cleared by the Smart API Pool after each attempt.
-                                }
-                            }
+        val accountId = selectedAccountId
+        ttsFeature.confirmPrivacy(
+            accountId = accountId,
+            scope = scope,
+            savePrivacyNoticeChoice = ::savePrivacyNoticeChoice,
+            runPooledRequest = { preferredAccountId, modelId, request ->
+                runPooledApiRequest(
+                    pool = smartApiPool,
+                    accounts = accounts,
+                    preferredAccountId = preferredAccountId,
+                    modelId = modelId,
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker,
+                    request = request
+                ).first
+            }
+        )
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
@@ -1416,8 +1359,8 @@ fun MyAiApp() {
                             isAnalyzingAudio = audioFeature.isAnalyzingAudio,
                             liveVoiceSession = liveVoiceSession,
                             isLiveVoiceConnecting = isLiveVoiceConnecting,
-                            ttsLoadingMessageId = ttsLoadingMessageId,
-                            ttsPlayingMessageId = ttsPlayingMessageId,
+                            ttsLoadingMessageId = ttsFeature.loadingMessageId,
+                            ttsPlayingMessageId = ttsFeature.playingMessageId,
                             onCopy = { copiedText ->
                                 clipboardManager.setText(AnnotatedString(copiedText))
                                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
@@ -1440,17 +1383,13 @@ fun MyAiApp() {
                                 context.startActivity(Intent.createChooser(sendIntent, "Share message"))
                             },
                             onReadAloud = { message ->
-                                pendingTtsMessage = message
-                                ttsError = null
-                                if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
+                                ttsFeature.requestReadAloud(
+                                    message = message,
+                                    suppressPrivacyNotice = privacyNoticePreference.suppressNotices,
+                                    onConfirmWithoutDialog = ::confirmTtsPrivacy
+                                )
                             },
-                            onStopSpeech = {
-                                ttsJob?.cancel()
-                                ttsJob = null
-                                ttsPlayer.stop()
-                                ttsLoadingMessageId = null
-                                ttsPlayingMessageId = null
-                            }
+                            onStopSpeech = { ttsFeature.stopSpeech() }
                         )
 
                         ChatGenerationFeedback(
@@ -1458,7 +1397,7 @@ fun MyAiApp() {
                                 (generationErrorText != null || errorText != null),
                             hasPartialResponse = streamingText.isNotBlank(),
                             partialSaved = partialSaved,
-                            ttsError = ttsError,
+                            ttsError = ttsFeature.errorMessage,
                             generationErrorText = generationErrorText,
                             errorText = errorText,
                             onSavePartial = { generationOwner.savePartialResponse() },
@@ -1595,7 +1534,7 @@ fun MyAiApp() {
                             hasSelectedAccount = selectedAccountId != null,
                             supportsImageInput = selectedCapability.inputTypes.contains("image"),
                             hasCurrentModelSettings = currentModelSettings != null,
-                            isTtsBusy = ttsLoadingMessageId != null || ttsPlayingMessageId != null,
+                            isTtsBusy = ttsFeature.isBusy,
                             isStreaming = isSending,
                             composerToolsExpanded = composerToolsExpanded,
                             onComposerToolsExpandedChange = { composerToolsExpanded = it },
@@ -1642,7 +1581,7 @@ fun MyAiApp() {
         showAudioAnalysisPrivacyDialog = audioFeature.showAnalysisPrivacyDialog,
         showLiveVoicePrivacyDialog = showLiveVoicePrivacyDialog,
         showLiveTranscriptionPrivacyDialog = showLivePrivacyDialog,
-        showTtsPrivacyDialog = showTtsPrivacyDialog,
+        showTtsPrivacyDialog = ttsFeature.showPrivacyDialog,
         dontShowAgainChecked = dontShowPrivacyAgainChecked,
         onDontShowAgainCheckedChange = { dontShowPrivacyAgainChecked = it },
         onDismissImage = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
@@ -1651,8 +1590,7 @@ fun MyAiApp() {
         onDismissLiveVoice = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissLiveTranscription = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
         onDismissTts = {
-            showTtsPrivacyDialog = false
-            pendingTtsMessage = null
+            ttsFeature.dismissPrivacyDialog()
             dontShowPrivacyAgainChecked = false
         },
         onConfirmImage = { confirmImagePrivacy() },
