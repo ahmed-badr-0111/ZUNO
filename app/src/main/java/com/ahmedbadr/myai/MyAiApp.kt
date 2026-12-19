@@ -109,6 +109,23 @@ fun MyAiApp() {
         ChatComposerFeatureController(localData, imageStore, imageFeature, generationOwner, retryFeature)
     }
 
+    val interactionCoordinator = remember(
+        generationOwner, memoryFeature, composerFeature, retryFeature, mediaPrivacyFeature,
+        audioFeature, liveVoiceFeature, liveTranscriptionFeature, ttsFeature
+    ) {
+        AppInteractionCoordinator(
+            generationOwner = generationOwner,
+            memoryFeature = memoryFeature,
+            composerFeature = composerFeature,
+            retryFeature = retryFeature,
+            mediaPrivacyFeature = mediaPrivacyFeature,
+            audioFeature = audioFeature,
+            liveVoiceFeature = liveVoiceFeature,
+            liveTranscriptionFeature = liveTranscriptionFeature,
+            ttsFeature = ttsFeature
+        )
+    }
+
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
     var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -186,52 +203,41 @@ fun MyAiApp() {
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
-    fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
-        generationOwner.startStreaming(
-            context = context,
-            retry = retry,
-            existingMessage = existingMessage,
-            memoryEnabled = memoryFeature.memoryEnabled,
-            memorySuggestionsEnabled = memoryFeature.suggestionsEnabled
-        )
-    }
-
-    fun startSendingDraft() {
-        composerFeature.startSendingDraft(
+    val startSendingDraft = {
+        interactionCoordinator.startSendingDraft(
             accountId = selectedAccountId,
             selectedConversationId = selectedConversationId,
             selectedModelId = selectedModelId,
             currentModelSettings = currentModelSettings,
             messages = messages,
             onConversationSelected = { selectedConversationId = it },
-            onStartStreaming = { context, retry, existingMessage ->
-                startStreaming(context, retry, existingMessage)
-            },
             onError = { errorText = it }
         )
     }
 
     fun confirmImagePrivacy() {
-        mediaPrivacyFeature.confirmImagePrivacy(::startSendingDraft)
+        interactionCoordinator.confirmImagePrivacy(startSendingDraft)
     }
 
     fun confirmAudioTranscriptionPrivacy() {
-        mediaPrivacyFeature.confirmAudioTranscriptionPrivacy(audioFeature, selectedAccountId, accounts, scope)
+        interactionCoordinator.confirmAudioTranscriptionPrivacy(selectedAccountId, accounts, scope)
     }
 
     fun confirmAudioAnalysisPrivacy() {
-        mediaPrivacyFeature.confirmAudioAnalysisPrivacy(audioFeature, selectedAccountId, accounts, audioInstruction, scope)
+        interactionCoordinator.confirmAudioAnalysisPrivacy(
+            selectedAccountId, accounts, audioInstruction, scope
+        )
     }
 
     fun confirmLiveVoicePrivacy() {
-        mediaPrivacyFeature.confirmLiveVoicePrivacy(
-            liveVoiceFeature,
-            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        interactionCoordinator.confirmLiveVoicePrivacy(
+            hasMicrophonePermission =
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) { liveSessionPermissionRequests.requestLiveVoice?.invoke() }
     }
 
     fun confirmLiveTranscriptionPrivacy() {
-        mediaPrivacyFeature.confirmLiveTranscriptionPrivacy(liveTranscriptionFeature) {
+        interactionCoordinator.confirmLiveTranscriptionPrivacy {
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 liveTranscriptionFeature.onMicrophonePermissionResult(granted = true)
             } else {
@@ -241,29 +247,27 @@ fun MyAiApp() {
     }
 
     fun confirmTtsPrivacy() {
-        mediaPrivacyFeature.confirmTtsPrivacy(ttsFeature, selectedAccountId, accounts, scope)
+        interactionCoordinator.confirmTtsPrivacy(selectedAccountId, accounts, scope)
     }
 
     fun startRegenerating(userMessage: MessageEntity) {
-        retryFeature.regenerate(
+        interactionCoordinator.startRegenerating(
             userMessage = userMessage,
             accountId = selectedAccountId,
             isSending = isSending,
             selectedConversationId = selectedConversationId,
             selectedModelId = selectedModelId,
-            currentModelSettings = currentModelSettings,
-            onStartStreaming = ::startStreaming
+            currentModelSettings = currentModelSettings
         )
     }
 
     fun retryInterruptedMessage(userMessage: MessageEntity) {
-        retryFeature.retryInterruptedMessage(
+        interactionCoordinator.retryInterruptedMessage(
             userMessage = userMessage,
             accountId = selectedAccountId,
             isSending = isSending,
             selectedConversationId = selectedConversationId,
-            selectedModelId = selectedModelId,
-            onStartStreaming = ::startStreaming
+            selectedModelId = selectedModelId
         )
     }
 
@@ -379,7 +383,7 @@ fun MyAiApp() {
                         generationErrorText = generationErrorText,
                         errorText = retryFeature.errorText ?: errorText,
                         onSavePartial = { generationOwner.savePartialResponse() },
-                        onRetryGeneration = { retryFeature.retryLastGeneration(::startStreaming) },
+                        onRetryGeneration = { interactionCoordinator.retryLastGeneration() },
                         selectedImages = selectedImages,
                         imageFeature = imageFeature,
                         scope = scope,
