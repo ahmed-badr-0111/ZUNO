@@ -1,6 +1,23 @@
 package com.ahmedbadr.myai.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.ahmedbadr.myai.zunoSwitchColors
+import com.ahmedbadr.myai.ZunoSectionHeader
+import com.ahmedbadr.myai.ZunoSettingsCard
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,53 +68,96 @@ fun MemoryManagerPanel(
     var content by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Memory", style = MaterialTheme.typography.titleLarge)
-            Text("Saved information stays on this device. When Memory is off, no memories are added to Gemini requests.", style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Enable Memory")
-                Switch(checked = memoryEnabled, onCheckedChange = onMemoryEnabledChange)
+    com.ahmedbadr.myai.ZunoSettingsCard {
+        ZunoSectionHeader(icon = Icons.Rounded.Psychology, title = "Memory", subtitle = "Stored locally on this device")
+        Text("Saved information stays on this device. When Memory is off, no memories are added to Gemini requests.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Enable Memory", style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = memoryEnabled, onCheckedChange = onMemoryEnabledChange, colors = zunoSwitchColors())
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Suggest memories", style = MaterialTheme.typography.bodyMedium)
+                Text("ZUNO may suggest stable facts after a completed reply. Nothing is saved without your approval.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Suggest memories")
-                    Text("ZUNO may suggest stable facts after a completed reply. Nothing is saved without your approval.", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = suggestionsEnabled, enabled = memoryEnabled, onCheckedChange = onSuggestionsEnabledChange)
+            Switch(checked = suggestionsEnabled, enabled = memoryEnabled, onCheckedChange = onSuggestionsEnabledChange, colors = zunoSwitchColors())
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { title = ""; content = ""; adding = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Add memory")
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { title = ""; content = ""; adding = true }) { Text("Add memory") }
-                OutlinedButton(onClick = { confirmClear = true }, enabled = memories.isNotEmpty()) { Text("Clear all") }
+            OutlinedButton(
+                onClick = { confirmClear = true },
+                enabled = memories.isNotEmpty(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+                border = BorderStroke(1.dp, if (memories.isNotEmpty()) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+            ) { Text("Clear all") }
+        }
+        val pending = memories.filter { it.status == "pending" }
+        val saved = memories.filter { it.status == "active" }
+        if (pending.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Text("Suggestions awaiting approval", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            val pending = memories.filter { it.status == "pending" }
-            val saved = memories.filter { it.status == "active" }
-            if (pending.isNotEmpty()) {
-                Text("Suggestions awaiting approval", style = MaterialTheme.typography.titleMedium)
-                pending.forEach { memory ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(memory.title, style = MaterialTheme.typography.titleSmall)
-                            Text(memory.content, style = MaterialTheme.typography.bodyMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onAccept(memory.id) }) { Text("Save") }
-                                TextButton(onClick = { onReject(memory.id) }) { Text("Dismiss") }
+            pending.forEach { memory ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(memory.title, style = MaterialTheme.typography.titleSmall, textDirection = TextDirection.Content)
+                        Text(memory.content, style = MaterialTheme.typography.bodyMedium, textDirection = TextDirection.Content)
+                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text(memory.category, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onAccept(memory.id) }, shape = RoundedCornerShape(12.dp)) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Save")
+                            }
+                            TextButton(onClick = { onReject(memory.id) }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Dismiss")
                             }
                         }
                     }
                 }
             }
-            Text("Saved memories (${saved.size})", style = MaterialTheme.typography.titleMedium)
-            if (saved.isEmpty()) Text("No saved memories yet.", style = MaterialTheme.typography.bodySmall)
-            saved.forEach { memory ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(memory.title, style = MaterialTheme.typography.titleSmall)
-                        Text(memory.content, style = MaterialTheme.typography.bodyMedium)
-                        Text(memory.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { title = memory.title; content = memory.content; editing = memory }) { Text("Edit") }
-                            TextButton(onClick = { onDelete(memory.id) }) { Text("Delete") }
+        }
+        Text("Saved memories (${saved.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        if (saved.isEmpty()) Text("No saved memories yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        saved.forEach { memory ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(memory.title, style = MaterialTheme.typography.titleSmall, textDirection = TextDirection.Content)
+                    Text(memory.content, style = MaterialTheme.typography.bodyMedium, textDirection = TextDirection.Content)
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(memory.category, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { title = memory.title; content = memory.content; editing = memory }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit")
+                        }
+                        TextButton(onClick = { onDelete(memory.id) }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete")
                         }
                     }
                 }
