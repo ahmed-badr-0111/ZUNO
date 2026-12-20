@@ -43,6 +43,19 @@
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
+## UI & App File Map
+The main app UI and supporting components live in `app/src/main/java/com/ahmedbadr/myai/`:
+
+- `MyAiApp.kt` — Root app/chat coordinator; owns screen state, lifecycle effects, launchers, and orchestration between UI and repositories.
+- `GenerationViewModel.kt` — Owns message-generation jobs, streaming lifecycle, cancellation, retry context, and partial-response handling.
+- `AppHelpers.kt` — Shared non-UI helpers for audio metadata, pooled API requests, Gemini error messages, and context/activity lookup.
+- `SettingsScreen.kt` — Settings UI and dialogs for API accounts, model/pool configuration, usage, and related preferences.
+- `ChatDrawerComponents.kt` — Chat-history navigation drawer and reusable model picker UI.
+- `ChatMessageComponents.kt` — Message/streaming bubbles, image thumbnails, message actions, and message-list helper functions.
+- `AppDialogs.kt` — Reusable app dialogs for privacy notices and destructive/rename actions on conversations and API accounts.
+- `ChatMediaPanels.kt` — Stateless selected-image/audio, transcription, and live-session panels plus transcript/live-launch state helpers.
+- `ChatScreenUi.kt` — Stateless chat chrome and screen UI: top bar, model/account/status cards, welcome state, retry actions, and composer.
+
 ## Tracking & Batching Rules
 - Do NOT maintain a giant narrative audit file in the repo. Track active work strictly in `docs/BACKLOG.md` (one short line per item).
 - Delete completed items from `docs/BACKLOG.md` once their PR is merged — merged PRs and git log are the archive.
