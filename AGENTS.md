@@ -43,18 +43,80 @@
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
-## UI & App File Map
-The main app UI and supporting components live in `app/src/main/java/com/ahmedbadr/myai/`:
+## Project File Map
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (52 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
-- `MyAiApp.kt` — Root app/chat coordinator; owns screen state, lifecycle effects, launchers, and orchestration between UI and repositories.
-- `GenerationViewModel.kt` — Owns message-generation jobs, streaming lifecycle, cancellation, retry context, and partial-response handling.
-- `AppHelpers.kt` — Shared non-UI helpers for audio metadata, pooled API requests, Gemini error messages, and context/activity lookup.
-- `SettingsScreen.kt` — Settings UI and dialogs for API accounts, model/pool configuration, usage, and related preferences.
-- `ChatDrawerComponents.kt` — Chat-history navigation drawer and reusable model picker UI.
-- `ChatMessageComponents.kt` — Message/streaming bubbles, image thumbnails, message actions, and message-list helper functions.
-- `AppDialogs.kt` — Reusable app dialogs for privacy notices and destructive/rename actions on conversations and API accounts.
-- `ChatMediaPanels.kt` — Stateless selected-image/audio, transcription, and live-session panels plus transcript/live-launch state helpers.
-- `ChatScreenUi.kt` — Stateless chat chrome and screen UI: top bar, model/account/status cards, welcome state, retry actions, and composer.
+### Root (`com.ahmedbadr.myai`)
+- `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
+- `AppHelpers.kt` — Shared app helpers for audio metadata, API requests, errors, and context lookup.
+- `ChatDrawerComponents.kt` — Chat-history drawer and model picker components.
+- `ChatMarkdownParser.kt` — Parses Markdown content into renderable chat blocks.
+- `ChatMarkdownRenderer.kt` — Renders parsed Markdown blocks in chat messages.
+- `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.
+- `ChatMessageComponents.kt` — Message bubbles, streaming UI, thumbnails, actions, and message-list helpers.
+- `ChatScreenUi.kt` — Chat screen chrome, status/welcome cards, retry actions, and composer.
+- `GenerationViewModel.kt` — Message-generation jobs, streaming lifecycle, cancellation, and partial-response handling.
+- `MainActivity.kt` — Android activity entry point and Compose host.
+- `ModelSettingsPanel.kt` — Model configuration panel UI.
+- `ModelUsagePanel.kt` — Model usage and quota display UI.
+- `MyAiApp.kt` — Root app coordinator for screen state, lifecycle, launchers, and feature orchestration.
+- `SelectionPickers.kt` — Reusable selection controls and picker UI.
+- `SettingsScreen.kt` — Settings screen and API-account/model configuration dialogs.
+- `TtsAudioPlayer.kt` — Text-to-speech audio playback controller.
+
+### `data/`
+#### `data/backup/`
+- `BackupImportCleanup.kt` — Cleanup and reconciliation after backup import.
+- `ChatBackupArchive.kt` — Chat backup archive serialization and import/export handling.
+
+#### `data/local/`
+- `MyAiDatabase.kt` — Room database definition, entities, and migrations.
+
+#### `data/local/dao/`
+- `LocalDaos.kt` — Room DAO interfaces and local database queries.
+
+#### `data/local/entity/`
+- `ApiAccountEntity.kt` — Persisted API-account records.
+- `ConversationEntity.kt` — Persisted conversation records.
+- `MemoryEntity.kt` — Persisted memory records.
+- `MessageEntity.kt` — Persisted chat-message records.
+- `ModelSettingsEntity.kt` — Persisted model and generation settings.
+
+#### `data/repository/`
+- `LocalDataRepository.kt` — Repository operations over local conversations and data.
+- `MemorySuggestionGenerator.kt` — Generates candidate memory suggestions from conversation content.
+- `SecureApiAccountRepository.kt` — Coordinates secure API-account storage and access.
+
+### `gemini/`
+- `ApiAccountRemovalState.kt` — State and rules for API-account removal flows.
+- `GeminiAudioUnderstandingClient.kt` — Gemini audio-understanding requests.
+- `GeminiChatRepository.kt` — Chat orchestration, request execution, and response handling.
+- `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.
+- `GeminiImageAttachmentStore.kt` — Stores and manages image attachments for requests.
+- `GeminiImageContextSelector.kt` — Selects image context for chat requests.
+- `GeminiLiveTranscriptionClient.kt` — Gemini live-audio transcription WebSocket client.
+- `GeminiLiveVoiceClient.kt` — Gemini live voice WebSocket client.
+- `GeminiStreamParser.kt` — Parses streamed Gemini response events and content.
+- `GeminiTextContextSelector.kt` — Selects text/history context for chat requests.
+- `GeminiTranscriptionClient.kt` — Gemini audio transcription client.
+- `GeminiTtsClient.kt` — Gemini text-to-speech client.
+- `ImageAttachmentLifecycle.kt` — Image-attachment lifecycle and cleanup state.
+- `LiveVoiceAudioLifecycle.kt` — Live Voice audio resource lifecycle management.
+- `ModelCapabilityRegistry.kt` — Model capability metadata and feature support registry.
+- `ModelSettingsCodec.kt` — Encodes and decodes persisted model settings.
+- `ModelUsageBucketState.kt` — Usage-bucket state and accounting helpers.
+- `ModelUsageTracker.kt` — Tracks model usage and quota consumption.
+- `SharedPreferencesMutationLocks.kt` — Coordinates serialized SharedPreferences mutations.
+- `SmartApiPool.kt` — Schedules API requests across configured accounts.
+- `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
+### `security/`
+- `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.
+
+### `ui/`
+- `MemoryManagerPanel.kt` — Memory management panel UI.
+
+#### `ui/theme/`
+- `MyAiTheme.kt` — Compose theme, colors, and typography definitions.
 
 ## Tracking & Batching Rules
 - Do NOT maintain a giant narrative audit file in the repo. Track active work strictly in `docs/BACKLOG.md` (one short line per item).
