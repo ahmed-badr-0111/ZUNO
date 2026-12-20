@@ -1396,7 +1396,10 @@ fun MyAiApp() {
                 drawerState = drawerState,
                 gesturesEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
-                    ModalDrawerSheet {
+                    ModalDrawerSheet(
+                        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        drawerContentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
                         ChatHistoryDrawerContent(
                             conversations = conversationList,
                             selectedConversationId = selectedConversationId,
@@ -1753,7 +1756,13 @@ fun MyAiApp() {
                                     liveLanguageCode = null
                                 }
                             },
-                            onDiscard = { liveTranscript = ""; liveLanguageCode = null }
+                            onDiscard = {
+                                liveTranscript = ""
+                                liveInterim = ""
+                                liveLanguageCode = null
+                                liveTranscriptionError = null
+                                liveTranscriptionDiagnostic = null
+                            }
                         )
                         LiveVoicePanel(
                             hasLiveVoiceSession = liveVoiceSession != null,
@@ -1769,7 +1778,14 @@ fun MyAiApp() {
                                 liveVoiceSession?.setMuted(nextMuted)
                                 liveVoiceMuted = nextMuted
                             },
-                            onEndCall = { liveVoiceSession?.stop() }
+                            onEndCall = { liveVoiceSession?.stop() },
+                            onDismiss = {
+                                liveVoiceInputText = ""
+                                liveVoiceInputInterim = ""
+                                liveVoiceAssistantText = ""
+                                liveVoiceAssistantPending = ""
+                                liveVoiceError = null
+                            }
                         )
                         TranscriptionResultPanel(
                             transcriptionError = transcriptionError,
