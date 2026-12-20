@@ -76,3 +76,40 @@ internal fun isSafeGeminiFailover(
     errorService: String?
 ): Boolean = httpStatus in setOf(401, 403, 429, 500, 502, 503, 504) ||
     isInvalidApiKeyError(httpStatus, errorReason, errorService)
+
+
+internal fun isSafeGeminiFailover(httpStatus: Int, isInvalidApiKey: Boolean): Boolean =
+    httpStatus in setOf(401, 403, 429, 500, 502, 503, 504) || isInvalidApiKey
+
+internal fun shouldFailoverLiveHandshake(
+    reachedReady: Boolean,
+    userStopped: Boolean,
+    httpStatus: Int?,
+    isInvalidApiKey: Boolean,
+    hasNextCandidate: Boolean
+): Boolean = !reachedReady && !userStopped && hasNextCandidate &&
+    httpStatus != null && isSafeGeminiFailover(httpStatus, isInvalidApiKey)
+
+internal fun parseTotalTokenCount(responseText: String): Int? {
+    val root = runCatching { JSONObject(responseText) }.getOrNull() ?: return null
+
+    root.optJSONObject("usageMetadata")?.let { usageMetadata ->
+        val prompt = usageMetadata.optInt("promptTokenCount")
+        val candidates = usageMetadata.optInt("candidatesTokenCount")
+        val thoughts = usageMetadata.optInt("thoughtsTokenCount")
+        val total = usageMetadata.optInt("totalTokenCount")
+            .takeIf { it > 0 } ?: (prompt + candidates + thoughts)
+        if (total > 0) return total
+    }
+
+    root.optJSONObject("usage")?.let { usage ->
+        val total = usage.optInt("total_tokens")
+            .takeIf { it > 0 }
+            ?: (usage.optInt("input_tokens") + usage.optInt("output_tokens"))
+                .takeIf { it > 0 }
+            ?: usage.optInt("totalTokenCount").takeIf { it > 0 }
+        if (total != null && total > 0) return total
+    }
+
+    return null
+}
