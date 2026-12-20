@@ -38,15 +38,15 @@ class GeminiTranscriptionClient(
         fileName: String,
         mimeType: String,
         languageCode: String? = null,
-        onTranscriptionRequest: (() -> Unit)? = null
+        onTranscriptionRequest: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         require(apiKey.isNotEmpty()) { "API key is empty" }
         require(fileSize > 0L && fileSize <= MAX_FILE_BYTES) { "Audio file must be between 1 byte and 2 GB" }
         require(mimeType.lowercase().startsWith("audio/")) { "Choose a supported audio file" }
         val uploaded = upload(apiKey, input, fileSize, fileName, mimeType)
         try {
-            onTranscriptionRequest?.invoke()
-            createTranscription(apiKey, uploaded, languageCode)
+            createTranscription(apiKey, uploaded, languageCode, onTranscriptionRequest, onTokenUsage)
         } finally {
             runCatching { deleteRemoteFile(apiKey, uploaded.name) }
         }
@@ -124,7 +124,9 @@ class GeminiTranscriptionClient(
     private suspend fun createTranscription(
         apiKey: ByteArray,
         file: UploadedGeminiFile,
-        languageCode: String?
+        languageCode: String?,
+        onTranscriptionRequest: (() -> Unit)?,
+        onTokenUsage: ((Int) -> Unit)?
     ): String {
         // Interactions REST expects a user_input step containing the audio content.
         val audioContent = JSONArray().put(
@@ -163,6 +165,8 @@ class GeminiTranscriptionClient(
             val status = connection.responseCode
             val response = readBody(connection, status)
             if (status !in 200..299) throw apiError(connection, status, response)
+            onTranscriptionRequest?.invoke()
+            parseTotalTokenCount(response)?.let { onTokenUsage?.invoke(it) }
             return extractTranscript(response)
         } finally {
             connection.disconnect()
