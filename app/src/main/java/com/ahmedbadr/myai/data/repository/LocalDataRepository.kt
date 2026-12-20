@@ -193,6 +193,46 @@ class LocalDataRepository(
         removed
     }
 
+    suspend fun getMessagesUpTo(
+        conversationId: String,
+        upToMessageId: String
+    ): Pair<ConversationEntity, List<MessageEntity>> {
+        val conversation = database.conversationDao().getById(conversationId)
+            ?: throw IllegalArgumentException("Conversation no longer exists.")
+        val ordered = database.messageDao().getForConversation(conversationId)
+        val index = ordered.indexOfFirst { it.id == upToMessageId }
+        require(index >= 0) { "Message no longer exists in this conversation." }
+        return conversation to ordered.take(index + 1)
+    }
+
+    suspend fun createForkedConversation(
+        sourceConversation: ConversationEntity,
+        sourceMessages: List<MessageEntity>,
+        clonedAttachmentsByMessageId: Map<String, String?> = emptyMap(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): ConversationEntity {
+        val forkedConversation = ConversationEntity(
+            id = UUID.randomUUID().toString(),
+            title = buildForkedConversationTitle(sourceConversation.title),
+            createdAt = nowMillis,
+            updatedAt = nowMillis,
+            selectedModelId = sourceConversation.selectedModelId,
+            isArchived = false
+        )
+        val forkedMessages = buildForkedMessages(
+            sourceMessages = sourceMessages,
+            newConversationId = forkedConversation.id,
+            clonedAttachmentsByMessageId = clonedAttachmentsByMessageId
+        )
+        database.withTransaction {
+            database.conversationDao().insert(forkedConversation)
+            if (forkedMessages.isNotEmpty()) {
+                database.messageDao().insertAll(forkedMessages)
+            }
+        }
+        return forkedConversation
+    }
+
     suspend fun saveModelSettings(modelId: String, settingsJson: String) {
         database.modelSettingsDao().upsert(
             ModelSettingsEntity(
@@ -231,3 +271,39 @@ internal fun defaultTitleConversationIds(conversations: List<ConversationEntity>
         .filter { it.title == "New conversation" }
         .map { it.id }
         .toList()
+
+
+/** Builds a distinct branch title while respecting the persisted title limit. */
+internal fun buildForkedConversationTitle(originalTitle: String): String {
+    val trimmed = originalTitle.trim().ifBlank { "New conversation" }
+    val suffix = " (Branch)"
+    return if (trimmed.endsWith(suffix)) {
+        trimmed.take(500)
+    } else {
+        trimmed.take(500 - suffix.length).trimEnd() + suffix
+    }
+}
+
+/** Copies a message prefix into a new conversation without reusing message IDs. */
+internal fun buildForkedMessages(
+    sourceMessages: List<MessageEntity>,
+    newConversationId: String,
+    clonedAttachmentsByMessageId: Map<String, String?> = emptyMap(),
+    idGenerator: () -> String = { UUID.randomUUID().toString() }
+): List<MessageEntity> = sourceMessages.map { source ->
+    MessageEntity(
+        id = idGenerator(),
+        conversationId = newConversationId,
+        role = source.role,
+        content = source.content,
+        createdAt = source.createdAt,
+        modelId = source.modelId,
+        status = source.status,
+        attachmentsJson = if (clonedAttachmentsByMessageId.containsKey(source.id)) {
+            clonedAttachmentsByMessageId[source.id]
+        } else {
+            source.attachmentsJson
+        },
+        generationSettingsJson = source.generationSettingsJson
+    )
+}
