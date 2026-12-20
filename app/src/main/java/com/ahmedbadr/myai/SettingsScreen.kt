@@ -325,12 +325,12 @@ internal fun SettingsScreen(
             poolSummary = poolUsageSummary
         )
 
-        if (poolHealthAccounts.isNotEmpty()) {
+        if (smartApiPoolEnabled && poolHealthAccounts.isNotEmpty()) {
             ZunoSettingsCard {
                 ZunoSectionHeader(
                     icon = Icons.Rounded.MonitorHeart,
                     title = "API Pool Health",
-                    subtitle = if (smartApiPoolEnabled) "Tracked separately per account and model." else "Smart API Pool is paused · showing saved health."
+                    subtitle = "Tracked separately per account and model."
                 )
                 poolHealthAccounts.forEach { account ->
                     Surface(
