@@ -39,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
@@ -58,7 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -1630,174 +1628,103 @@ fun MyAiApp() {
                         generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-                        if (selectedImages.isNotEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Images to send", style = MaterialTheme.typography.titleSmall)
-                                    selectedImages.forEachIndexed { index, image ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ImageAttachmentThumbnail(image, imageStore)
-                                            Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
-                                            TextButton(onClick = {
-                                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                                    scope.launch { imageStore.delete(listOf(image)) }
-                                                }
-                                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
-                                            }) { Text("Remove") }
-                                        }
-                                    }
+                        SelectedImagesPanel(
+                            selectedImages = selectedImages,
+                            imageStore = imageStore,
+                            onRemoveImage = { index, image ->
+                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
+                                    scope.launch { imageStore.delete(listOf(image)) }
                                 }
+                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                             }
-                        }
-
-                        if (selectedAudioFile != null) {
-                            val audioFile = selectedAudioFile!!
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Selected audio: ${audioFile.name}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("${formatBytes(audioFile.size)} · ${audioFile.mimeType} · up to 8 hours", style = MaterialTheme.typography.bodySmall)
-                                    OutlinedTextField(
-                                        value = audioInstruction,
-                                        onValueChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isAnalyzingAudio && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        label = { Text("What should ZUNO do with this audio?") },
-                                        supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
-                                        maxLines = 3
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
-                                        TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = { selectedAudioFile = null }) { Text("Remove") }
-                                    }
+                        )
+                        SelectedAudioPanel(
+                            selectedAudioFile = selectedAudioFile,
+                            audioInstruction = audioInstruction,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            isSending = isSending,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            hasLiveVoiceSession = liveVoiceSession != null,
+                            hasSelectedAccount = selectedAccountId != null,
+                            audioAnalysisError = audioAnalysisError,
+                            audioAnalysisResult = audioAnalysisResult,
+                            onAudioInstructionChange = { audioInstruction = it },
+                            onTranscribe = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true
+                            },
+                            onAnalyze = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true
+                            },
+                            onRemoveAudio = { selectedAudioFile = null },
+                            onAddAnalysisToChat = { result ->
+                                val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                scope.launch {
+                                    val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    audioAnalysisResult = null
                                 }
-                            }
-                        }
-                        if (isTranscribing) Text("Uploading audio and transcribing with Gemini Transcribe 1...", style = MaterialTheme.typography.labelSmall)
-                        if (isAnalyzingAudio) Text("Uploading audio and analyzing with Gemini 3.5 Flash-Lite...", style = MaterialTheme.typography.labelSmall)
-                        audioAnalysisError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        audioAnalysisResult?.let { result ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Audio analysis", style = MaterialTheme.typography.titleSmall)
-                                    Text(result, maxLines = 24)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending, onClick = {
-                                            val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                audioAnalysisResult = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { audioAnalysisResult = null }) { Text("Discard") }
-                                    }
+                            },
+                            onDiscardAnalysis = { audioAnalysisResult = null }
+                        )
+                        LiveTranscriptionPanel(
+                            hasLiveSession = liveSession != null,
+                            liveTranscript = liveTranscript,
+                            liveTranscriptionError = liveTranscriptionError,
+                            liveTranscriptionDiagnostic = liveTranscriptionDiagnostic,
+                            isLiveConnecting = isLiveConnecting,
+                            isLiveTranscribing = isLiveTranscribing,
+                            liveLanguageCode = liveLanguageCode,
+                            liveInterim = liveInterim,
+                            isSending = isSending,
+                            onStop = { liveSession?.stop() },
+                            onAddToChat = { transcript ->
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId)
+                                    liveTranscript = ""
+                                    liveLanguageCode = null
                                 }
-                            }
-                        }
-                        if (liveSession != null || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live transcription", style = MaterialTheme.typography.titleSmall)
-                                    when {
-                                        isLiveConnecting -> Text("Connecting to Gemini Transcribe Live 1...")
-                                        isLiveTranscribing -> Text("Listening · Speak now · " + (liveLanguageCode ?: "detecting language"))
-                                        else -> Text("Stopped")
-                                    }
-                                    liveInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveTranscript.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 16) }
-                                    liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
-                                    liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveSession != null) {
-                                            Button(onClick = { liveSession?.stop() }) { Text("Stop") }
-                                        }
-                                        if (liveTranscript.isNotBlank() && liveSession == null) {
-                                            Button(enabled = !isSending, onClick = {
-                                                val transcript = liveTranscript
-                                                scope.launch {
-                                                    val conversationId = selectedConversationId
-                                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                    selectedConversationId = conversationId
-                                                    localData.appendMessage(conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId)
-                                                    liveTranscript = ""
-                                                    liveLanguageCode = null
-                                                }
-                                            }) { Text("Add to chat") }
-                                            TextButton(onClick = { liveTranscript = ""; liveLanguageCode = null }) { Text("Discard") }
-                                        }
-                                    }
+                            },
+                            onDiscard = { liveTranscript = ""; liveLanguageCode = null }
+                        )
+                        LiveVoicePanel(
+                            hasLiveVoiceSession = liveVoiceSession != null,
+                            liveVoiceInputText = liveVoiceInputText,
+                            liveVoiceAssistantText = liveVoiceAssistantText,
+                            liveVoiceError = liveVoiceError,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            liveVoiceStatus = liveVoiceStatus,
+                            liveVoiceInputInterim = liveVoiceInputInterim,
+                            liveVoiceMuted = liveVoiceMuted,
+                            onToggleMute = {
+                                val nextMuted = !liveVoiceMuted
+                                liveVoiceSession?.setMuted(nextMuted)
+                                liveVoiceMuted = nextMuted
+                            },
+                            onEndCall = { liveVoiceSession?.stop() }
+                        )
+                        TranscriptionResultPanel(
+                            transcriptionError = transcriptionError,
+                            transcriptionResult = transcriptionResult,
+                            isSending = isSending,
+                            isTranscribing = isTranscribing,
+                            onAddToChat = { transcript ->
+                                val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    transcriptionResult = null
+                                    transcriptionFileName = null
                                 }
-                            }
-                        }
-                        if (liveVoiceSession != null || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live voice · Gemini 3.8 Live", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        when {
-                                            isLiveVoiceConnecting -> "Connecting..."
-                                            liveVoiceStatus == VoiceStatus.LISTENING -> "Listening · Speak naturally"
-                                            liveVoiceStatus == VoiceStatus.SPEAKING -> "Gemini is speaking"
-                                            liveVoiceStatus == VoiceStatus.MUTED -> "Microphone muted"
-                                            liveVoiceStatus == VoiceStatus.STOPPING -> "Ending call..."
-                                            else -> "Stopped"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    liveVoiceInputInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveVoiceInputText.takeIf { it.isNotBlank() }?.let {
-                                        Text("You: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceAssistantText.takeIf { it.isNotBlank() }?.let {
-                                        Text("Gemini: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveVoiceSession != null) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val nextMuted = !liveVoiceMuted
-                                                    liveVoiceSession?.setMuted(nextMuted)
-                                                    liveVoiceMuted = nextMuted
-                                                }
-                                            ) { Text(if (liveVoiceMuted) "Unmute" else "Mute") }
-                                            Button(onClick = { liveVoiceSession?.stop() }) { Text("End call") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        transcriptionResult?.let { transcript ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Transcription preview", style = MaterialTheme.typography.titleSmall)
-                                    Text(transcript, maxLines = 10)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending && !isTranscribing, onClick = {
-                                            val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId
-                                                    ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                transcriptionResult = null
-                                                transcriptionFileName = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { transcriptionResult = null; transcriptionFileName = null }) { Text("Discard") }
-                                    }
-                                }
-                            }
-                        }
+                            },
+                            onDiscard = { transcriptionResult = null; transcriptionFileName = null }
+                        )
                         if (editingMessageId != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
