@@ -1,11 +1,14 @@
 package com.ahmedbadr.myai.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ahmedbadr.myai.ZunoAlertDialog
+import com.ahmedbadr.myai.ZunoDialogCancelButton
+import com.ahmedbadr.myai.ZunoDialogDestructiveButton
+import com.ahmedbadr.myai.ZunoDialogPrimaryButton
+import com.ahmedbadr.myai.zunoOutlinedTextFieldColors
 import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 
 @Composable
@@ -98,33 +106,50 @@ fun MemoryManagerPanel(
     }
 
     if (adding || editing != null) {
-        AlertDialog(
+        ZunoAlertDialog(
             onDismissRequest = { adding = false; editing = null },
-            title = { Text(if (adding) "Add memory" else "Edit memory") },
+            title = if (adding) "Add memory" else "Edit memory",
+            icon = Icons.Rounded.EditNote,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it.take(80) }, label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(value = content, onValueChange = { content = it.take(1000) }, label = { Text("Information") }, minLines = 3)
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it.take(80) },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = zunoOutlinedTextFieldColors()
+                    )
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it.take(1000) },
+                        label = { Text("Information") },
+                        minLines = 3,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = zunoOutlinedTextFieldColors()
+                    )
                 }
             },
             confirmButton = {
-                TextButton(enabled = title.isNotBlank() && content.isNotBlank(), onClick = {
+                ZunoDialogPrimaryButton("Save", enabled = title.isNotBlank() && content.isNotBlank(), onClick = {
                     val current = editing
                     if (current == null) onAdd(title.trim(), content.trim())
                     else onUpdate(current.id, title.trim(), content.trim())
                     adding = false; editing = null
-                }) { Text("Save") }
+                })
             },
-            dismissButton = { TextButton(onClick = { adding = false; editing = null }) { Text("Cancel") } }
+            dismissButton = { ZunoDialogCancelButton(onClick = { adding = false; editing = null }) }
         )
     }
     if (confirmClear) {
-        AlertDialog(
+        ZunoAlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Delete all memories?") },
+            title = "Delete all memories?",
+            icon = Icons.Rounded.DeleteOutline,
+            isDestructive = true,
             text = { Text("This permanently deletes saved memories and pending suggestions from this device. Chat history is not affected.") },
-            confirmButton = { TextButton(onClick = { onClearAll(); confirmClear = false }) { Text("Delete all") } },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
+            confirmButton = { ZunoDialogDestructiveButton("Delete all", onClick = { onClearAll(); confirmClear = false }) },
+            dismissButton = { ZunoDialogCancelButton(onClick = { confirmClear = false }) }
         )
     }
 }
