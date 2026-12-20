@@ -39,7 +39,8 @@ class GeminiApiException(
     message: String,
     val retryAfterSeconds: Long? = null,
     val errorReason: String? = null,
-    val errorService: String? = null
+    val errorService: String? = null,
+    val isDailyQuotaExceeded: Boolean = false
 ) : Exception(message)
 
 internal data class GeminiApiErrorMetadata(
@@ -284,14 +285,16 @@ class GeminiGenerateContentClient(
         val errorMessage = runCatching {
             JSONObject(responseText).optJSONObject("error")?.optString("message")
         }.getOrNull().orEmpty().ifBlank { "Gemini request failed (HTTP $status)" }
+        val parsed = parseGeminiApiError(responseText)
         val retryAfter = parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
-        val metadata = parseApiErrorMetadata(responseText)
+            ?: parsed.retryDelaySeconds
         return GeminiApiException(
             httpStatus = status,
             message = errorMessage,
             retryAfterSeconds = retryAfter,
-            errorReason = metadata.reason,
-            errorService = metadata.service
+            errorReason = parsed.reason,
+            errorService = parsed.service,
+            isDailyQuotaExceeded = parsed.isDailyQuotaExceeded
         )
     }
 
@@ -328,20 +331,8 @@ class GeminiGenerateContentClient(
         val MODEL_ID_PATTERN = Regex("[A-Za-z0-9._-]{1,128}")
 
         internal fun parseApiErrorMetadata(responseText: String): GeminiApiErrorMetadata {
-            val error = runCatching { JSONObject(responseText).optJSONObject("error") }.getOrNull()
-                ?: return GeminiApiErrorMetadata(null, null)
-            val details = error.optJSONArray("details") ?: return GeminiApiErrorMetadata(null, null)
-            for (index in 0 until details.length()) {
-                val detail = details.optJSONObject(index) ?: continue
-                val reason = detail.optString("reason").takeIf { it.isNotBlank() }
-                val service = detail.optJSONObject("metadata")
-                    ?.optString("service")
-                    ?.takeIf { it.isNotBlank() }
-                if (reason != null && service != null) {
-                    return GeminiApiErrorMetadata(reason, service)
-                }
-            }
-            return GeminiApiErrorMetadata(null, null)
+            val parsed = parseGeminiApiError(responseText)
+            return GeminiApiErrorMetadata(parsed.reason, parsed.service)
         }
     }
 }
