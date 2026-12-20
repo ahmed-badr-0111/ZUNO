@@ -1,13 +1,17 @@
 package com.ahmedbadr.myai
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +26,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +57,16 @@ import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+
+internal fun shouldOfferCompactUserToggle(content: String, maxLines: Int = 8, longCharThreshold: Int = 360): Boolean {
+    return if (content.isBlank()) false
+    else content.lines().size > maxLines || content.length > longCharThreshold
+}
 
 @Composable
 internal fun ImageAttachmentThumbnail(
@@ -112,7 +128,8 @@ internal fun MessageBubble(
     onRegenerate: () -> Unit,
     onShare: (String) -> Unit,
     onReadAloud: () -> Unit,
-    onStopSpeech: () -> Unit
+    onStopSpeech: () -> Unit,
+    compactUserMessages: Boolean = true
 ) {
     val isUser = message.role == "user"
     Column(
@@ -148,7 +165,50 @@ internal fun MessageBubble(
                     }
                 }
                 if (message.content.isNotBlank()) {
-                    MarkdownMessage(message.content)
+                    if (!isUser || !compactUserMessages) {
+                        MarkdownMessage(message.content)
+                    } else {
+                        var isExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+                        var hasVisualOverflow by remember(message.id, message.content) { mutableStateOf(false) }
+                        val canToggle = hasVisualOverflow || shouldOfferCompactUserToggle(message.content)
+                        if (!isExpanded) {
+                            Text(
+                                text = message.content,
+                                maxLines = 8,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                                onTextLayout = { result ->
+                                    if (result.hasVisualOverflow) hasVisualOverflow = true
+                                }
+                            )
+                        } else {
+                            MarkdownMessage(message.content)
+                        }
+                        if (canToggle) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { isExpanded = !isExpanded }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = if (isExpanded) "Collapse" else "Show all",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

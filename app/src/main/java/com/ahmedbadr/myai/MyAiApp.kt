@@ -180,6 +180,7 @@ fun MyAiApp() {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
+    var compactUserMessages by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("compact_user_messages", true)) }
     var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1570,7 +1571,12 @@ fun MyAiApp() {
                         onDeleteMemory = { id -> scope.launch { localData.deleteMemory(id) } },
                         onAcceptMemory = { id -> scope.launch { localData.acceptMemorySuggestion(id) } },
                         onRejectMemory = { id -> scope.launch { localData.deleteMemory(id) } },
-                        onClearMemories = { scope.launch { localData.deleteAllMemories(); memoryStatus = "All memories deleted." } }
+                        onClearMemories = { scope.launch { localData.deleteAllMemories(); memoryStatus = "All memories deleted." } },
+                        compactUserMessages = compactUserMessages,
+                        onCompactUserMessagesChange = { enabled ->
+                            compactUserMessages = enabled
+                            conversationPreferences.edit().putBoolean("compact_user_messages", enabled).apply()
+                        }
                     )
                 } else {
                     Column(
@@ -1665,7 +1671,8 @@ fun MyAiApp() {
                                         ttsPlayer.stop()
                                         ttsLoadingMessageId = null
                                         ttsPlayingMessageId = null
-                                    }
+                                    },
+                                    compactUserMessages = compactUserMessages
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {
