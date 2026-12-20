@@ -290,11 +290,19 @@ class GeminiLiveVoiceClientTest {
     }
 
     @Test
+    fun playbackQueueBuffersAtLeast120SecondsOfAudio() {
+        assertTrue(
+            GeminiLiveVoiceClient.PLAYBACK_QUEUE_CAPACITY *
+                GeminiLiveVoiceClient.CHUNK_MILLIS >= 120_000
+        )
+    }
+
+    @Test
     fun sessionTimingAndQueueAreBoundedForRealtimeUse() {
         assertEquals(40, GeminiLiveVoiceClient.CHUNK_MILLIS)
         assertEquals(1_280, GeminiLiveVoiceClient.INPUT_SAMPLE_RATE * 2 *
             GeminiLiveVoiceClient.CHUNK_MILLIS / 1_000)
-        assertEquals(128, GeminiLiveVoiceClient.PLAYBACK_QUEUE_CAPACITY)
+        assertEquals(3_000, GeminiLiveVoiceClient.PLAYBACK_QUEUE_CAPACITY)
         assertEquals(1_920, GeminiLiveVoiceClient.OUTPUT_FRAME_BYTES)
         assertEquals(570_000L, GeminiLiveVoiceClient.SESSION_LIMIT_MS)
     }

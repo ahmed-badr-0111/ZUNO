@@ -86,7 +86,7 @@ class GeminiLiveVoiceClient(
         const val SESSION_LIMIT_MS = 9 * 60 * 1_000L + 30_000L
         const val SETUP_TIMEOUT_MS = 15_000L
         const val OUTPUT_FRAME_BYTES = OUTPUT_SAMPLE_RATE * 2 * CHUNK_MILLIS / 1_000
-        const val PLAYBACK_QUEUE_CAPACITY = 128
+        const val PLAYBACK_QUEUE_CAPACITY = 3_000
 
         internal fun isBluetoothCommunicationDeviceType(type: Int): Boolean =
             type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -647,10 +647,15 @@ class LiveVoiceSession internal constructor(
         }
     }
 
+    private fun clearPlaybackQueue() {
+        val drained = ArrayList<QueuedPcm>()
+        playbackQueue.drainTo(drained)
+        drained.forEach { it.bytes.fill(0) }
+    }
+
     private fun interruptPlayback() {
         playbackGeneration.incrementAndGet()
-        playbackQueue.forEach { it.bytes.fill(0) }
-        playbackQueue.clear()
+        clearPlaybackQueue()
         synchronized(audioLock) {
             runCatching {
                 player?.pause()
@@ -831,8 +836,7 @@ class LiveVoiceSession internal constructor(
         runCatching { recorder?.release() }
         recorder = null
         releaseRecorderEffects()
-        playbackQueue.forEach { it.bytes.fill(0) }
-        playbackQueue.clear()
+        clearPlaybackQueue()
         synchronized(audioLock) {
             runCatching { player?.pause() }
             runCatching { player?.flush() }
