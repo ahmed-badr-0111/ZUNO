@@ -233,7 +233,9 @@ class GeminiDocumentAttachmentStore(context: Context) {
         }
     }
     
-    internal fun cloneStoredDocumentFiles(
+}
+
+internal fun cloneStoredDocumentFiles(
         directory: File, documents: List<StoredGeminiDocument>,
         uuidGenerator: () -> String = { UUID.randomUUID().toString() }
     ): List<StoredGeminiDocument> {
