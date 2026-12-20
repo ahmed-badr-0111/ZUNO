@@ -1033,6 +1033,19 @@ fun MyAiApp() {
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
+    fun startNewChat(closeDrawer: Boolean = false) {
+        val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+        scope.launch { imageStore.delete(discardedImages) }
+        selectedConversationId = null
+        draft = ""
+        selectedImages = emptyList()
+        editingMessageId = null
+        editingOriginalImageNames = emptySet()
+        generationOwner.clearRetryContext()
+        errorText = null
+        if (closeDrawer) scope.launch { drawerState.close() }
+    }
+
     fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
         generationOwner.startStreaming(
             context = context,
@@ -1405,18 +1418,7 @@ fun MyAiApp() {
                             selectedConversationId = selectedConversationId,
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
-                            onNewChat = {
-                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                scope.launch { imageStore.delete(discardedImages) }
-                                selectedConversationId = null
-                                draft = ""
-                                selectedImages = emptyList()
-                                editingMessageId = null
-                                editingOriginalImageNames = emptySet()
-                                generationOwner.clearRetryContext()
-                                errorText = null
-                                scope.launch { drawerState.close() }
-                            },
+                            onNewChat = { startNewChat(closeDrawer = true) },
                             onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id ->
@@ -1588,7 +1590,9 @@ fun MyAiApp() {
                             controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            showNewChatAction = selectedConversationId != null || messages.isNotEmpty(),
+                            onNewChat = { startNewChat(closeDrawer = false) }
                         )
 
                         if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
