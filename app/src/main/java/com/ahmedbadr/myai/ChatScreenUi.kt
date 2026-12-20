@@ -21,12 +21,15 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
@@ -291,7 +294,13 @@ internal fun ChatComposer(
     supportsImageInput: Boolean, canAddImage: Boolean, canUseAudioToText: Boolean,
     onLiveTranscription: () -> Unit, onLiveVoice: () -> Unit, onAddImage: () -> Unit, onAudioToText: () -> Unit,
     draft: String, onDraftChange: (String) -> Unit, canEditText: Boolean,
-    canSend: Boolean, isSending: Boolean, onSendOrStop: () -> Unit
+    canSend: Boolean, isSending: Boolean, onSendOrStop: () -> Unit,
+    supportsPdfInput: Boolean = false,
+    supportsOfficeInput: Boolean = false,
+    canAddDocument: Boolean = false,
+    onAddPdf: () -> Unit = {},
+    onAddOfficeDocument: () -> Unit = {},
+    onAddTextDocument: () -> Unit = {}
 ) {
     if (isEditing) {
         Surface(
@@ -360,6 +369,24 @@ internal fun ChatComposer(
                         leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
                         enabled = canAddImage,
                         onClick = onAddImage
+                    )
+                    if (supportsPdfInput) DropdownMenuItem(
+                        text = { Text("Add PDF") },
+                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, contentDescription = null) },
+                        enabled = canAddDocument,
+                        onClick = onAddPdf
+                    )
+                    if (supportsOfficeInput) DropdownMenuItem(
+                        text = { Text("Add Office doc") },
+                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                        enabled = canAddDocument,
+                        onClick = onAddOfficeDocument
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add text / code") },
+                        leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                        enabled = canAddDocument,
+                        onClick = onAddTextDocument
                     )
                     DropdownMenuItem(
                         text = { Text("Audio to text") },
