@@ -22,10 +22,18 @@ data class GeminiImagePart(
     val data: ByteArray
 )
 
+data class GeminiDocumentPart(
+    val mimeType: String,
+    val inlineData: ByteArray? = null,
+    val fileUri: String? = null,
+    val category: DocumentAttachmentCategory = DocumentAttachmentCategory.PDF
+)
+
 data class GeminiTurn(
     val role: String,
     val text: String,
-    val images: List<GeminiImagePart> = emptyList()
+    val images: List<GeminiImagePart> = emptyList(),
+    val documents: List<GeminiDocumentPart> = emptyList()
 )
 data class GeminiStreamEvent(
     val text: String = "",
@@ -190,6 +198,32 @@ class GeminiGenerateContentClient(
         val capability = ModelCapabilityRegistry.require(modelId)
         val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
         val imageParts = turns.flatMap { it.images }
+        val documentParts = turns.flatMap { it.documents }
+        require(documentParts.size <= GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST) {
+            "Choose no more than two documents per request."
+        }
+        documentParts.forEach { doc ->
+            val hasInlineData = doc.inlineData != null
+            val hasFileUri = !doc.fileUri.isNullOrBlank()
+            require(hasInlineData.xor(hasFileUri)) {
+                "A document attachment must provide either inline data or a file URI."
+            }
+            if (doc.inlineData != null) {
+                require(doc.inlineData.isNotEmpty() &&
+                    doc.inlineData.size <= GeminiDocumentAttachmentStore.MAX_INLINE_DOCUMENT_BYTES) {
+                    "A document attachment is empty or too large for inline upload."
+                }
+            }
+            if (doc.category == DocumentAttachmentCategory.PDF || doc.mimeType == "application/pdf") {
+                require(capability.supportsPdf) { "The selected model does not support PDF attachments." }
+            }
+            if (doc.category == DocumentAttachmentCategory.OFFICE ||
+                doc.mimeType in GeminiDocumentAttachmentStore.OFFICE_MIME_TYPES) {
+                require(capability.supportsOfficeDocuments) {
+                    "The selected model does not support Office document attachments. Switch to Gemini 4 Hydrogen or Gemini Helium."
+                }
+            }
+        }
         require(imageParts.size <= MAX_IMAGES_PER_REQUEST) { "Choose no more than four images per request." }
         require(imageParts.all { it.mimeType in SUPPORTED_IMAGE_MIME_TYPES && it.data.isNotEmpty() && it.data.size <= MAX_IMAGE_BYTES }) {
             "An image is empty, too large, or uses an unsupported image format."
@@ -208,7 +242,9 @@ class GeminiGenerateContentClient(
                         "model", "assistant" -> "model"
                         else -> throw IllegalArgumentException("Unsupported conversation role")
                     }
-                    require(turn.text.isNotBlank() || turn.images.isNotEmpty()) { "A conversation turn must contain text or an image." }
+                    require(turn.text.isNotBlank() || turn.images.isNotEmpty() || turn.documents.isNotEmpty()) {
+                        "A conversation turn must contain text, an image, or a document."
+                    }
                     put(JSONObject().apply {
                         put("role", role)
                         put("parts", JSONArray().apply {
@@ -217,6 +253,17 @@ class GeminiGenerateContentClient(
                                 put(JSONObject().put("inlineData", JSONObject()
                                     .put("mimeType", image.mimeType)
                                     .put("data", ByteString.of(*image.data).base64())))
+                            }
+                            turn.documents.forEach { doc ->
+                                if (doc.inlineData != null) {
+                                    put(JSONObject().put("inlineData", JSONObject()
+                                        .put("mimeType", doc.mimeType)
+                                        .put("data", ByteString.of(*doc.inlineData).base64())))
+                                } else {
+                                    put(JSONObject().put("fileData", JSONObject()
+                                        .put("mimeType", doc.mimeType)
+                                        .put("fileUri", doc.fileUri)))
+                                }
                             }
                         })
                     })
