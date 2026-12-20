@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 internal fun <T> Flow<T>.flowOnGenerationIo(): Flow<T> = flowOn(Dispatchers.IO)
 
@@ -30,8 +31,54 @@ class GeminiChatRepository(
     private val usageTracker: ModelUsageTracker,
     private val client: GeminiGenerateContentClient = GeminiGenerateContentClient(),
     private val imageStore: GeminiImageAttachmentStore? = null,
-    private val apiPool: SmartApiPool? = null
+    private val apiPool: SmartApiPool? = null,
+    private val documentStore: GeminiDocumentAttachmentStore? = null,
+    private val filesClient: GeminiFilesClient = GeminiFilesClient()
 ) {
+    private data class PendingRemoteDocument(val turnIndex: Int, val document: StoredGeminiDocument)
+    private data class LoadedHistory(
+        val turns: List<GeminiTurn>,
+        val pendingRemoteDocuments: List<PendingRemoteDocument>
+    )
+
+    private fun clearTurnBuffers(turns: List<GeminiTurn>) {
+        turns.forEach { turn ->
+            turn.images.forEach { it.data.fill(0) }
+            turn.documents.forEach { it.inlineData?.fill(0) }
+        }
+    }
+
+    private suspend fun attachUploadedDocuments(
+        turns: List<GeminiTurn>,
+        pending: List<PendingRemoteDocument>,
+        apiKey: ByteArray
+    ): Pair<List<GeminiTurn>, List<UploadedGeminiDocumentFile>> {
+        if (pending.isEmpty()) return turns to emptyList()
+        val uploadedFiles = mutableListOf<UploadedGeminiDocumentFile>()
+        val updatedTurns = turns.toMutableList()
+        try {
+            pending.forEach { item ->
+                val store = documentStore ?: throw IllegalStateException("Document attachment storage is unavailable")
+                val uploaded = filesClient.upload(
+                    apiKey, store.resolveFile(item.document), item.document.displayName, item.document.mimeType
+                )
+                uploadedFiles += uploaded
+                require(item.turnIndex in updatedTurns.indices) { "Document attachment turn is no longer available." }
+                val turn = updatedTurns[item.turnIndex]
+                updatedTurns[item.turnIndex] = turn.copy(
+                    documents = turn.documents + GeminiDocumentPart(
+                        mimeType = uploaded.mimeType,
+                        fileUri = uploaded.uri,
+                        category = item.document.category
+                    )
+                )
+            }
+            return updatedTurns to uploadedFiles
+        } catch (error: Exception) {
+            uploadedFiles.forEach { filesClient.deleteQuietly(apiKey, it.name) }
+            throw error
+        }
+    }
     suspend fun sendMessage(
         conversationId: String,
         accountId: String,
@@ -50,7 +97,8 @@ class GeminiChatRepository(
             status = "complete"
         )
 
-        val history = loadHistory(conversationId)
+        val loadedHistory = loadHistory(conversationId, modelId)
+        val history = loadedHistory.turns
         try {
             val accounts = localData.observeApiAccounts().first()
             val candidates = apiPool?.candidates(accounts, modelId, accountId)
@@ -67,13 +115,16 @@ class GeminiChatRepository(
                     lastError = error
                     continue
                 }
+                var uploadedForAccount = emptyList<UploadedGeminiDocumentFile>()
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
+                    val (accountTurns, uploaded) = attachUploadedDocuments(history, loadedHistory.pendingRemoteDocuments, apiKey)
+                    uploadedForAccount = uploaded
                     answer = client.generate(
                         modelId = modelId,
                         apiKey = apiKey,
                         turns = selectGeminiTextContext(
-                            turns = history,
+                            turns = accountTurns,
                             maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
                             maxOutputTokens = settings.maxOutputTokens,
                             systemInstruction = settings.systemInstruction
@@ -98,6 +149,7 @@ class GeminiChatRepository(
                     )
                     if (!isSafeGeminiFailover(error)) throw error
                 } finally {
+                    uploadedForAccount.forEach { filesClient.deleteQuietly(apiKey, it.name) }
                     apiKey.fill(0)
                 }
             }
@@ -112,7 +164,7 @@ class GeminiChatRepository(
             )
             return@withContext completedAnswer
         } finally {
-            history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
+            clearTurnBuffers(history)
         }
     }
 
@@ -126,7 +178,7 @@ class GeminiChatRepository(
         memoryContext: String = ""
     ): Flow<GeminiStreamEvent> = flow {
         val cleanMessage = message.trim()
-        require(cleanMessage.isNotEmpty() || !attachmentsJson.isNullOrBlank()) { "Message must contain text or an image" }
+        require(cleanMessage.isNotEmpty() || !attachmentsJson.isNullOrBlank()) { "Message must contain text, an image, or a document" }
         localData.appendMessage(
             conversationId = conversationId,
             role = "user",
@@ -147,14 +199,14 @@ class GeminiChatRepository(
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
         memoryContext: String = ""
     ): Flow<GeminiStreamEvent> = flow {
-        val history = loadHistory(conversationId)
+        val history = loadHistory(conversationId, modelId)
         try {
-            require(history.lastOrNull()?.role == "user") {
+            require(history.turns.lastOrNull()?.role == "user") {
                 "The selected user message is not the latest turn after editing."
             }
             emitAll(streamFromHistory(conversationId, accountId, modelId, settings, history, memoryContext))
         } finally {
-            history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
+            clearTurnBuffers(history.turns)
         }
     }.flowOnGenerationIo()
 
@@ -169,14 +221,14 @@ class GeminiChatRepository(
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
         memoryContext: String = ""
     ): Flow<GeminiStreamEvent> = flow {
-        val history = loadHistory(conversationId)
+        val history = loadHistory(conversationId, modelId)
         try {
-            require(history.lastOrNull()?.role == "user") {
+            require(history.turns.lastOrNull()?.role == "user") {
                 "There is no failed user message available to retry"
             }
             emitAll(streamFromHistory(conversationId, accountId, modelId, settings, history, memoryContext))
         } finally {
-            history.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
+            clearTurnBuffers(history.turns)
         }
     }.flowOnGenerationIo()
 
@@ -202,10 +254,11 @@ class GeminiChatRepository(
         accountId: String,
         modelId: String,
         settings: ModelGenerationSettings,
-        preparedHistory: List<GeminiTurn>? = null,
+        preparedHistory: LoadedHistory? = null,
         memoryContext: String = ""
     ): Flow<GeminiStreamEvent> = flow {
-        val loadedHistory = preparedHistory ?: loadHistory(conversationId)
+        val loaded = preparedHistory ?: loadHistory(conversationId, modelId)
+        val loadedHistory = loaded.turns
         try {
             val history = if (memoryContext.isBlank()) loadedHistory else {
                 val lastUserIndex = loadedHistory.indexOfLast { it.role == "user" }
@@ -217,12 +270,6 @@ class GeminiChatRepository(
                     ) else turn
                 }
             }
-            val requestHistory = selectGeminiTextContext(
-                turns = history,
-                maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
-                maxOutputTokens = settings.maxOutputTokens,
-                systemInstruction = settings.systemInstruction
-            )
             val accounts = localData.observeApiAccounts().first()
             val candidates = apiPool?.candidates(accounts, modelId, accountId)
                 ?: listOfNotNull(accounts.firstOrNull { it.id == accountId })
@@ -244,8 +291,19 @@ class GeminiChatRepository(
                     continue
                 }
                 var responseStarted = false
+                var uploadedForAccount = emptyList<UploadedGeminiDocumentFile>()
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
+                    val (accountTurns, uploaded) = attachUploadedDocuments(
+                        history, loaded.pendingRemoteDocuments, apiKey
+                    )
+                    uploadedForAccount = uploaded
+                    val requestHistory = selectGeminiTextContext(
+                        turns = accountTurns,
+                        maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
+                        maxOutputTokens = settings.maxOutputTokens,
+                        systemInstruction = settings.systemInstruction
+                    )
                     client.stream(
                         modelId = modelId,
                         apiKey = apiKey,
@@ -278,6 +336,7 @@ class GeminiChatRepository(
                     )
                     if (responseStarted || !isSafeGeminiFailover(error)) throw error
                 } finally {
+                    uploadedForAccount.forEach { filesClient.deleteQuietly(apiKey, it.name) }
                     apiKey.fill(0)
                 }
             }
@@ -293,63 +352,131 @@ class GeminiChatRepository(
                 status = "complete"
             )
         } finally {
-            loadedHistory.forEach { turn -> turn.images.forEach { it.data.fill(0) } }
+            clearTurnBuffers(loadedHistory)
         }
     }
 
-    private suspend fun loadHistory(conversationId: String): List<GeminiTurn> = withContext(Dispatchers.IO) {
+    private suspend fun loadHistory(conversationId: String, modelId: String): LoadedHistory = withContext(Dispatchers.IO) {
         val storedMessages = localData.observeMessages(conversationId).first()
             .filter { it.status == "complete" }
-        val imageStoreForHistory = if (storedMessages.any { !it.attachmentsJson.isNullOrBlank() }) {
-            imageStore ?: throw IllegalStateException("Image attachment storage is unavailable")
-        } else null
-
-        val metadataByTurn = storedMessages.map { stored ->
+        val documentsByTurn = storedMessages.map { stored ->
             if (stored.attachmentsJson.isNullOrBlank()) emptyList()
-            else imageStoreForHistory!!.decodeMetadata(stored.attachmentsJson)
+            else GeminiDocumentAttachmentStore.decodeDocumentMetadata(stored.attachmentsJson)
         }
-        val candidates = metadataByTurn.flatMapIndexed { turnIndex, images ->
-            images.mapIndexed { imageIndex, image ->
-                GeminiImageCandidate(
-                    reference = GeminiImageReference(turnIndex, imageIndex),
-                    sizeBytes = image.sizeBytes
-                )
+        val imageMetadataByTurn = storedMessages.map { stored ->
+            if (stored.attachmentsJson.isNullOrBlank()) emptyList()
+            else {
+                val entries = JSONArray(stored.attachmentsJson)
+                val hasImages = (0 until entries.length()).any { index ->
+                    val item = entries.optJSONObject(index)
+                    item != null && item.optString("kind") != "document"
+                }
+                if (!hasImages) emptyList()
+                else (imageStore ?: throw IllegalStateException("Image attachment storage is unavailable"))
+                    .decodeMetadata(stored.attachmentsJson)
             }
         }
-        val selection = selectGeminiImageContext(candidates)
-        val loadedImageBytes = mutableListOf<ByteArray>()
+        val imageCandidates = imageMetadataByTurn.flatMapIndexed { turnIndex, images ->
+            images.mapIndexed { imageIndex, image ->
+                GeminiImageCandidate(GeminiImageReference(turnIndex, imageIndex), image.sizeBytes)
+            }
+        }
+        val imageSelection = selectGeminiImageContext(imageCandidates)
+        val capability = ModelCapabilityRegistry.require(modelId)
+        val lastUserStoredIndex = storedMessages.indexOfLast { it.role.equals("user", ignoreCase = true) }
+        val binaryCandidates = documentsByTurn.flatMapIndexed { turnIndex, docs ->
+            docs.mapIndexedNotNull { documentIndex, doc ->
+                if (doc.category == DocumentAttachmentCategory.TEXT) null
+                else Triple(turnIndex, documentIndex, doc)
+            }
+        }
+        val selectedBinary = mutableSetOf<Pair<Int, Int>>()
+        var selectedCount = 0
+        var selectedBytes = 0L
+        binaryCandidates.asReversed().forEach { (turnIndex, documentIndex, doc) ->
+            if (!GeminiDocumentAttachmentStore.isSupportedByCapability(doc, capability)) return@forEach
+            if (selectedCount < GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST &&
+                selectedBytes + doc.sizeBytes <= GeminiDocumentAttachmentStore.MAX_TOTAL_DOCUMENT_BYTES) {
+                selectedBinary += turnIndex to documentIndex
+                selectedCount++
+                selectedBytes += doc.sizeBytes
+            }
+        }
 
+        val loadedBinaryBytes = mutableListOf<ByteArray>()
+        val pendingRemote = mutableListOf<PendingRemoteDocument>()
         try {
-            val turns = storedMessages.mapIndexedNotNull turn@{ turnIndex, stored ->
+            val turns = mutableListOf<GeminiTurn>()
+            storedMessages.forEachIndexed { turnIndex, stored ->
                 val role = when (stored.role.lowercase()) {
                     "user" -> "user"
                     "model", "assistant" -> "model"
                     else -> null
-                } ?: return@turn null
+                } ?: return@forEachIndexed
 
-                val images = metadataByTurn[turnIndex].mapIndexedNotNull image@{ imageIndex, image ->
+                val images = imageMetadataByTurn[turnIndex].mapIndexedNotNull image@{ imageIndex, image ->
                     val reference = GeminiImageReference(turnIndex, imageIndex)
-                    if (reference !in selection.selected) return@image null
-                    val bytes = imageStoreForHistory!!.read(image)
+                    if (reference !in imageSelection.selected) return@image null
+                    val store = imageStore ?: throw IllegalStateException("Image attachment storage is unavailable")
+                    val bytes = store.read(image)
                     if (bytes.size.toLong() != image.sizeBytes) {
                         bytes.fill(0)
                         throw IllegalStateException("A saved image attachment changed size. Please remove and reattach it.")
                     }
-                    loadedImageBytes += bytes
+                    loadedBinaryBytes += bytes
                     GeminiImagePart(image.mimeType, bytes)
                 }
-
-                val omittedImagesForTurn = metadataByTurn[turnIndex].indices.count { imageIndex ->
-                    GeminiImageReference(turnIndex, imageIndex) !in selection.selected
+                var turnText = appendGeminiImageOmissionNote(
+                    stored.content,
+                    imageMetadataByTurn[turnIndex].indices.count { imageIndex ->
+                        GeminiImageReference(turnIndex, imageIndex) !in imageSelection.selected
+                    }
+                )
+                val turnDocuments = mutableListOf<GeminiDocumentPart>()
+                val remoteForTurn = mutableListOf<StoredGeminiDocument>()
+                documentsByTurn[turnIndex].forEachIndexed { documentIndex, doc ->
+                    when (doc.category) {
+                        DocumentAttachmentCategory.TEXT -> {
+                            val content = (documentStore
+                                ?: throw IllegalStateException("Document attachment storage is unavailable"))
+                                .readTextContent(doc)
+                            turnText += "\n\n[Attached file: ${doc.displayName}]\n$content"
+                        }
+                        DocumentAttachmentCategory.PDF, DocumentAttachmentCategory.OFFICE -> {
+                            if (!GeminiDocumentAttachmentStore.isSupportedByCapability(doc, capability)) {
+                                if (turnIndex == lastUserStoredIndex) {
+                                    throw IllegalArgumentException(
+                                        "The selected model does not support ${doc.category.badgeLabel} attachments. Switch to a supported model or remove the file."
+                                    )
+                                }
+                                turnText += "\n\n[Earlier attached ${doc.category.badgeLabel} (${doc.displayName}) omitted: unsupported by current model]"
+                            } else if ((turnIndex to documentIndex) !in selectedBinary) {
+                                turnText += "\n\n[Attached ${doc.category.badgeLabel} (${doc.displayName}) omitted: document context limit]"
+                            } else if (doc.sizeBytes <= GeminiDocumentAttachmentStore.MAX_INLINE_DOCUMENT_BYTES) {
+                                val bytes = (documentStore
+                                    ?: throw IllegalStateException("Document attachment storage is unavailable")).readBytes(doc)
+                                if (bytes.size.toLong() != doc.sizeBytes) {
+                                    bytes.fill(0)
+                                    throw IllegalStateException("A saved document attachment changed size. Please remove and reattach it.")
+                                }
+                                loadedBinaryBytes += bytes
+                                turnDocuments += GeminiDocumentPart(doc.mimeType, inlineData = bytes, category = doc.category)
+                            } else {
+                                remoteForTurn += doc
+                            }
+                        }
+                    }
                 }
-                val turnText = appendGeminiImageOmissionNote(stored.content, omittedImagesForTurn)
-                if (turnText.isBlank() && images.isEmpty()) null
-                else GeminiTurn(role, turnText, images)
-            }.toMutableList()
-
-            turns
+                if (turnText.isBlank() && images.isEmpty() && turnDocuments.isEmpty() && remoteForTurn.isEmpty()) {
+                    return@forEachIndexed
+                }
+                val outputTurnIndex = turns.size
+                turns += GeminiTurn(role, turnText, images, turnDocuments)
+                remoteForTurn.forEach { pendingRemote += PendingRemoteDocument(outputTurnIndex, it) }
+            }
+            LoadedHistory(turns, pendingRemote)
         } catch (error: Exception) {
-            loadedImageBytes.forEach { it.fill(0) }
+            loadedBinaryBytes.forEach { it.fill(0) }
             throw error
         }
     }
