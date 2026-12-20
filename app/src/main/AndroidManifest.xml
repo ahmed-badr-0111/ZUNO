@@ -9,7 +9,7 @@
         android:icon="@drawable/zuno_robot"
         android:roundIcon="@drawable/zuno_robot"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Zuno">
         <activity
             android:name=".MainActivity"
             android:exported="true"
