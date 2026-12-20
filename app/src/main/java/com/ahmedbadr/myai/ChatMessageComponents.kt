@@ -157,17 +157,19 @@ internal fun MessageBubble(
                 enabled = message.content.isNotBlank(),
                 onClick = { onCopy(message.content) }
             )
-            if (isUser && canEdit) {
+            if (isUser) {
                 MessageActionIconButton(
                     imageVector = Icons.Filled.Edit,
                     description = "Edit message",
+                    enabled = canEdit,
                     onClick = onEdit
                 )
             }
-            if (!isUser && canRegenerate) {
+            if (!isUser) {
                 MessageActionIconButton(
                     imageVector = Icons.Filled.Refresh,
                     description = "Regenerate response",
+                    enabled = canRegenerate,
                     onClick = onRegenerate
                 )
             }
@@ -228,7 +230,9 @@ internal fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolea
                             else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                MarkdownMessage(text)
+                if (text.isNotEmpty()) {
+                    MarkdownMessage(text)
+                }
             }
         }
     }
