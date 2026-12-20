@@ -14,10 +14,7 @@ import kotlinx.coroutines.withContext
 internal fun <T> Flow<T>.flowOnGenerationIo(): Flow<T> = flowOn(Dispatchers.IO)
 
 internal fun isSafeGeminiFailover(error: GeminiApiException): Boolean =
-    error.httpStatus in setOf(401, 403, 429, 500, 502, 503, 504) ||
-        (error.httpStatus == 400 &&
-            error.errorReason == "API_KEY_INVALID" &&
-            error.errorService == "generativelanguage.googleapis.com")
+    isSafeGeminiFailover(error.httpStatus, error.errorReason, error.errorService)
 
 internal fun isRecoverableApiKeyReadFailure(error: Throwable): Boolean =
     error is ApiKeyVault.MissingApiKeyException || error is ApiKeyVault.CorruptApiKeyException
@@ -66,6 +63,7 @@ class GeminiChatRepository(
                     apiAccounts.readApiKey(account.id)
                 } catch (error: Exception) {
                     if (!isRecoverableApiKeyReadFailure(error)) throw error
+                    apiPool?.recordCredentialError(account.id)
                     lastError = error
                     continue
                 }
@@ -87,7 +85,16 @@ class GeminiChatRepository(
                     break
                 } catch (error: GeminiApiException) {
                     lastError = error
-                    apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
+                    apiPool?.recordFailure(
+                        account.id,
+                        modelId,
+                        error.httpStatus,
+                        error.retryAfterSeconds,
+                        isInvalidApiKey = isInvalidApiKeyError(
+                            error.httpStatus, error.errorReason, error.errorService
+                        ),
+                        isDailyQuotaExceeded = error.isDailyQuotaExceeded
+                    )
                     if (!isSafeGeminiFailover(error)) throw error
                 } finally {
                     apiKey.fill(0)
@@ -231,6 +238,7 @@ class GeminiChatRepository(
                     apiAccounts.readApiKey(account.id)
                 } catch (error: Exception) {
                     if (!isRecoverableApiKeyReadFailure(error)) throw error
+                    apiPool?.recordCredentialError(account.id)
                     lastError = error
                     continue
                 }
@@ -257,7 +265,16 @@ class GeminiChatRepository(
                     throw cancelled
                 } catch (error: GeminiApiException) {
                     lastError = error
-                    apiPool?.recordFailure(account.id, modelId, error.httpStatus, error.retryAfterSeconds)
+                    apiPool?.recordFailure(
+                        account.id,
+                        modelId,
+                        error.httpStatus,
+                        error.retryAfterSeconds,
+                        isInvalidApiKey = isInvalidApiKeyError(
+                            error.httpStatus, error.errorReason, error.errorService
+                        ),
+                        isDailyQuotaExceeded = error.isDailyQuotaExceeded
+                    )
                     if (responseStarted || !isSafeGeminiFailover(error)) throw error
                 } finally {
                     apiKey.fill(0)
