@@ -1,6 +1,8 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,67 +16,218 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 
 @Composable
-internal fun ChatTopBar(accountStatus: String, controlsEnabled: Boolean, onOpenDrawer: () -> Unit, onOpenSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        IconButton(enabled = controlsEnabled, onClick = onOpenDrawer) { Text("☰") }
-        Column(Modifier.weight(1f)) {
-            Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-            Text(text = accountStatus, style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = controlsEnabled, onClick = onOpenSettings) { Text("Settings") }
-        }
+internal fun ChatTopBar(
+    selectedModelId: String,
+    modelMenuExpanded: Boolean,
+    onModelMenuExpandedChange: (Boolean) -> Unit,
+    onSelectModel: (String) -> Unit,
+    accountStatus: String,
+    isStreaming: Boolean,
+    hasAccount: Boolean,
+    controlsEnabled: Boolean,
+    onOpenDrawer: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
+    val statusColor = when {
+        isStreaming -> MaterialTheme.colorScheme.primary
+        hasAccount -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.error
     }
-}
-
-@Composable
-internal fun ChatModelCard(selectedModelId: String, expanded: Boolean, onExpandedChange: (Boolean) -> Unit, onSelect: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Chat Model", style = MaterialTheme.typography.titleSmall)
-            ModelPicker(selectedModelId = selectedModelId, expanded = expanded, onExpandedChange = onExpandedChange, onSelect = onSelect)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            modifier = Modifier.size(40.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
+            )
+        ) {
+            IconButton(enabled = controlsEnabled, onClick = onOpenDrawer) {
+                Icon(
+                    Icons.Rounded.Menu,
+                    contentDescription = "Open navigation drawer",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "ZUNO",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
+                when {
+                    isStreaming -> Text("Streaming...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    !hasAccount -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Box {
+                Surface(
+                    modifier = Modifier.clickable(enabled = controlsEnabled) {
+                        onModelMenuExpandedChange(true)
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            selectedModel?.displayName ?: selectedModelId,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Choose chat model",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = modelMenuExpanded,
+                    onDismissRequest = { onModelMenuExpandedChange(false) },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                ) {
+                    ModelCapabilityRegistry.chatModels.forEach { model ->
+                        val active = model.id == selectedModelId
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    model.displayName,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            trailingIcon = if (active) {
+                                { Icon(Icons.Rounded.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
+                            } else null,
+                            onClick = { onSelectModel(model.id) },
+                            enabled = controlsEnabled
+                        )
+                    }
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.size(40.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
+            )
+        ) {
+            IconButton(enabled = controlsEnabled, onClick = onOpenSettings) {
+                Icon(
+                    Icons.Rounded.Settings,
+                    contentDescription = "Open settings",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
+                )
+            }
         }
     }
 }
 
 @Composable
 internal fun NoApiAccountCard(enabled: Boolean, onOpenSettings: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Add a Gemini API key to get started")
-            Spacer(Modifier.height(6.dp))
-            Text("Open Settings to add an API account and choose a model.", style = MaterialTheme.typography.bodySmall)
-            Button(enabled = enabled, onClick = onOpenSettings) { Text("Open Settings") }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.padding(10.dp), tint = MaterialTheme.colorScheme.secondary)
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Add a Gemini API key to get started", style = MaterialTheme.typography.titleSmall)
+                Text("Open Settings to add an API account and choose a model.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(enabled = enabled, onClick = onOpenSettings) { Text("Open Settings") }
+            }
         }
     }
 }
 
 @Composable
 internal fun InterruptedResponseCard(enabled: Boolean, onRetry: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
-                Text("The last reply was not completed. Retry the saved message without duplicating it.", style = MaterialTheme.typography.bodySmall)
+                Text("The last reply was not completed. Retry the saved message without duplicating it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(enabled = enabled, onClick = onRetry) { Text("Retry") }
         }
@@ -83,19 +236,28 @@ internal fun InterruptedResponseCard(enabled: Boolean, onRetry: () -> Unit) {
 
 @Composable
 internal fun ChatWelcomeEmptyState(modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Image(painter = painterResource(id = R.drawable.zuno_robot), contentDescription = "ZUNO AI assistant", modifier = Modifier.size(250.dp), contentScale = ContentScale.Fit)
+    Column(
+        modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.zuno_robot),
+            contentDescription = "ZUNO AI assistant",
+            modifier = Modifier.size(210.dp),
+            contentScale = ContentScale.Fit
+        )
         Spacer(Modifier.height(12.dp))
-        Text("Welcome to ZUNO", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+        Text("Welcome to ZUNO", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(6.dp))
-        Text("How can I help you today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary)
+        Text("How can I help you today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f))
     }
 }
 
 @Composable
 internal fun RetryAndPartialActionsRow(showSavePartial: Boolean, onSavePartial: () -> Unit, onRetry: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (showSavePartial) OutlinedButton(onClick = onSavePartial) { Text("Save partial") }
+        if (showSavePartial) androidx.compose.material3.OutlinedButton(onClick = onSavePartial) { Text("Save partial") }
         Button(onClick = onRetry) { Text("Retry") }
     }
 }
@@ -111,36 +273,119 @@ internal fun ChatComposer(
     canSend: Boolean, isSending: Boolean, onSendOrStop: () -> Unit
 ) {
     if (isEditing) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
-            TextButton(onClick = onCancelEdit) { Text("Cancel") }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    "Editing message · later replies will be replaced",
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onCancelEdit) { Text("Cancel") }
+            }
         }
     }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceVariant, tonalElevation = 2.dp) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box {
-                Surface(Modifier.size(42.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (canOpenTools) 1f else 0.45f)
+                ) {
                     IconButton(modifier = Modifier.fillMaxSize(), enabled = canOpenTools, onClick = { onToolsExpandedChange(true) }) {
-                        Text("＋", style = MaterialTheme.typography.titleLarge)
+                        Icon(Icons.Rounded.Add, contentDescription = "Open tools", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canOpenTools) 1f else 0.4f))
                     }
                 }
-                DropdownMenu(expanded = toolsExpanded, onDismissRequest = { onToolsExpandedChange(false) }) {
-                    DropdownMenuItem(text = { Text("Live transcription") }, enabled = canStartLiveTranscription, onClick = onLiveTranscription)
-                    DropdownMenuItem(text = { Text("Live voice") }, enabled = canStartLiveVoice, onClick = onLiveVoice)
-                    if (supportsImageInput) DropdownMenuItem(text = { Text("Add image") }, enabled = canAddImage, onClick = onAddImage)
-                    DropdownMenuItem(text = { Text("Audio to text") }, enabled = canUseAudioToText, onClick = onAudioToText)
+                DropdownMenu(
+                    expanded = toolsExpanded,
+                    onDismissRequest = { onToolsExpandedChange(false) },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Live transcription") },
+                        leadingIcon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
+                        enabled = canStartLiveTranscription,
+                        onClick = onLiveTranscription
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Live voice") },
+                        leadingIcon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
+                        enabled = canStartLiveVoice,
+                        onClick = onLiveVoice
+                    )
+                    if (supportsImageInput) DropdownMenuItem(
+                        text = { Text("Add image") },
+                        leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                        enabled = canAddImage,
+                        onClick = onAddImage
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Audio to text") },
+                        leadingIcon = { Icon(Icons.Rounded.AudioFile, contentDescription = null) },
+                        enabled = canUseAudioToText,
+                        onClick = onAudioToText
+                    )
                 }
             }
             Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 if (draft.isEmpty()) Text("Type your message...", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                BasicTextField(value = draft, onValueChange = onDraftChange, modifier = Modifier.fillMaxWidth(), enabled = canEditText, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), minLines = 1, maxLines = 5)
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canEditText,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    minLines = 1,
+                    maxLines = 5
+                )
             }
-            Surface(Modifier.size(44.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+            val sendColor = when {
+                isSending -> MaterialTheme.colorScheme.error
+                canSend -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.surfaceContainerHighest
+            }
+            val sendContentColor = when {
+                isSending -> Color.White
+                canSend -> MaterialTheme.colorScheme.onPrimary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            }
+            Surface(
+                modifier = Modifier.size(42.dp),
+                shape = CircleShape,
+                color = sendColor,
+                contentColor = sendContentColor
+            ) {
                 IconButton(modifier = Modifier.fillMaxSize(), enabled = canSend, onClick = onSendOrStop) {
-                    Text(if (isSending) "■" else "↑", style = MaterialTheme.typography.titleLarge)
+                    Icon(
+                        if (isSending) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                        contentDescription = if (isSending) "Stop response" else "Send message",
+                        modifier = Modifier.size(20.dp),
+                        tint = sendContentColor
+                    )
                 }
             }
         }
     }
-    if (isSending) Text("Streaming response...", style = MaterialTheme.typography.labelSmall)
 }
