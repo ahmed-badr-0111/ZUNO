@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.BorderStroke
@@ -129,7 +130,9 @@ internal fun MessageBubble(
     onShare: (String) -> Unit,
     onReadAloud: () -> Unit,
     onStopSpeech: () -> Unit,
-    compactUserMessages: Boolean = true
+    compactUserMessages: Boolean = true,
+    canFork: Boolean = false,
+    onFork: () -> Unit = {}
 ) {
     val isUser = message.role == "user"
     Column(
@@ -244,6 +247,12 @@ internal fun MessageBubble(
                 description = "Share message",
                 enabled = message.content.isNotBlank(),
                 onClick = { onShare(message.content) }
+            )
+            MessageActionIconButton(
+                imageVector = Icons.Rounded.CallSplit,
+                description = "Branch from here",
+                enabled = canFork,
+                onClick = onFork
             )
             if (!isUser) {
                 MessageActionIconButton(

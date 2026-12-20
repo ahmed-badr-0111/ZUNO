@@ -1047,6 +1047,76 @@ fun MyAiApp() {
         if (closeDrawer) scope.launch { drawerState.close() }
     }
 
+    fun forkConversationAt(messageId: String) {
+        val conversationId = selectedConversationId ?: return
+        scope.launch {
+            val createdClonedImages = mutableListOf<StoredGeminiImage>()
+            val clonedAttachmentsByMessageId = mutableMapOf<String, String?>()
+            try {
+                val (sourceConversation, split) = localData.getForkSource(conversationId, messageId)
+                split.persistedPrefix.forEach { msg ->
+                    val attachmentsJson = msg.attachmentsJson
+                    if (!attachmentsJson.isNullOrBlank()) {
+                        val originals = imageStore.decodeMetadata(attachmentsJson)
+                        val cloned = imageStore.cloneImages(originals)
+                        createdClonedImages += cloned
+                        clonedAttachmentsByMessageId[msg.id] = imageStore.encodeMetadata(cloned)
+                    }
+                }
+                val clonedDraftImages = split.prefillUserMessage?.attachmentsJson
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { attachmentsJson ->
+                        imageStore.cloneImages(imageStore.decodeMetadata(attachmentsJson)).also {
+                            createdClonedImages += it
+                        }
+                    }
+                    .orEmpty()
+
+                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(
+                    selectedImages,
+                    editingOriginalImageNames
+                )
+                if (split.persistedPrefix.isNotEmpty()) {
+                    val forked = localData.createForkedConversation(
+                        sourceConversation,
+                        split.persistedPrefix,
+                        clonedAttachmentsByMessageId
+                    )
+                    runCatching { imageStore.delete(discardedImages) }
+                    selectedConversationId = forked.id
+                    draft = split.prefillUserMessage?.content.orEmpty()
+                    selectedImages = clonedDraftImages
+                    editingMessageId = null
+                    editingOriginalImageNames = emptySet()
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    val toast = if (split.prefillUserMessage != null) {
+                        "Branch created · message ready to send"
+                    } else {
+                        "Branch created"
+                    }
+                    Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
+                } else {
+                    runCatching { imageStore.delete(discardedImages) }
+                    selectedConversationId = null
+                    draft = split.prefillUserMessage?.content.orEmpty()
+                    selectedImages = clonedDraftImages
+                    editingMessageId = null
+                    editingOriginalImageNames = emptySet()
+                    generationOwner.clearRetryContext()
+                    errorText = null
+                    Toast.makeText(context, "New branch ready in composer", Toast.LENGTH_SHORT).show()
+                }
+            } catch (error: Exception) {
+                if (createdClonedImages.isNotEmpty()) {
+                    runCatching { imageStore.delete(createdClonedImages) }
+                }
+                errorText = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Unable to branch conversation."
+            }
+        }
+    }
+
     fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
         generationOwner.startStreaming(
             context = context,
@@ -1672,7 +1742,11 @@ fun MyAiApp() {
                                         ttsLoadingMessageId = null
                                         ttsPlayingMessageId = null
                                     },
-                                    compactUserMessages = compactUserMessages
+                                    compactUserMessages = compactUserMessages,
+                                    canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
+                                        !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
+                                        !isLiveVoiceConnecting,
+                                    onFork = { forkConversationAt(message.id) }
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {
