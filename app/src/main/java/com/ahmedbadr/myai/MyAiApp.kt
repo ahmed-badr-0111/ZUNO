@@ -1827,9 +1827,6 @@ fun MyAiApp() {
                 }
             }
             }
-        }
-    }
-
     if (showImagePrivacyDialog) {
         PrivacyNoticeDialog(
             title = "Send images to Google Gemini?",
@@ -2049,6 +2046,8 @@ fun MyAiApp() {
                 }
             }
         )
+    }
+        }
     }
 }
 

@@ -1,22 +1,112 @@
 package com.ahmedbadr.myai
 
-import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.ahmedbadr.myai.ui.theme.MyAiTheme
+
+@Composable
+internal fun zunoOutlinedTextFieldColors(): TextFieldColors =
+    OutlinedTextFieldDefaults.colors(
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+@Composable
+internal fun ZunoDialogPrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        enabled = enabled,
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        )
+    ) { Text(text) }
+}
+
+@Composable
+internal fun ZunoDialogDestructiveButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        enabled = enabled,
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = Color.White,
+            disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+            disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
+        )
+    ) { Text(text) }
+}
+
+@Composable
+internal fun ZunoDialogCancelButton(text: String = "Cancel", enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(
+        enabled = enabled,
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        )
+    ) { Text(text) }
+}
+
+@Composable
+internal fun ZunoAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    icon: ImageVector? = null,
+    isDestructive: Boolean = false,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    text: @Composable () -> Unit
+) {
+    MyAiTheme {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconContentColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            tonalElevation = 0.dp,
+            icon = icon?.let { vec -> { Icon(imageVector = vec, contentDescription = null) } },
+            title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+            text = text,
+            confirmButton = confirmButton,
+            dismissButton = dismissButton
+        )
+    }
+}
 
 /**
  * User's global choice for whether privacy disclosures should be shown.
@@ -46,14 +136,10 @@ internal fun PrivacyNoticeDialog(
     onContinue: () -> Unit,
     darkStyle: Boolean = false
 ) {
-    AlertDialog(
+    ZunoAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (darkStyle) Color(0xFF080B12) else AlertDialogDefaults.containerColor,
-        titleContentColor = if (darkStyle) Color(0xFFEAF2FF) else AlertDialogDefaults.titleContentColor,
-        textContentColor = if (darkStyle) Color(0xFFB9CBE0) else AlertDialogDefaults.textContentColor,
-        iconContentColor = if (darkStyle) Color(0xFF38B6FF) else AlertDialogDefaults.iconContentColor,
-        shape = if (darkStyle) RoundedCornerShape(24.dp) else AlertDialogDefaults.shape,
-        title = { Text(title) },
+        title = title,
+        icon = Icons.Rounded.PrivacyTip,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(disclosure)
@@ -63,18 +149,8 @@ internal fun PrivacyNoticeDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = onContinue,
-                colors = if (darkStyle) ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF)) else ButtonDefaults.textButtonColors()
-            ) { Text("Continue") }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                colors = if (darkStyle) ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF)) else ButtonDefaults.textButtonColors()
-            ) { Text("Cancel") }
-        }
+        confirmButton = { ZunoDialogPrimaryButton("Continue", onClick = onContinue) },
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
     )
 }
 
@@ -85,36 +161,22 @@ internal fun RenameConversationDialog(
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
-    MyAiTheme {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Rename conversation") },
-            text = {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { onValueChange(it.take(500)) },
-                    singleLine = true,
-                    label = { Text("Conversation name") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-        )
-    }
+    ZunoAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "Rename conversation",
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { onValueChange(it.take(500)) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                label = { Text("Conversation name") },
+                colors = zunoOutlinedTextFieldColors()
+            )
+        },
+        confirmButton = { ZunoDialogPrimaryButton("Save", onClick = onSave) },
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
+    )
 }
 
 @Composable
@@ -122,18 +184,15 @@ internal fun DeleteConversationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    MyAiTheme {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Delete conversation?") },
-            text = { Text("This conversation and all its messages will be permanently deleted from this device.") },
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-        )
-    }
+    ZunoAlertDialog(
+        onDismissRequest = onDismiss,
+        title = "Delete conversation?",
+        icon = Icons.Rounded.DeleteOutline,
+        isDestructive = true,
+        text = { Text("This conversation and all its messages will be permanently deleted from this device.") },
+        confirmButton = { ZunoDialogDestructiveButton("Delete", onClick = onConfirm) },
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
+    )
 }
 
 @Composable
@@ -145,9 +204,11 @@ internal fun DeleteApiAccountDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
+    ZunoAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Delete API account?") },
+        title = "Delete API account?",
+        icon = Icons.Rounded.DeleteOutline,
+        isDestructive = true,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -159,16 +220,12 @@ internal fun DeleteApiAccountDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            ZunoDialogDestructiveButton(
+                if (isDeleting) "Deleting…" else "Delete account",
                 enabled = !isDeleting,
                 onClick = onConfirm
-            ) { Text(if (isDeleting) "Deleting…" else "Delete account") }
+            )
         },
-        dismissButton = {
-            TextButton(
-                enabled = !isDeleting,
-                onClick = onDismiss
-            ) { Text("Cancel") }
-        }
+        dismissButton = { ZunoDialogCancelButton(enabled = !isDeleting, onClick = onDismiss) }
     )
 }
