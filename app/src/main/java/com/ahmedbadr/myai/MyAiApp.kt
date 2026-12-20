@@ -11,40 +11,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -56,9 +41,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -1419,90 +1401,31 @@ fun MyAiApp() {
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            IconButton(
-                                enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                onClick = { scope.launch { drawerState.open() } }
-                            ) { Text("☰") }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    text = if (selectedAccountId == null) "No API account configured"
-                                        else "Ready to chat",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    onClick = { showSettings = true }
-                                ) { Text("Settings") }
-                            }
-                        }
+                        ChatTopBar(
+                            accountStatus = if (selectedAccountId == null) "No API account configured" else "Ready to chat",
+                            controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
+                                liveVoiceSession == null && !isLiveVoiceConnecting,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenSettings = { showSettings = true }
+                        )
 
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Chat Model", style = MaterialTheme.typography.titleSmall)
-                                ModelPicker(
-                                    selectedModelId = selectedModelId,
-                                    expanded = modelMenuExpanded,
-                                    onExpandedChange = { modelMenuExpanded = it },
-                                    onSelect = {
-                                        selectedModelId = it
-                                        modelMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
+                        ChatModelCard(
+                            selectedModelId = selectedModelId,
+                            expanded = modelMenuExpanded,
+                            onExpandedChange = { modelMenuExpanded = it },
+                            onSelect = { selectedModelId = it; modelMenuExpanded = false }
+                        )
 
                         if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
 
                         if (accounts.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp)) {
-                                    Text("Add a Gemini API key to get started")
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        "Open Settings to add an API account and choose a model.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Button(
-                                        enabled = !isSending,
-                                        onClick = { showSettings = true }
-                                    ) { Text("Open Settings") }
-                                }
-                            }
+                            NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
-
                         if (!isSending && interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
                         ) {
                             val interrupted = interruptedUserMessage
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "The last reply was not completed. Retry the saved message without duplicating it.",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    Button(
-                                        enabled = selectedAccountId != null && !isSending,
-                                        onClick = { retryInterruptedMessage(interrupted) }
-                                    ) { Text("Retry") }
-                                }
-                            }
+                            InterruptedResponseCard(enabled = selectedAccountId != null && !isSending, onRetry = { retryInterruptedMessage(interrupted) })
                         }
 
                         val previousUserMessages = remember(messages) {
@@ -1515,30 +1438,7 @@ fun MyAiApp() {
                         ) {
                             if (messages.isEmpty() && selectedConversationId == null && streamingText.isEmpty()) {
                                 item(key = "zuno-welcome") {
-                                    Column(
-                                        modifier = Modifier.fillParentMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.zuno_robot),
-                                            contentDescription = "ZUNO AI assistant",
-                                            modifier = Modifier.size(250.dp),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = "Welcome to ZUNO",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = "How can I help you today?",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                    }
+                                    ChatWelcomeEmptyState(modifier = Modifier.fillParentMaxSize())
                                 }
                             }
                             itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
@@ -1610,19 +1510,11 @@ fun MyAiApp() {
 
                         ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (streamingText.isNotBlank() && !partialSaved) {
-                                    OutlinedButton(onClick = {
-                                        generationOwner.savePartialResponse()
-                                    }) { Text("Save partial") }
-                                }
-                                Button(onClick = {
-                                    retryContext?.let { startStreaming(it, retry = true) }
-                                }) { Text("Retry") }
-                            }
+                            RetryAndPartialActionsRow(
+                                showSavePartial = streamingText.isNotBlank() && !partialSaved,
+                                onSavePartial = { generationOwner.savePartialResponse() },
+                                onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
+                            )
                         }
 
                         generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -1725,162 +1617,40 @@ fun MyAiApp() {
                             },
                             onDiscard = { transcriptionResult = null; transcriptionFileName = null }
                         )
-                        if (editingMessageId != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = {
-                                    val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                    scope.launch { imageStore.delete(discardedImages) }
-                                    editingMessageId = null
-                                    editingOriginalImageNames = emptySet()
-                                    draft = ""
-                                    selectedImages = emptyList()
-                                }) { Text("Cancel") }
+                        ChatComposer(
+                            isEditing = editingMessageId != null,
+                            onCancelEdit = {
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
+                                editingMessageId = null
+                                editingOriginalImageNames = emptySet()
+                                draft = ""
+                                selectedImages = emptyList()
+                            },
+                            toolsExpanded = composerToolsExpanded,
+                            onToolsExpandedChange = { composerToolsExpanded = it },
+                            canOpenTools = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canStartLiveTranscription = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            canStartLiveVoice = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            supportsImageInput = selectedCapability.inputTypes.contains("image"),
+                            canAddImage = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
+                            canUseAudioToText = !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            onLiveTranscription = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true },
+                            onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
+                            onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
+                            onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            canEditText = !isSending && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canSend = if (isSending) true else (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null && currentModelSettings != null && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            isSending = isSending,
+                            onSendOrStop = {
+                                if (isSending) generationOwner.cancelGeneration()
+                                else if (selectedImages.isNotEmpty()) {
+                                    if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
+                                } else startSendingDraft()
                             }
-                        }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            tonalElevation = 2.dp
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Box {
-                                    Surface(
-                                        modifier = Modifier.size(42.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface
-                                    ) {
-                                        IconButton(
-                                            modifier = Modifier.fillMaxSize(),
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { composerToolsExpanded = true }
-                                        ) {
-                                            Text("＋", style = MaterialTheme.typography.titleLarge)
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = composerToolsExpanded,
-                                        onDismissRequest = { composerToolsExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Live transcription") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Live voice") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
-                                            }
-                                        )
-                                        if (selectedCapability.inputTypes.contains("image")) {
-                                            DropdownMenuItem(
-                                                text = { Text("Add image") },
-                                                enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                    liveSession == null && liveVoiceSession == null &&
-                                                    !isLiveVoiceConnecting &&
-                                                    selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
-                                                onClick = {
-                                                    composerToolsExpanded = false
-                                                    imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                                                }
-                                            )
-                                        }
-                                        DropdownMenuItem(
-                                            text = { Text("Audio to text") },
-                                            enabled = !isTranscribing && !isAnalyzingAudio && liveSession == null &&
-                                                liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                audioPicker.launch(arrayOf("audio/*"))
-                                            }
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 5.dp, vertical = 8.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
-                                ) {
-                                    if (draft.isEmpty()) {
-                                        Text(
-                                            "Type your message...",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = draft,
-                                        onValueChange = { draft = it },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isSending && !isTranscribing &&
-                                            liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        minLines = 1,
-                                        maxLines = 5
-                                    )
-                                }
-                                Surface(
-                                    modifier = Modifier.size(44.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    IconButton(
-                                        modifier = Modifier.fillMaxSize(),
-                                        enabled = if (isSending) true else
-                                            (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null &&
-                                            currentModelSettings != null && !isTranscribing && !isAnalyzingAudio &&
-                                            liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                            !isLiveVoiceConnecting,
-                                        onClick = {
-                                            if (isSending) {
-                                                generationOwner.cancelGeneration()
-                                            } else if (selectedImages.isNotEmpty()) {
-                                                if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
-                                            } else {
-                                                startSendingDraft()
-                                            }
-                                        }
-                                    ) {
-                                        Text(
-                                            if (isSending) "■" else "↑",
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (isSending) {
-                            Text("Streaming response...", style = MaterialTheme.typography.labelSmall)
-                        }
+                        )
                     }
                 }
             }
