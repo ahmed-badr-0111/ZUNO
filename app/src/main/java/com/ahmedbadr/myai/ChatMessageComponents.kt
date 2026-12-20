@@ -2,17 +2,19 @@ package com.ahmedbadr.myai
 
 import androidx.compose.runtime.getValue
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
@@ -20,6 +22,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.BorderStroke
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.PlainTooltip
@@ -45,10 +49,11 @@ import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.Alignment
 
 @Composable
 internal fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val targetSizePx = (76f * LocalDensity.current.density).toInt().coerceAtLeast(1)
+    val targetSizePx = (104f * LocalDensity.current.density).toInt().coerceAtLeast(1)
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -72,10 +77,16 @@ internal fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiIma
         }
     }
     bitmap?.let {
+        val thumbnailShape = RoundedCornerShape(12.dp)
         Image(
             bitmap = it.asImageBitmap(),
             contentDescription = image.displayName,
-            modifier = Modifier.size(76.dp).clip(MaterialTheme.shapes.small),
+            modifier = Modifier.size(104.dp)
+                .clip(thumbnailShape)
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    thumbnailShape
+                ),
             contentScale = ContentScale.Crop
         )
     }
@@ -98,16 +109,30 @@ internal fun MessageBubble(
     onStopSpeech: () -> Unit
 ) {
     val isUser = message.role == "user"
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Surface(
+            modifier = Modifier.widthIn(max = if (isUser) 310.dp else 340.dp),
             color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
+                else MaterialTheme.colorScheme.surfaceContainer,
+            shape = if (isUser) RoundedCornerShape(
+                topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp
+            ) else RoundedCornerShape(
+                topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp
+            ),
+            border = if (isUser) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+            } else {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            }
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 if (!message.attachmentsJson.isNullOrBlank()) {
                     val images = remember(message.attachmentsJson) {
                         runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
@@ -119,50 +144,51 @@ internal fun MessageBubble(
                 if (message.content.isNotBlank()) {
                     MarkdownMessage(message.content)
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.ContentCopy,
-                        description = "Copy message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onCopy(message.content) }
-                    )
-                    if (isUser && canEdit) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Edit,
-                            description = "Edit message",
-                            onClick = onEdit
-                        )
-                    }
-                    if (!isUser && canRegenerate) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Refresh,
-                            description = "Regenerate response",
-                            onClick = onRegenerate
-                        )
-                    }
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.Share,
-                        description = "Share message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onShare(message.content) }
-                    )
-                    if (!isUser) {
-                        MessageActionIconButton(
-                            imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop else Icons.Filled.VolumeUp,
-                            description = when {
-                                isGeneratingSpeech -> "Stop speech generation"
-                                isPlayingSpeech -> "Stop reading"
-                                else -> "Read aloud"
-                            },
-                            enabled = canSpeak || isGeneratingSpeech || isPlayingSpeech,
-                            onClick = if (isPlayingSpeech || isGeneratingSpeech) onStopSpeech else onReadAloud
-                        )
-                    }
-                }
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MessageActionIconButton(
+                imageVector = Icons.Filled.ContentCopy,
+                description = "Copy message",
+                enabled = message.content.isNotBlank(),
+                onClick = { onCopy(message.content) }
+            )
+            if (isUser && canEdit) {
+                MessageActionIconButton(
+                    imageVector = Icons.Filled.Edit,
+                    description = "Edit message",
+                    onClick = onEdit
+                )
+            }
+            if (!isUser && canRegenerate) {
+                MessageActionIconButton(
+                    imageVector = Icons.Filled.Refresh,
+                    description = "Regenerate response",
+                    onClick = onRegenerate
+                )
+            }
+            MessageActionIconButton(
+                imageVector = Icons.Filled.Share,
+                description = "Share message",
+                enabled = message.content.isNotBlank(),
+                onClick = { onShare(message.content) }
+            )
+            if (!isUser) {
+                MessageActionIconButton(
+                    imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop else Icons.Filled.VolumeUp,
+                    description = when {
+                        isGeneratingSpeech -> "Stop speech generation"
+                        isPlayingSpeech -> "Stop reading"
+                        else -> "Read aloud"
+                    },
+                    enabled = canSpeak || isGeneratingSpeech || isPlayingSpeech,
+                    selected = isPlayingSpeech || isGeneratingSpeech,
+                    onClick = if (isPlayingSpeech || isGeneratingSpeech) onStopSpeech else onReadAloud
+                )
             }
         }
     }
@@ -170,20 +196,38 @@ internal fun MessageBubble(
 
 @Composable
 internal fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start
-    ) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
+            modifier = Modifier.widthIn(max = 340.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(
+                topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = when { isStreaming -> "Gemini is responding..."; isSaved -> "Partial response saved"; else -> "Partial response (not saved)" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isStreaming) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = when {
+                            isStreaming -> "Gemini is responding..."
+                            isSaved -> "Partial response saved"
+                            else -> "Partial response (not saved)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isStreaming) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 MarkdownMessage(text)
             }
         }
@@ -204,17 +248,21 @@ private fun MessageActionIconButton(
         tooltip = { PlainTooltip { Text(description) } },
         state = rememberTooltipState()
     ) {
-        IconButton(onClick = onClick, enabled = enabled) {
+        IconButton(
+            modifier = Modifier.size(34.dp),
+            onClick = onClick,
+            enabled = enabled
+        ) {
             Icon(
                 imageVector = imageVector,
                 contentDescription = description,
+                modifier = Modifier.size(17.dp),
                 tint = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.78f else 0.32f)
             )
         }
     }
 }
-
 
 internal fun calculateThumbnailInSampleSize(
     width: Int,
