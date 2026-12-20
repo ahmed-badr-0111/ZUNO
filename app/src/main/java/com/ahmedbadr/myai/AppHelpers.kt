@@ -60,6 +60,23 @@ internal suspend fun <T> runPooledApiRequest(
     accountRepository: SecureApiAccountRepository,
     usageTracker: ModelUsageTracker,
     request: suspend (ByteArray, () -> Unit) -> T
+): Pair<T, String> = runPooledApiRequestWithUsage(
+    pool = pool,
+    accounts = accounts,
+    preferredAccountId = preferredAccountId,
+    modelId = modelId,
+    accountRepository = accountRepository,
+    usageTracker = usageTracker
+) { apiKey, onRequest, _ -> request(apiKey, onRequest) }
+
+internal suspend fun <T> runPooledApiRequestWithUsage(
+    pool: SmartApiPool,
+    accounts: List<ApiAccountEntity>,
+    preferredAccountId: String?,
+    modelId: String,
+    accountRepository: SecureApiAccountRepository,
+    usageTracker: ModelUsageTracker,
+    request: suspend (ByteArray, () -> Unit, (Int) -> Unit) -> T
 ): Pair<T, String> {
     val candidates = pool.candidates(accounts, modelId, preferredAccountId)
     if (candidates.isEmpty()) {
@@ -84,9 +101,12 @@ internal suspend fun <T> runPooledApiRequest(
                 requestRecorded = true
             }
         }
+        val onTokenUsage: (Int) -> Unit = { tokens ->
+            if (tokens > 0) usageTracker.recordTokenUsage(account.id, modelId, tokens)
+        }
         try {
             pool.recordAttempt(account.id, modelId)
-            val result = request(apiKey, onRequest)
+            val result = request(apiKey, onRequest, onTokenUsage)
             pool.recordSuccess(account.id, modelId)
             return result to account.id
         } catch (cancelled: CancellationException) {
