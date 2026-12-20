@@ -86,6 +86,7 @@ class GeminiLiveVoiceClient(
         const val SESSION_LIMIT_MS = 9 * 60 * 1_000L + 30_000L
         const val SETUP_TIMEOUT_MS = 15_000L
         const val OUTPUT_FRAME_BYTES = OUTPUT_SAMPLE_RATE * 2 * CHUNK_MILLIS / 1_000
+        const val OUTPUT_TRACK_BUFFER_FRAMES = 4
         const val PLAYBACK_QUEUE_CAPACITY = 3_000
 
         internal fun isBluetoothCommunicationDeviceType(type: Int): Boolean =
@@ -498,7 +499,13 @@ class LiveVoiceSession internal constructor(
                                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                                 .build()
                         )
-                        .setBufferSizeInBytes(maxOf(outputMin, GeminiLiveVoiceClient.OUTPUT_SAMPLE_RATE * 2 / 2))
+                        .setBufferSizeInBytes(
+                            maxOf(
+                                outputMin,
+                                GeminiLiveVoiceClient.OUTPUT_FRAME_BYTES *
+                                    GeminiLiveVoiceClient.OUTPUT_TRACK_BUFFER_FRAMES
+                            )
+                        )
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .build()
                     if (track.state != AudioTrack.STATE_INITIALIZED) {
@@ -606,14 +613,31 @@ class LiveVoiceSession internal constructor(
                     while (offset < chunk.size && !audioLifecycle.isStopped() &&
                         queued.generation == playbackGeneration.get()
                     ) {
-                        val written = try {
-                            track.write(chunk, offset, chunk.size - offset, AudioTrack.WRITE_BLOCKING)
-                        } catch (error: Exception) {
-                            if (audioLifecycle.isStopped() || queued.generation != playbackGeneration.get()) break
-                            throw error
+                        val written = synchronized(audioLock) {
+                            if (audioLifecycle.isStopped() ||
+                                queued.generation != playbackGeneration.get()
+                            ) {
+                                null
+                            } else {
+                                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                                    track.play()
+                                }
+                                track.write(
+                                    chunk,
+                                    offset,
+                                    chunk.size - offset,
+                                    AudioTrack.WRITE_NON_BLOCKING
+                                )
+                            }
                         }
-                        if (queued.generation != playbackGeneration.get()) break
-                        if (written <= 0) throw IOException("Speaker playback failed ($written).")
+                        if (written == null || audioLifecycle.isStopped() ||
+                            queued.generation != playbackGeneration.get()
+                        ) break
+                        if (written < 0) throw IOException("Speaker playback failed ($written).")
+                        if (written == 0) {
+                            delay(10)
+                            continue
+                        }
                         offset += written
                     }
                 } finally {
@@ -660,7 +684,6 @@ class LiveVoiceSession internal constructor(
             runCatching {
                 player?.pause()
                 player?.flush()
-                player?.play()
             }
         }
         setStatus(if (muted.get()) VoiceStatus.MUTED else VoiceStatus.LISTENING)

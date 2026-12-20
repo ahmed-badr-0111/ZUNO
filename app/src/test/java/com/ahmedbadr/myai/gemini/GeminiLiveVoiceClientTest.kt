@@ -29,10 +29,12 @@ class GeminiLiveVoiceClientTest {
         assertEquals(1, setup.getJSONObject("generationConfig").getJSONArray("responseModalities").length())
         assertTrue(setup.has("inputAudioTranscription"))
         assertTrue(setup.has("outputAudioTranscription"))
+        val realtimeInputConfig = setup.getJSONObject("realtimeInputConfig")
         assertEquals(
             "START_OF_ACTIVITY_INTERRUPTS",
-            setup.getJSONObject("realtimeInputConfig").getString("activityHandling")
+            realtimeInputConfig.getString("activityHandling")
         )
+        assertFalse(realtimeInputConfig.has("automaticActivityDetection"))
         assertFalse(setup.has("tools"))
         assertFalse(setup.has("thinkingConfig"))
     }
@@ -43,6 +45,21 @@ class GeminiLiveVoiceClientTest {
         assertTrue(url.startsWith("https://generativelanguage.googleapis.com/ws/"))
         assertTrue(url.contains("key=key%20with%2Bsymbols"))
         assertFalse(url.contains("key with+symbols"))
+    }
+
+    @Test
+    fun outputTrackBufferProvidesOneHundredSixtyMillisecondsOfHeadroom() {
+        assertEquals(4, GeminiLiveVoiceClient.OUTPUT_TRACK_BUFFER_FRAMES)
+        assertEquals(
+            160,
+            GeminiLiveVoiceClient.OUTPUT_TRACK_BUFFER_FRAMES *
+                GeminiLiveVoiceClient.CHUNK_MILLIS
+        )
+        assertEquals(
+            7_680,
+            GeminiLiveVoiceClient.OUTPUT_FRAME_BYTES *
+                GeminiLiveVoiceClient.OUTPUT_TRACK_BUFFER_FRAMES
+        )
     }
 
     @Test
