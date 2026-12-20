@@ -1047,6 +1047,51 @@ fun MyAiApp() {
         if (closeDrawer) scope.launch { drawerState.close() }
     }
 
+    fun forkConversationAt(messageId: String) {
+        val conversationId = selectedConversationId ?: return
+        scope.launch {
+            val createdClonedImages = mutableListOf<StoredGeminiImage>()
+            val clonedAttachmentsByMessageId = mutableMapOf<String, String?>()
+            try {
+                val (sourceConversation, prefixMessages) =
+                    localData.getMessagesUpTo(conversationId, messageId)
+                prefixMessages.forEach { msg ->
+                    val attachmentsJson = msg.attachmentsJson
+                    if (!attachmentsJson.isNullOrBlank()) {
+                        val originals = imageStore.decodeMetadata(attachmentsJson)
+                        val cloned = imageStore.cloneImages(originals)
+                        createdClonedImages += cloned
+                        clonedAttachmentsByMessageId[msg.id] = imageStore.encodeMetadata(cloned)
+                    }
+                }
+                val forked = localData.createForkedConversation(
+                    sourceConversation,
+                    prefixMessages,
+                    clonedAttachmentsByMessageId
+                )
+                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(
+                    selectedImages,
+                    editingOriginalImageNames
+                )
+                runCatching { imageStore.delete(discardedImages) }
+                selectedConversationId = forked.id
+                draft = ""
+                selectedImages = emptyList()
+                editingMessageId = null
+                editingOriginalImageNames = emptySet()
+                generationOwner.clearRetryContext()
+                errorText = null
+                Toast.makeText(context, "Branch created", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                if (createdClonedImages.isNotEmpty()) {
+                    runCatching { imageStore.delete(createdClonedImages) }
+                }
+                errorText = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Unable to branch conversation."
+            }
+        }
+    }
+
     fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
         generationOwner.startStreaming(
             context = context,
@@ -1672,7 +1717,11 @@ fun MyAiApp() {
                                         ttsLoadingMessageId = null
                                         ttsPlayingMessageId = null
                                     },
-                                    compactUserMessages = compactUserMessages
+                                    compactUserMessages = compactUserMessages,
+                                    canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
+                                        !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
+                                        !isLiveVoiceConnecting,
+                                    onFork = { forkConversationAt(message.id) }
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {
