@@ -8,6 +8,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Close
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -112,8 +114,8 @@ fun MemoryManagerPanel(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(memory.title, style = MaterialTheme.typography.titleSmall, textDirection = TextDirection.Content)
-                        Text(memory.content, style = MaterialTheme.typography.bodyMedium, textDirection = TextDirection.Content)
+                        Text(memory.title, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Content))
+                        Text(memory.content, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Text(memory.category, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                         }
@@ -123,7 +125,7 @@ fun MemoryManagerPanel(
                                 Spacer(Modifier.width(4.dp))
                                 Text("Save")
                             }
-                            TextButton(onClick = { onReject(memory.id) }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                            TextButton(onClick = { onReject(memory.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
                                 Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Dismiss")
@@ -143,18 +145,18 @@ fun MemoryManagerPanel(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(memory.title, style = MaterialTheme.typography.titleSmall, textDirection = TextDirection.Content)
-                    Text(memory.content, style = MaterialTheme.typography.bodyMedium, textDirection = TextDirection.Content)
+                    Text(memory.title, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Content))
+                    Text(memory.content, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
                     Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(memory.category, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { title = memory.title; content = memory.content; editing = memory }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
+                        TextButton(onClick = { title = memory.title; content = memory.content; editing = memory }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
                             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Edit")
                         }
-                        TextButton(onClick = { onDelete(memory.id) }, colors = androidx.compose.material3.TextButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        TextButton(onClick = { onDelete(memory.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Delete")
