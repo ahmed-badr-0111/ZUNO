@@ -186,4 +186,60 @@ class SmartApiPoolTest {
         assertEquals(0L, fixture.pool.blockedUntil(removed.id, "model-a"))
         assertTrue(fixture.pool.blockedUntil(retained.id, "model-a") > fixture.nowMillis)
     }
+    @Test
+    fun clearCooldownsClearsModelAndAccountWideBlocks() {
+        val fixture = Fixture()
+        val account = fixture.account("account-a")
+        fixture.pool.recordFailure(account.id, "daily-model", 429, isDailyQuotaExceeded = true)
+        fixture.pool.recordFailure(account.id, "chat-model", 400, isInvalidApiKey = true)
+
+        assertTrue(fixture.pool.clearCooldowns(account.id))
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(account.id, "daily-model").state)
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(account.id, "chat-model").state)
+        assertEquals(0L, fixture.pool.blockedUntil(account.id, "daily-model"))
+        assertEquals(0L, fixture.pool.blockedUntil(account.id, "chat-model"))
+    }
+
+    @Test
+    fun clearCooldownsPreservesHistoricalSuccessAndFailureCounters() {
+        val fixture = Fixture()
+        val account = fixture.account("account-a")
+        fixture.pool.recordSuccess(account.id, "chat-model")
+        fixture.pool.recordSuccess(account.id, "chat-model")
+        fixture.pool.recordFailure(account.id, "chat-model", 429)
+        val before = fixture.pool.snapshot(account.id, "chat-model")
+
+        assertTrue(fixture.pool.clearCooldowns(account.id))
+        val after = fixture.pool.snapshot(account.id, "chat-model")
+        assertEquals(before.successes, after.successes)
+        assertEquals(before.failures, after.failures)
+        assertEquals(2, after.successes)
+        assertEquals(1, after.failures)
+    }
+
+    @Test
+    fun clearCooldownsDoesNotAffectAnotherAccount() {
+        val fixture = Fixture()
+        val target = fixture.account("target")
+        val other = fixture.account("other")
+        fixture.pool.recordFailure(target.id, "chat-model", 429)
+        fixture.pool.recordFailure(other.id, "chat-model", 429)
+        val otherBlockedUntil = fixture.pool.blockedUntil(other.id, "chat-model")
+
+        assertTrue(fixture.pool.clearCooldowns(target.id))
+        assertEquals(0L, fixture.pool.blockedUntil(target.id, "chat-model"))
+        assertEquals(otherBlockedUntil, fixture.pool.blockedUntil(other.id, "chat-model"))
+        assertEquals(ApiPoolAccountStatus.RATE_LIMITED, fixture.pool.snapshot(other.id, "chat-model").state)
+    }
+
+    @Test
+    fun clearCooldownsReturnsFalseWhenNoBlocksExist() {
+        val fixture = Fixture()
+        val account = fixture.account("account-a")
+        fixture.pool.recordSuccess(account.id, "chat-model")
+
+        assertFalse(fixture.pool.clearCooldowns(account.id))
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(account.id, "chat-model").state)
+    }
+
 }
