@@ -207,6 +207,33 @@ class SmartApiPool internal constructor(
         }
     }
 
+    fun clearCooldowns(accountId: String): Boolean {
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            var modified = false
+            val keys = accountScopedPreferenceKeys(store.allKeys(), "state_", accountId)
+            keys.forEach { key ->
+                val raw = store.getString(key)?.takeIf { it.isNotBlank() } ?: return@forEach
+                val state = runCatching { JSONObject(raw) }.getOrNull() ?: return@forEach
+                val isAccountScope = key == stateKey(accountId, ACCOUNT_SCOPE)
+                val hasCooldownOrLock = state.optLong("blockedUntil", 0L) > 0L ||
+                    state.optInt("consecutive429s", 0) > 0 ||
+                    state.optBoolean("dailyQuotaExhausted", false) ||
+                    state.optBoolean("invalidApiKey", false) ||
+                    (isAccountScope && state.optInt("lastStatus", 0) != 0)
+                if (!hasCooldownOrLock) return@forEach
+
+                state.remove("blockedUntil")
+                state.remove("invalidApiKey")
+                state.put("consecutive429s", 0)
+                state.put("dailyQuotaExhausted", false)
+                if (isAccountScope) state.put("lastStatus", 0)
+                store.putString(key, state.toString())
+                modified = true
+            }
+            return modified
+        }
+    }
+
     fun status(accountId: String, modelId: String): String =
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
             statusState(accountId, modelId).second
