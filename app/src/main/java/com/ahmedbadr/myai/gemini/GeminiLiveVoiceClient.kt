@@ -93,6 +93,15 @@ class GeminiLiveVoiceClient(
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     type == AudioDeviceInfo.TYPE_BLE_HEADSET)
 
+        internal fun audioRoutingPriority(type: Int): Int = when {
+            isBluetoothCommunicationDeviceType(type) -> 3
+            type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                type == AudioDeviceInfo.TYPE_USB_HEADSET -> 2
+            type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 1
+            else -> 0
+        }
+
         internal fun splitPlaybackPcm(pcm: ByteArray): List<ByteArray> {
             val alignedSize = pcm.size - (pcm.size % 2)
             if (alignedSize == 0) return emptyList()
@@ -312,6 +321,7 @@ class LiveVoiceSession internal constructor(
     private val audioLock = Any()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var previousAudioMode: Int? = null
+    private var previousSpeakerphoneOn: Boolean? = null
     private val audioDeviceCallbackRegistered = AtomicBoolean(false)
     private var communicationDeviceSelected = false
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -738,7 +748,7 @@ class LiveVoiceSession internal constructor(
     }
 
     private fun updateCommunicationRouteAsync() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || audioLifecycle.isStopped()) return
+        if (audioLifecycle.isStopped()) return
         scope.launch {
             audioLifecycle.withActiveLock {
                 if (!audioLifecycle.isStopped()) {
@@ -749,29 +759,63 @@ class LiveVoiceSession internal constructor(
     }
 
     private fun updateCommunicationRoute() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val availableSinks = audioManager.availableCommunicationDevices.filter { it.isSink }
+            val target = availableSinks
+                .filter { GeminiLiveVoiceClient.audioRoutingPriority(it.type) >= 2 }
+                .maxByOrNull { GeminiLiveVoiceClient.audioRoutingPriority(it.type) }
 
-        val current = audioManager.communicationDevice
-        val currentType = current?.type
-        val currentIsSystemDefault = currentType == null ||
-            currentType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-            currentType == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ||
-            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(currentType)
+            if (target != null) {
+                if (audioManager.communicationDevice?.id != target.id) {
+                    communicationDeviceSelected = audioManager.setCommunicationDevice(target)
+                } else {
+                    communicationDeviceSelected = true
+                }
+                return
+            }
 
-        // Prefer a connected Bluetooth communication headset only when Android
-        // is currently using its built-in route; preserve an already selected
-        // wired/other external route.
-        if (!currentIsSystemDefault) return
+            val hasWiredOutput = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            if (hasWiredOutput) {
+                if (communicationDeviceSelected) {
+                    audioManager.clearCommunicationDevice()
+                    communicationDeviceSelected = false
+                }
+                return
+            }
 
-        val bluetoothDevice = audioManager.availableCommunicationDevices.firstOrNull {
-            it.isSink && GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(it.type)
+            val speaker = availableSinks.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }
+            if (speaker != null) {
+                if (audioManager.communicationDevice?.id != speaker.id) {
+                    communicationDeviceSelected = audioManager.setCommunicationDevice(speaker)
+                } else {
+                    communicationDeviceSelected = true
+                }
+            } else if (communicationDeviceSelected) {
+                audioManager.clearCommunicationDevice()
+                communicationDeviceSelected = false
+            }
+            return
         }
-        if (bluetoothDevice != null) {
-            communicationDeviceSelected = audioManager.setCommunicationDevice(bluetoothDevice)
-        } else if (communicationDeviceSelected) {
-            audioManager.clearCommunicationDevice()
-            communicationDeviceSelected = false
+
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val hasExternalHeadset = outputs.any {
+            GeminiLiveVoiceClient.isBluetoothCommunicationDeviceType(it.type) ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
         }
+        if (previousSpeakerphoneOn == null) {
+            @Suppress("DEPRECATION")
+            previousSpeakerphoneOn = audioManager.isSpeakerphoneOn
+        }
+        @Suppress("DEPRECATION")
+        audioManager.isSpeakerphoneOn = !hasExternalHeadset
     }
 
     private suspend fun cleanupAudioResources() {
@@ -803,10 +847,18 @@ class LiveVoiceSession internal constructor(
         if (audioDeviceCallbackRegistered.compareAndSet(true, false)) {
             runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceSelected) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }
             communicationDeviceSelected = false
+        } else {
+            previousSpeakerphoneOn?.let { speakerphoneOn ->
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = speakerphoneOn
+                }
+            }
         }
+        previousSpeakerphoneOn = null
         runCatching {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusListener)

@@ -226,6 +226,38 @@ class GeminiLiveVoiceClientTest {
     }
 
     @Test
+    fun audioRoutingPriorityIsBluetoothThenWiredUsbThenSpeakerThenNone() {
+        assertEquals(
+            3,
+            GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        )
+        assertEquals(
+            2,
+            GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        )
+        assertEquals(
+            2,
+            GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        )
+        assertEquals(
+            2,
+            GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_USB_HEADSET)
+        )
+        assertEquals(
+            1,
+            GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        )
+        assertEquals(0, GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE))
+        assertEquals(0, GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_UNKNOWN))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertEquals(
+                3,
+                GeminiLiveVoiceClient.audioRoutingPriority(AudioDeviceInfo.TYPE_BLE_HEADSET)
+            )
+        }
+    }
+
+    @Test
     fun audioRestorationIsSkippedBeforeConfigurationAndConsumedOnlyOnce() {
         val lifecycle = LiveVoiceAudioLifecycle()
         assertFalse(lifecycle.consumeAudioConfigured())
