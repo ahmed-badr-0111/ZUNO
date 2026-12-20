@@ -1015,6 +1015,8 @@ fun MyAiApp() {
                                     transcriptionResult = transcript
                                     transcriptionFileName = file.name
                                     selectedAudioFile = null
+                                } catch (error: CancellationException) {
+                                    throw error
                                 } catch (error: Exception) {
                                     transcriptionError = when (error) {
                                         is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {

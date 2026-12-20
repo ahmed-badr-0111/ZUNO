@@ -137,7 +137,7 @@ internal class GenerationViewModel(
             var actualAccountId = context.accountId
             try {
                 val memoryContext = if (memoryEnabled) {
-                    localData.activeMemories().joinToString("\\n") { "- ${it.title}: ${it.content}" }
+                    localData.activeMemories().joinToString("\n") { "- ${it.title}: ${it.content}" }
                 } else ""
                 val stream = if (retry) {
                     chatRepository.retryLastMessage(
