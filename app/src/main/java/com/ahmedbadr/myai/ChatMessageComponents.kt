@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
@@ -52,8 +53,13 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 
 @Composable
-internal fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val targetSizePx = (104f * LocalDensity.current.density).toInt().coerceAtLeast(1)
+internal fun ImageAttachmentThumbnail(
+    image: StoredGeminiImage,
+    store: GeminiImageAttachmentStore,
+    size: Dp = 104.dp,
+    cornerRadius: Dp = 12.dp
+) {
+    val targetSizePx = (size.value * LocalDensity.current.density).toInt().coerceAtLeast(1)
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -77,11 +83,11 @@ internal fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiIma
         }
     }
     bitmap?.let {
-        val thumbnailShape = RoundedCornerShape(12.dp)
+        val thumbnailShape = RoundedCornerShape(cornerRadius)
         Image(
             bitmap = it.asImageBitmap(),
             contentDescription = image.displayName,
-            modifier = Modifier.size(104.dp)
+            modifier = Modifier.size(size)
                 .clip(thumbnailShape)
                 .border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
