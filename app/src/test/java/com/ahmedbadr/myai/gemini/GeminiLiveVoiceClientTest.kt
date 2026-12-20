@@ -34,11 +34,7 @@ class GeminiLiveVoiceClientTest {
             "START_OF_ACTIVITY_INTERRUPTS",
             realtimeInputConfig.getString("activityHandling")
         )
-        assertEquals(
-            "START_SENSITIVITY_HIGH",
-            realtimeInputConfig.getJSONObject("automaticActivityDetection")
-                .getString("startOfSpeechSensitivity")
-        )
+        assertFalse(realtimeInputConfig.has("automaticActivityDetection"))
         assertFalse(setup.has("tools"))
         assertFalse(setup.has("thinkingConfig"))
     }
