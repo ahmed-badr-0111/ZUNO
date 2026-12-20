@@ -1,19 +1,51 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
@@ -38,20 +70,56 @@ data class LiveVoiceLaunchState(
 }
 
 @Composable
+private fun ZunoPanelCard(
+    highlighted: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            1.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
 internal fun SelectedImagesPanel(
     selectedImages: List<StoredGeminiImage>,
     imageStore: GeminiImageAttachmentStore,
     onRemoveImage: (Int, StoredGeminiImage) -> Unit
 ) {
     if (selectedImages.isNotEmpty()) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Images to send", style = MaterialTheme.typography.titleSmall)
-                selectedImages.forEachIndexed { index, image ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ImageAttachmentThumbnail(image, imageStore)
-                        Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
-                        TextButton(onClick = { onRemoveImage(index, image) }) { Text("Remove") }
+        ZunoPanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Images to send (${selectedImages.size})", style = MaterialTheme.typography.titleSmall)
+            }
+            selectedImages.forEachIndexed { index, image ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ImageAttachmentThumbnail(image, imageStore, size = 56.dp, cornerRadius = 10.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(image.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(formatBytes(image.sizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(
+                        modifier = Modifier.size(34.dp),
+                        onClick = { onRemoveImage(index, image) }
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove image", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -78,42 +146,110 @@ internal fun SelectedAudioPanel(
     onAddAnalysisToChat: (String) -> Unit,
     onDiscardAnalysis: () -> Unit
 ) {
+    val audioBusy = isTranscribing || isAnalyzingAudio
+    val audioStatus = if (isTranscribing) {
+        "Uploading audio and transcribing with Gemini Transcribe 1..."
+    } else {
+        "Uploading audio and analyzing with Gemini 3.5 Flash-Lite..."
+    }
     if (selectedAudioFile != null) {
         val audioFile = selectedAudioFile
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Selected audio: " + audioFile.name, style = MaterialTheme.typography.bodyMedium)
-                Text(formatBytes(audioFile.size) + " · " + audioFile.mimeType + " · up to 8 hours", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = audioInstruction,
-                    onValueChange = { onAudioInstructionChange(it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isAnalyzingAudio && !isTranscribing && !hasLiveVoiceSession && !isLiveVoiceConnecting,
-                    label = { Text("What should ZUNO do with this audio?") },
-                    supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
-                    maxLines = 3
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = hasSelectedAccount && !isTranscribing && !isAnalyzingAudio && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting,
-                        onClick = onTranscribe) { Text("Transcribe") }
-                    Button(enabled = hasSelectedAccount && !isTranscribing && !isAnalyzingAudio && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                        onClick = onAnalyze) { Text("Analyze audio") }
-                    TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = onRemoveAudio) { Text("Remove") }
+        ZunoPanelCard(highlighted = audioBusy) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(audioFile.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${formatBytes(audioFile.size)} · ${audioFile.mimeType} · up to 8 hours",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    modifier = Modifier.size(34.dp),
+                    enabled = !audioBusy,
+                    onClick = onRemoveAudio
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Remove audio", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            OutlinedTextField(
+                value = audioInstruction,
+                onValueChange = { onAudioInstructionChange(it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS)) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isAnalyzingAudio && !isTranscribing && !hasLiveVoiceSession && !isLiveVoiceConnecting,
+                shape = RoundedCornerShape(14.dp),
+                colors = zunoOutlinedTextFieldColors(),
+                label = { Text("What should ZUNO do with this audio?") },
+                supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
+                maxLines = 3
+            )
+            if (audioBusy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                    Text(audioStatus, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = hasSelectedAccount && !audioBusy && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting,
+                    onClick = onTranscribe
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Transcribe")
+                }
+                FilledTonalButton(
+                    enabled = hasSelectedAccount && !audioBusy && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
+                    onClick = onAnalyze,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Analyze audio")
                 }
             }
         }
+    } else if (audioBusy) {
+        ZunoPanelCard(highlighted = true) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                Text(audioStatus, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
     }
-    if (isTranscribing) Text("Uploading audio and transcribing with Gemini Transcribe 1...", style = MaterialTheme.typography.labelSmall)
-    if (isAnalyzingAudio) Text("Uploading audio and analyzing with Gemini 3.5 Flash-Lite...", style = MaterialTheme.typography.labelSmall)
     audioAnalysisError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     audioAnalysisResult?.let { result ->
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ZunoPanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
                 Text("Audio analysis", style = MaterialTheme.typography.titleSmall)
-                Text(result, maxLines = 24)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !isSending, onClick = { onAddAnalysisToChat(result) }) { Text("Add to chat") }
-                    TextButton(onClick = onDiscardAnalysis) { Text("Discard") }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    result,
+                    modifier = Modifier.padding(10.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    maxLines = 24
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !isSending, onClick = { onAddAnalysisToChat(result) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add to chat")
+                }
+                TextButton(onClick = onDiscardAnalysis, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    Text("Discard")
                 }
             }
         }
@@ -136,27 +272,64 @@ internal fun LiveTranscriptionPanel(
     onDiscard: () -> Unit
 ) {
     if (hasLiveSession || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Live transcription", style = MaterialTheme.typography.titleSmall)
-                when {
-                    isLiveConnecting -> Text("Connecting to Gemini Transcribe Live 1...")
-                    isLiveTranscribing -> Text("Listening · Speak now · " + (liveLanguageCode ?: "detecting language"))
-                    else -> Text("Stopped")
+        ZunoPanelCard(highlighted = hasLiveSession) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val statusColor = when {
+                    isLiveTranscribing -> MaterialTheme.colorScheme.error
+                    isLiveConnecting -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 }
-                liveInterim.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = MaterialTheme.colorScheme.secondary)
-                }
-                liveTranscript.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 16) }
-                liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
-                liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (hasLiveSession) {
-                        Button(onClick = onStop) { Text("Stop") }
+                Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text("Live transcription", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (!hasLiveSession) {
+                    IconButton(modifier = Modifier.size(32.dp), onClick = onDiscard) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss transcription", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (liveTranscript.isNotBlank() && !hasLiveSession) {
-                        Button(enabled = !isSending, onClick = { onAddToChat(liveTranscript) }) { Text("Add to chat") }
-                        TextButton(onClick = onDiscard) { Text("Discard") }
+                }
+            }
+            when {
+                isLiveConnecting -> Text("Connecting to Gemini Transcribe Live 1...", style = MaterialTheme.typography.bodySmall)
+                isLiveTranscribing -> Text("Listening · Speak now · " + (liveLanguageCode ?: "detecting language"), style = MaterialTheme.typography.bodySmall)
+                else -> Text("Stopped", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (liveInterim.isNotBlank() || liveTranscript.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        liveInterim.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.secondary)
+                        }
+                        liveTranscript.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), maxLines = 16)
+                        }
+                    }
+                }
+            }
+            liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
+            liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasLiveSession) {
+                    Button(
+                        onClick = onStop,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop")
+                    }
+                }
+                if (liveTranscript.isNotBlank() && !hasLiveSession) {
+                    Button(enabled = !isSending, onClick = { onAddToChat(liveTranscript) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add to chat")
+                    }
+                    TextButton(onClick = onDiscard, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                        Text("Discard")
                     }
                 }
             }
@@ -175,37 +348,87 @@ internal fun LiveVoicePanel(
     liveVoiceInputInterim: String,
     liveVoiceMuted: Boolean,
     onToggleMute: () -> Unit,
-    onEndCall: () -> Unit
+    onEndCall: () -> Unit,
+    onDismiss: () -> Unit = {}
 ) {
     if (hasLiveVoiceSession || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Live voice · Gemini 3.8 Live", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    when {
-                        isLiveVoiceConnecting -> "Connecting..."
-                        liveVoiceStatus == VoiceStatus.LISTENING -> "Listening · Speak naturally"
-                        liveVoiceStatus == VoiceStatus.SPEAKING -> "Gemini is speaking"
-                        liveVoiceStatus == VoiceStatus.MUTED -> "Microphone muted"
-                        liveVoiceStatus == VoiceStatus.STOPPING -> "Ending call..."
-                        else -> "Stopped"
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                liveVoiceInputInterim.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = MaterialTheme.colorScheme.secondary)
+        ZunoPanelCard(highlighted = hasLiveVoiceSession) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val statusColor = when {
+                    isLiveVoiceConnecting || liveVoiceStatus == VoiceStatus.SPEAKING -> MaterialTheme.colorScheme.primary
+                    liveVoiceStatus == VoiceStatus.LISTENING -> Color(0xFF34D399)
+                    liveVoiceStatus == VoiceStatus.MUTED -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 }
-                liveVoiceInputText.takeIf { it.isNotBlank() }?.let {
-                    Text("You: " + it.takeLast(900), maxLines = 5)
+                Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text("Live voice · Gemini 3.8 Live", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (!hasLiveVoiceSession) {
+                    IconButton(modifier = Modifier.size(32.dp), onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss live voice", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                liveVoiceAssistantText.takeIf { it.isNotBlank() }?.let {
-                    Text("Gemini: " + it.takeLast(900), maxLines = 5)
+            }
+            Text(
+                when {
+                    isLiveVoiceConnecting -> "Connecting..."
+                    liveVoiceStatus == VoiceStatus.LISTENING -> "Listening · Speak naturally"
+                    liveVoiceStatus == VoiceStatus.SPEAKING -> "Gemini is speaking"
+                    liveVoiceStatus == VoiceStatus.MUTED -> "Microphone muted"
+                    liveVoiceStatus == VoiceStatus.STOPPING -> "Ending call..."
+                    else -> "Stopped"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (liveVoiceInputInterim.isNotBlank() || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (liveVoiceInputInterim.isNotBlank() || liveVoiceInputText.isNotBlank()) {
+                            Text("You", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                            val userTranscript = listOf(liveVoiceInputInterim, liveVoiceInputText).filter { it.isNotBlank() }.joinToString("\n").takeLast(900)
+                            Text(userTranscript, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), maxLines = 5)
+                        }
+                        if (liveVoiceAssistantText.isNotBlank()) {
+                            Text("Gemini", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text(liveVoiceAssistantText.takeLast(900), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), maxLines = 5)
+                        }
+                    }
                 }
-                liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (hasLiveVoiceSession) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (hasLiveVoiceSession) {
-                        OutlinedButton(onClick = onToggleMute) { Text(if (liveVoiceMuted) "Unmute" else "Mute") }
-                        Button(onClick = onEndCall) { Text("End call") }
+                    OutlinedButton(
+                        onClick = onToggleMute,
+                        border = BorderStroke(
+                            1.dp,
+                            if (liveVoiceMuted) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (liveVoiceMuted) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f) else Color.Transparent,
+                            contentColor = if (liveVoiceMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            if (liveVoiceMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (liveVoiceMuted) "Unmute" else "Mute")
+                    }
+                    Button(
+                        onClick = onEndCall,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("End call")
                     }
                 }
             }
@@ -224,13 +447,32 @@ internal fun TranscriptionResultPanel(
 ) {
     transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     transcriptionResult?.let { transcript ->
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ZunoPanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
                 Text("Transcription preview", style = MaterialTheme.typography.titleSmall)
-                Text(transcript, maxLines = 10)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !isSending && !isTranscribing, onClick = { onAddToChat(transcript) }) { Text("Add to chat") }
-                    TextButton(onClick = onDiscard) { Text("Discard") }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    transcript,
+                    modifier = Modifier.padding(10.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    maxLines = 10
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !isSending && !isTranscribing, onClick = { onAddToChat(transcript) }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add to chat")
+                }
+                TextButton(onClick = onDiscard, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    Text("Discard")
                 }
             }
         }
