@@ -63,7 +63,9 @@ internal fun ChatTopBar(
     hasAccount: Boolean,
     controlsEnabled: Boolean,
     onOpenDrawer: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    showNewChatAction: Boolean = false,
+    onNewChat: () -> Unit = {}
 ) {
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
     val statusColor = when {
@@ -73,7 +75,7 @@ internal fun ChatTopBar(
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
@@ -163,6 +165,25 @@ internal fun ChatTopBar(
                             enabled = controlsEnabled
                         )
                     }
+                }
+            }
+        }
+        if (showNewChatAction) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
+                )
+            ) {
+                IconButton(enabled = controlsEnabled, onClick = onNewChat) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "New chat",
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = if (controlsEnabled) 1f else 0.4f)
+                    )
                 }
             }
         }
