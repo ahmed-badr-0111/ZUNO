@@ -3,6 +3,26 @@ package com.ahmedbadr.myai
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.Surface
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -46,6 +66,65 @@ import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.ApiPoolAccountStatus
+
+@Composable
+internal fun ZunoSettingsCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+internal fun ZunoSectionHeader(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+internal fun zunoSwitchColors(): SwitchColors =
+    SwitchDefaults.colors(
+        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+        checkedTrackColor = MaterialTheme.colorScheme.primary,
+        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+        disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
 
 @Composable
 internal fun SettingsScreen(
@@ -108,135 +187,131 @@ internal fun SettingsScreen(
     onClearMemories: () -> Unit
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
+    val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Manage your API accounts and model behavior", style = MaterialTheme.typography.bodySmall)
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+            ) {
+                androidx.compose.material3.IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to chat", tint = MaterialTheme.colorScheme.onSurface)
+                }
             }
-            OutlinedButton(onClick = onBack) { Text("Back to Chat") }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                Text("Manage API accounts & model behavior", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ZunoSettingsCard {
+            ZunoSectionHeader(
+                icon = Icons.Rounded.Autorenew,
+                title = "Smart API Pool",
+                subtitle = if (smartApiPoolEnabled) "Automatically rotates eligible accounts per request." else "Uses the manually selected API account.",
+                trailing = { Switch(checked = smartApiPoolEnabled, onCheckedChange = onSmartApiPoolEnabledChange, colors = zunoSwitchColors()) }
+            )
+        }
+
+        ZunoSettingsCard {
+            ZunoSectionHeader(icon = Icons.Rounded.Key, title = "API Accounts")
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Smart API Pool", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (selectedAccount != null) Color(0xFF34D399) else MaterialTheme.colorScheme.error))
                     Text(
-                        if (smartApiPoolEnabled) "Automatically rotates eligible accounts for each new request."
-                        else "Uses the manually selected API account.",
-                        style = MaterialTheme.typography.bodySmall
+                        selectedAccount?.let { "Selected: ${it.accountLabel} · ${it.projectLabel}" } ?: "No API account selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = smartApiPoolEnabled, onCheckedChange = onSmartApiPoolEnabledChange)
             }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("API Accounts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    accounts.firstOrNull { it.id == selectedAccountId }?.let {
-                        "Selected: ${it.accountLabel} · ${it.projectLabel}"
-                    } ?: "No API account selected",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box {
-                        OutlinedButton(
-                            enabled = accounts.isNotEmpty() && !isBusy,
-                            onClick = { accountMenuExpanded = true },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
-                        ) {
-                            Text("Choose account")
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.weight(1f)) {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = accounts.isNotEmpty() && !isBusy,
+                        onClick = { accountMenuExpanded = true },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+                    ) {
+                        Text("Choose account", maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(
+                        expanded = accountMenuExpanded,
+                        onDismissRequest = { accountMenuExpanded = false },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                    ) {
+                        accounts.forEach { account ->
+                            val isSelected = account.id == selectedAccountId
+                            val label = buildString {
+                                append(account.accountLabel)
+                                if (account.projectLabel.isNotBlank()) { append(" · "); append(account.projectLabel) }
+                                if (account.isDefault) append(" (Default)")
+                            }
+                            DropdownMenuItem(
+                                text = { Text(label, color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
+                                trailingIcon = if (isSelected) ({
+                                    Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                }) else null,
+                                onClick = { onAccountSelected(account.id); accountMenuExpanded = false }
                             )
                         }
-                        DropdownMenu(
-                            expanded = accountMenuExpanded,
-                            onDismissRequest = { accountMenuExpanded = false },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
-                        ) {
-                            accounts.forEach { account ->
-                                val isSelected = account.id == selectedAccountId
-                                val label = buildString {
-                                    append(account.accountLabel)
-                                    if (account.projectLabel.isNotBlank()) {
-                                        append(" · ")
-                                        append(account.projectLabel)
-                                    }
-                                    if (account.isDefault) append(" (Default)")
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            label,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        {
-                                            Icon(
-                                                Icons.Rounded.Check,
-                                                contentDescription = "Selected",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    onClick = {
-                                        onAccountSelected(account.id)
-                                        accountMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
-                        Text("Add API Account")
                     }
                 }
-                if (selectedAccountId != null) {
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onUpdateAccountKey
-                    ) {
-                        Text("Update selected API key")
-                    }
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onDeleteAccount,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (!isBusy) 0.55f else 0.25f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Text("Delete selected API account")
-                    }
+                FilledTonalButton(
+                    enabled = !isBusy,
+                    onClick = onAddAccount,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Account", maxLines = 1)
+                }
+            }
+            if (selectedAccountId != null) {
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isBusy,
+                    onClick = onUpdateAccountKey,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Update selected API key")
+                }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isBusy,
+                    onClick = onDeleteAccount,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (!isBusy) 0.55f else 0.25f)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f), contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Delete selected API account")
                 }
             }
         }
@@ -245,75 +320,53 @@ internal fun SettingsScreen(
             capability = capability,
             snapshot = usageSnapshot,
             hasAccount = selectedAccountId != null,
-            selectedAccountLabel = accounts.firstOrNull { it.id == selectedAccountId }
-                ?.let { "${it.accountLabel} · ${it.projectLabel}" },
+            selectedAccountLabel = selectedAccount?.let { "${it.accountLabel} · ${it.projectLabel}" },
             smartApiPoolEnabled = smartApiPoolEnabled,
             poolSummary = poolUsageSummary
         )
 
         if (poolHealthAccounts.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("API Pool Health", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (smartApiPoolEnabled) {
-                            "Status and local request counts are tracked separately for each account and model."
-                        } else {
-                            "Smart API Pool is paused. Showing saved account health and local request counts."
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    poolHealthAccounts.forEach { account ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${account.accountLabel} · ${account.projectLabel}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (account.hasActiveCooldown) {
-                                    TextButton(
-                                        enabled = !isBusy,
-                                        onClick = { onResetAccountCooldowns(account.accountId) }
-                                    ) { Text("Reset cooldowns") }
-                                }
+            ZunoSettingsCard {
+                ZunoSectionHeader(
+                    icon = Icons.Rounded.MonitorHeart,
+                    title = "API Pool Health",
+                    subtitle = if (smartApiPoolEnabled) "Tracked separately per account and model." else "Smart API Pool is paused · showing saved health."
+                )
+                poolHealthAccounts.forEach { account ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                if (account.hasActiveCooldown) TextButton(enabled = !isBusy, onClick = { onResetAccountCooldowns(account.accountId) }) { Text("Reset cooldowns") }
                             }
-                            account.rows.forEach { row ->
+                            account.rows.forEachIndexed { index, row ->
+                                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                 val statusText = formatPoolStatusLabel(row.health, poolHealthNowMillis)
                                 val statusColor = when (row.health.state) {
-                                    ApiPoolAccountStatus.INVALID_KEY,
-                                    ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED -> MaterialTheme.colorScheme.error
-                                    ApiPoolAccountStatus.RATE_LIMITED,
-                                    ApiPoolAccountStatus.COOLING_DOWN -> MaterialTheme.colorScheme.tertiary
-                                    ApiPoolAccountStatus.READY -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    ApiPoolAccountStatus.READY -> Color(0xFF34D399)
+                                    ApiPoolAccountStatus.RATE_LIMITED, ApiPoolAccountStatus.COOLING_DOWN -> Color(0xFFFBBF24)
+                                    ApiPoolAccountStatus.INVALID_KEY, ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED -> MaterialTheme.colorScheme.error
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(row.modelLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(
-                                            statusText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = statusColor
-                                        )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(row.modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                        Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f)) {
+                                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                                                Text(statusText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = statusColor)
+                                            }
+                                        }
                                     }
-                                    val lastHttpSuffix =
-                                        if (row.health.state == ApiPoolAccountStatus.READY &&
-                                            row.health.lastHttpStatus > 0 &&
-                                            row.health.lastHttpStatus != 200
-                                        ) " · Last HTTP ${row.health.lastHttpStatus}" else ""
+                                    val lastHttpSuffix = if (row.health.state == ApiPoolAccountStatus.READY && row.health.lastHttpStatus > 0 && row.health.lastHttpStatus != 200) " · Last HTTP ${row.health.lastHttpStatus}" else ""
                                     Text(
-                                        "Requests today: ${row.usage.requestsToday} · Last minute: ${row.usage.requestsLastMinute} · Success: ${row.health.successes} · Failures: ${row.health.failures}$lastHttpSuffix",
-                                        style = MaterialTheme.typography.bodySmall
+                                        "Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · Fail: ${row.health.failures}$lastHttpSuffix",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -338,23 +391,20 @@ internal fun SettingsScreen(
         )
         memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Generation settings", style = MaterialTheme.typography.titleMedium)
-            ModelSettingsPanel(
-                capability = capability,
-                thinkingLevel = thinkingLevel,
-                onThinkingLevelChange = onThinkingLevelChange,
-                maxOutputTokens = maxOutputTokens,
-                systemInstruction = systemInstruction,
-                onSystemInstructionChange = onSystemInstructionChange,
-                creativity = creativity,
-                onCreativityChange = onCreativityChange,
-                safetySettings = safetySettings,
-                onSafetySettingsChange = onSafetySettingsChange,
-                errorMessage = modelSettingsErrorText,
-                onSave = onSaveModelSettings
-            )
-        }
+        ModelSettingsPanel(
+            capability = capability,
+            thinkingLevel = thinkingLevel,
+            onThinkingLevelChange = onThinkingLevelChange,
+            maxOutputTokens = maxOutputTokens,
+            systemInstruction = systemInstruction,
+            onSystemInstructionChange = onSystemInstructionChange,
+            creativity = creativity,
+            onCreativityChange = onCreativityChange,
+            safetySettings = safetySettings,
+            onSafetySettingsChange = onSafetySettingsChange,
+            errorMessage = modelSettingsErrorText,
+            onSave = onSaveModelSettings
+        )
     }
 }
 
