@@ -205,6 +205,16 @@ class LocalDataRepository(
         return conversation to ordered.take(index + 1)
     }
 
+    suspend fun getForkSource(
+        conversationId: String,
+        targetMessageId: String
+    ): Pair<ConversationEntity, ForkSplitResult> {
+        val conversation = database.conversationDao().getById(conversationId)
+            ?: throw IllegalArgumentException("Conversation no longer exists.")
+        val ordered = database.messageDao().getForConversation(conversationId)
+        return conversation to splitMessagesForFork(ordered, targetMessageId)
+    }
+
     suspend fun createForkedConversation(
         sourceConversation: ConversationEntity,
         sourceMessages: List<MessageEntity>,
@@ -281,6 +291,32 @@ internal fun buildForkedConversationTitle(originalTitle: String): String {
         trimmed.take(500)
     } else {
         trimmed.take(500 - suffix.length).trimEnd() + suffix
+    }
+}
+
+/** Splits a fork at the selected message, keeping user drafts out of persisted history. */
+internal data class ForkSplitResult(
+    val persistedPrefix: List<MessageEntity>,
+    val prefillUserMessage: MessageEntity?
+)
+
+internal fun splitMessagesForFork(
+    ordered: List<MessageEntity>,
+    targetMessageId: String
+): ForkSplitResult {
+    val index = ordered.indexOfFirst { it.id == targetMessageId }
+    require(index >= 0) { "Message no longer exists in this conversation." }
+    val target = ordered[index]
+    return if (target.role == "user") {
+        ForkSplitResult(
+            persistedPrefix = ordered.take(index),
+            prefillUserMessage = target
+        )
+    } else {
+        ForkSplitResult(
+            persistedPrefix = ordered.take(index + 1),
+            prefillUserMessage = null
+        )
     }
 }
 
