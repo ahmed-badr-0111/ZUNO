@@ -30,7 +30,7 @@ class ModelCapabilityRegistryTest {
   assertTrue(runCatching{ModelCapabilityRegistry.validate(c.id,ModelGenerationSettings("minimal",4096))}.isFailure)
  }
  @Test fun allDashboardChatModelsAreRegistered(){
-  val expected=setOf("gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-4-hydrogen","gemini-2.5-flash-lite","gemma-4-26b-a4b-it","gemma-4-31b-it")
+  val expected=setOf("gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-4-hydrogen","gemini-helium","gemini-2.5-flash-lite","gemma-4-26b-a4b-it","gemma-4-31b-it")
   assertEquals(expected,ModelCapabilityRegistry.chatModels.map{it.id}.toSet())
  }
  @Test fun thinkingLevelsAreModelSpecific(){
@@ -162,4 +162,72 @@ class ModelCapabilityRegistryTest {
             ModelSafetySetting("HARM_CATEGORY_HATE_SPEECH", "OFF")
         ))) }.isFailure)
     }
+
+    @Test
+    fun geminiHeliumSupportsFiveThinkingLevelsAndOfficeDocuments() {
+        val model = ModelCapabilityRegistry.require("gemini-helium")
+        assertEquals(listOf("minimal", "low", "medium", "high", "xhigh"), model.thinkingLevels)
+        assertTrue(model.supportsPdf)
+        assertTrue(model.supportsOfficeDocuments)
+        assertTrue(model.supportsUrlContext)
+        assertTrue(model.supportsYouTubeUrl)
+        assertFalse(model.supportsGoogleSearchGrounding)
+    }
+
+    @Test
+    fun freeTierGoogleSearchGroundingIsEnabledOnlyForLegacyFlashLite() {
+        val grounded = ModelCapabilityRegistry.chatModels.filter { it.supportsGoogleSearchGrounding }
+        assertEquals(listOf("gemini-2.5-flash-lite"), grounded.map { it.id })
+        listOf(
+            "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash",
+            "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-4-hydrogen",
+            "gemini-helium", "gemma-4-26b-a4b-it", "gemma-4-31b-it"
+        ).forEach { assertFalse(ModelCapabilityRegistry.require(it).supportsGoogleSearchGrounding) }
+    }
+
+    @Test
+    fun gemmaModelsHidePdfOfficeGroundingUrlAndYouTube() {
+        listOf("gemma-4-26b-a4b-it", "gemma-4-31b-it").forEach { id ->
+            val model = ModelCapabilityRegistry.require(id)
+            assertTrue(model.supportsImages)
+            assertTrue(model.supportsCountTokens)
+            assertFalse(model.supportsPdf)
+            assertFalse(model.supportsOfficeDocuments)
+            assertFalse(model.supportsGoogleSearchGrounding)
+            assertFalse(model.supportsUrlContext)
+            assertFalse(model.supportsYouTubeUrl)
+        }
+    }
+
+    @Test
+    fun sanitizeFeatureFlagsDisablesUnsupportedToolsOnModelSwitch() {
+        val flags = ChatFeatureFlags(googleSearchEnabled = true, urlContextEnabled = true)
+        assertEquals(flags, ModelCapabilityRegistry.sanitizeFeatureFlags("gemini-2.5-flash-lite", flags))
+        assertEquals(
+            ChatFeatureFlags(googleSearchEnabled = false, urlContextEnabled = true),
+            ModelCapabilityRegistry.sanitizeFeatureFlags("gemini-3.5-flash-lite", flags)
+        )
+        assertEquals(
+            ChatFeatureFlags(),
+            ModelCapabilityRegistry.sanitizeFeatureFlags("gemma-4-31b-it", flags)
+        )
+        assertEquals(ChatFeatureFlags(), ModelCapabilityRegistry.sanitizeFeatureFlags("unknown-model", flags))
+    }
+
+    @Test
+    fun liveVisionAndLiveSearchCapabilitiesAreLimitedToLiveVoiceModels() {
+        listOf("gemini-live-1", "gemini-4-live", "gemini-3.8-live").forEach { id ->
+            val model = ModelCapabilityRegistry.findAudioModel(id)!!
+            assertTrue(model.supportsLiveVision)
+            assertTrue(model.supportsLiveGoogleSearch)
+        }
+        listOf(
+            "gemini-transcribe-live-1", "gemini-3.8-flash-lite-tts", "gemini-4-live-translate"
+        ).forEach { id ->
+            val model = ModelCapabilityRegistry.findAudioModel(id)!!
+            assertFalse(model.supportsLiveVision)
+            assertFalse(model.supportsLiveGoogleSearch)
+        }
+    }
+
 }
