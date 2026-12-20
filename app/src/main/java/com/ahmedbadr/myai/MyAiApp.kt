@@ -1,110 +1,57 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.content.ContextWrapper
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.graphics.BitmapFactory
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.ahmedbadr.myai.data.local.MyAiDatabase
 import com.ahmedbadr.myai.data.backup.ChatBackup
@@ -113,17 +60,13 @@ import com.ahmedbadr.myai.data.backup.cleanupAfterBackupImportFailure
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
-import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
-import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
-import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
-import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiTtsClient
@@ -136,7 +79,6 @@ import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
-import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
@@ -146,9 +88,6 @@ import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1462,90 +1401,31 @@ fun MyAiApp() {
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            IconButton(
-                                enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                onClick = { scope.launch { drawerState.open() } }
-                            ) { Text("☰") }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    text = if (selectedAccountId == null) "No API account configured"
-                                        else "Ready to chat",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    enabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    onClick = { showSettings = true }
-                                ) { Text("Settings") }
-                            }
-                        }
+                        ChatTopBar(
+                            accountStatus = if (selectedAccountId == null) "No API account configured" else "Ready to chat",
+                            controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
+                                liveVoiceSession == null && !isLiveVoiceConnecting,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenSettings = { showSettings = true }
+                        )
 
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Chat Model", style = MaterialTheme.typography.titleSmall)
-                                ModelPicker(
-                                    selectedModelId = selectedModelId,
-                                    expanded = modelMenuExpanded,
-                                    onExpandedChange = { modelMenuExpanded = it },
-                                    onSelect = {
-                                        selectedModelId = it
-                                        modelMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
+                        ChatModelCard(
+                            selectedModelId = selectedModelId,
+                            expanded = modelMenuExpanded,
+                            onExpandedChange = { modelMenuExpanded = it },
+                            onSelect = { selectedModelId = it; modelMenuExpanded = false }
+                        )
 
                         if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
 
                         if (accounts.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp)) {
-                                    Text("Add a Gemini API key to get started")
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        "Open Settings to add an API account and choose a model.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Button(
-                                        enabled = !isSending,
-                                        onClick = { showSettings = true }
-                                    ) { Text("Open Settings") }
-                                }
-                            }
+                            NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
-
                         if (!isSending && interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
                         ) {
                             val interrupted = interruptedUserMessage
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "The last reply was not completed. Retry the saved message without duplicating it.",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    Button(
-                                        enabled = selectedAccountId != null && !isSending,
-                                        onClick = { retryInterruptedMessage(interrupted) }
-                                    ) { Text("Retry") }
-                                }
-                            }
+                            InterruptedResponseCard(enabled = selectedAccountId != null && !isSending, onRetry = { retryInterruptedMessage(interrupted) })
                         }
 
                         val previousUserMessages = remember(messages) {
@@ -1558,30 +1438,7 @@ fun MyAiApp() {
                         ) {
                             if (messages.isEmpty() && selectedConversationId == null && streamingText.isEmpty()) {
                                 item(key = "zuno-welcome") {
-                                    Column(
-                                        modifier = Modifier.fillParentMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.zuno_robot),
-                                            contentDescription = "ZUNO AI assistant",
-                                            modifier = Modifier.size(250.dp),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = "Welcome to ZUNO",
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = "How can I help you today?",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                    }
+                                    ChatWelcomeEmptyState(modifier = Modifier.fillParentMaxSize())
                                 }
                             }
                             itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
@@ -1653,348 +1510,147 @@ fun MyAiApp() {
 
                         ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (streamingText.isNotBlank() && !partialSaved) {
-                                    OutlinedButton(onClick = {
-                                        generationOwner.savePartialResponse()
-                                    }) { Text("Save partial") }
-                                }
-                                Button(onClick = {
-                                    retryContext?.let { startStreaming(it, retry = true) }
-                                }) { Text("Retry") }
-                            }
+                            RetryAndPartialActionsRow(
+                                showSavePartial = streamingText.isNotBlank() && !partialSaved,
+                                onSavePartial = { generationOwner.savePartialResponse() },
+                                onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
+                            )
                         }
 
                         generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-                        if (selectedImages.isNotEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Images to send", style = MaterialTheme.typography.titleSmall)
-                                    selectedImages.forEachIndexed { index, image ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ImageAttachmentThumbnail(image, imageStore)
-                                            Text(image.displayName + " · " + formatBytes(image.sizeBytes), modifier = Modifier.weight(1f))
-                                            TextButton(onClick = {
-                                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
-                                                    scope.launch { imageStore.delete(listOf(image)) }
-                                                }
-                                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
-                                            }) { Text("Remove") }
-                                        }
-                                    }
+                        SelectedImagesPanel(
+                            selectedImages = selectedImages,
+                            imageStore = imageStore,
+                            onRemoveImage = { index, image ->
+                                if (shouldDeleteImageWhenRemovedFromDraft(image, editingOriginalImageNames)) {
+                                    scope.launch { imageStore.delete(listOf(image)) }
                                 }
+                                selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
                             }
-                        }
-
-                        if (selectedAudioFile != null) {
-                            val audioFile = selectedAudioFile!!
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Selected audio: ${audioFile.name}", style = MaterialTheme.typography.bodyMedium)
-                                    Text("${formatBytes(audioFile.size)} · ${audioFile.mimeType} · up to 8 hours", style = MaterialTheme.typography.bodySmall)
-                                    OutlinedTextField(
-                                        value = audioInstruction,
-                                        onValueChange = { audioInstruction = it.take(GeminiAudioUnderstandingClient.MAX_INSTRUCTION_CHARS) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isAnalyzingAudio && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        label = { Text("What should ZUNO do with this audio?") },
-                                        supportingText = { Text("Ask a question, request a summary, translation, or key points.") },
-                                        maxLines = 3
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true }) { Text("Transcribe") }
-                                        Button(enabled = selectedAccountId != null && !isTranscribing && !isAnalyzingAudio && !isSending && liveVoiceSession == null && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
-                                            onClick = { if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true }) { Text("Analyze audio") }
-                                        TextButton(enabled = !isTranscribing && !isAnalyzingAudio, onClick = { selectedAudioFile = null }) { Text("Remove") }
-                                    }
+                        )
+                        SelectedAudioPanel(
+                            selectedAudioFile = selectedAudioFile,
+                            audioInstruction = audioInstruction,
+                            isTranscribing = isTranscribing,
+                            isAnalyzingAudio = isAnalyzingAudio,
+                            isSending = isSending,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            hasLiveVoiceSession = liveVoiceSession != null,
+                            hasSelectedAccount = selectedAccountId != null,
+                            audioAnalysisError = audioAnalysisError,
+                            audioAnalysisResult = audioAnalysisResult,
+                            onAudioInstructionChange = { audioInstruction = it },
+                            onTranscribe = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioTranscriptionPrivacy() else showAudioPrivacyDialog = true
+                            },
+                            onAnalyze = {
+                                if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true
+                            },
+                            onRemoveAudio = { selectedAudioFile = null },
+                            onAddAnalysisToChat = { result ->
+                                val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                scope.launch {
+                                    val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    audioAnalysisResult = null
                                 }
+                            },
+                            onDiscardAnalysis = { audioAnalysisResult = null }
+                        )
+                        LiveTranscriptionPanel(
+                            hasLiveSession = liveSession != null,
+                            liveTranscript = liveTranscript,
+                            liveTranscriptionError = liveTranscriptionError,
+                            liveTranscriptionDiagnostic = liveTranscriptionDiagnostic,
+                            isLiveConnecting = isLiveConnecting,
+                            isLiveTranscribing = isLiveTranscribing,
+                            liveLanguageCode = liveLanguageCode,
+                            liveInterim = liveInterim,
+                            isSending = isSending,
+                            onStop = { liveSession?.stop() },
+                            onAddToChat = { transcript ->
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId)
+                                    liveTranscript = ""
+                                    liveLanguageCode = null
+                                }
+                            },
+                            onDiscard = { liveTranscript = ""; liveLanguageCode = null }
+                        )
+                        LiveVoicePanel(
+                            hasLiveVoiceSession = liveVoiceSession != null,
+                            liveVoiceInputText = liveVoiceInputText,
+                            liveVoiceAssistantText = liveVoiceAssistantText,
+                            liveVoiceError = liveVoiceError,
+                            isLiveVoiceConnecting = isLiveVoiceConnecting,
+                            liveVoiceStatus = liveVoiceStatus,
+                            liveVoiceInputInterim = liveVoiceInputInterim,
+                            liveVoiceMuted = liveVoiceMuted,
+                            onToggleMute = {
+                                val nextMuted = !liveVoiceMuted
+                                liveVoiceSession?.setMuted(nextMuted)
+                                liveVoiceMuted = nextMuted
+                            },
+                            onEndCall = { liveVoiceSession?.stop() }
+                        )
+                        TranscriptionResultPanel(
+                            transcriptionError = transcriptionError,
+                            transcriptionResult = transcriptionResult,
+                            isSending = isSending,
+                            isTranscribing = isTranscribing,
+                            onAddToChat = { transcript ->
+                                val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
+                                scope.launch {
+                                    val conversationId = selectedConversationId
+                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
+                                    selectedConversationId = conversationId
+                                    localData.appendMessage(conversationId, "user", content, selectedModelId)
+                                    transcriptionResult = null
+                                    transcriptionFileName = null
+                                }
+                            },
+                            onDiscard = { transcriptionResult = null; transcriptionFileName = null }
+                        )
+                        ChatComposer(
+                            isEditing = editingMessageId != null,
+                            onCancelEdit = {
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                scope.launch { imageStore.delete(discardedImages) }
+                                editingMessageId = null
+                                editingOriginalImageNames = emptySet()
+                                draft = ""
+                                selectedImages = emptyList()
+                            },
+                            toolsExpanded = composerToolsExpanded,
+                            onToolsExpandedChange = { composerToolsExpanded = it },
+                            canOpenTools = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canStartLiveTranscription = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            canStartLiveVoice = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            supportsImageInput = selectedCapability.inputTypes.contains("image"),
+                            canAddImage = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
+                            canUseAudioToText = !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            onLiveTranscription = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true },
+                            onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
+                            onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
+                            onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
+                            draft = draft,
+                            onDraftChange = { draft = it },
+                            canEditText = !isSending && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canSend = if (isSending) true else (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null && currentModelSettings != null && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            isSending = isSending,
+                            onSendOrStop = {
+                                if (isSending) generationOwner.cancelGeneration()
+                                else if (selectedImages.isNotEmpty()) {
+                                    if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
+                                } else startSendingDraft()
                             }
-                        }
-                        if (isTranscribing) Text("Uploading audio and transcribing with Gemini Transcribe 1...", style = MaterialTheme.typography.labelSmall)
-                        if (isAnalyzingAudio) Text("Uploading audio and analyzing with Gemini 3.5 Flash-Lite...", style = MaterialTheme.typography.labelSmall)
-                        audioAnalysisError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        audioAnalysisResult?.let { result ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Audio analysis", style = MaterialTheme.typography.titleSmall)
-                                    Text(result, maxLines = 24)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending, onClick = {
-                                            val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                audioAnalysisResult = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { audioAnalysisResult = null }) { Text("Discard") }
-                                    }
-                                }
-                            }
-                        }
-                        if (liveSession != null || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live transcription", style = MaterialTheme.typography.titleSmall)
-                                    when {
-                                        isLiveConnecting -> Text("Connecting to Gemini Transcribe Live 1...")
-                                        isLiveTranscribing -> Text("Listening · Speak now · " + (liveLanguageCode ?: "detecting language"))
-                                        else -> Text("Stopped")
-                                    }
-                                    liveInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveTranscript.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 16) }
-                                    liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
-                                    liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveSession != null) {
-                                            Button(onClick = { liveSession?.stop() }) { Text("Stop") }
-                                        }
-                                        if (liveTranscript.isNotBlank() && liveSession == null) {
-                                            Button(enabled = !isSending, onClick = {
-                                                val transcript = liveTranscript
-                                                scope.launch {
-                                                    val conversationId = selectedConversationId
-                                                        ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                    selectedConversationId = conversationId
-                                                    localData.appendMessage(conversationId, "user", "Live transcript:\n\n" + transcript, selectedModelId)
-                                                    liveTranscript = ""
-                                                    liveLanguageCode = null
-                                                }
-                                            }) { Text("Add to chat") }
-                                            TextButton(onClick = { liveTranscript = ""; liveLanguageCode = null }) { Text("Discard") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (liveVoiceSession != null || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Live voice · Gemini 3.8 Live", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        when {
-                                            isLiveVoiceConnecting -> "Connecting..."
-                                            liveVoiceStatus == VoiceStatus.LISTENING -> "Listening · Speak naturally"
-                                            liveVoiceStatus == VoiceStatus.SPEAKING -> "Gemini is speaking"
-                                            liveVoiceStatus == VoiceStatus.MUTED -> "Microphone muted"
-                                            liveVoiceStatus == VoiceStatus.STOPPING -> "Ending call..."
-                                            else -> "Stopped"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    liveVoiceInputInterim.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.secondary)
-                                    }
-                                    liveVoiceInputText.takeIf { it.isNotBlank() }?.let {
-                                        Text("You: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceAssistantText.takeIf { it.isNotBlank() }?.let {
-                                        Text("Gemini: " + it.takeLast(900), maxLines = 5)
-                                    }
-                                    liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (liveVoiceSession != null) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val nextMuted = !liveVoiceMuted
-                                                    liveVoiceSession?.setMuted(nextMuted)
-                                                    liveVoiceMuted = nextMuted
-                                                }
-                                            ) { Text(if (liveVoiceMuted) "Unmute" else "Mute") }
-                                            Button(onClick = { liveVoiceSession?.stop() }) { Text("End call") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        transcriptionResult?.let { transcript ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Transcription preview", style = MaterialTheme.typography.titleSmall)
-                                    Text(transcript, maxLines = 10)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !isSending && !isTranscribing, onClick = {
-                                            val content = "Transcript from ${transcriptionFileName ?: "audio file"}:\n\n$transcript"
-                                            scope.launch {
-                                                val conversationId = selectedConversationId
-                                                    ?: localData.createConversation(selectedModelId = selectedModelId).id
-                                                selectedConversationId = conversationId
-                                                localData.appendMessage(conversationId, "user", content, selectedModelId)
-                                                transcriptionResult = null
-                                                transcriptionFileName = null
-                                            }
-                                        }) { Text("Add to chat") }
-                                        TextButton(onClick = { transcriptionResult = null; transcriptionFileName = null }) { Text("Discard") }
-                                    }
-                                }
-                            }
-                        }
-                        if (editingMessageId != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Text("Editing message · later messages will be replaced", style = MaterialTheme.typography.labelSmall)
-                                TextButton(onClick = {
-                                    val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                    scope.launch { imageStore.delete(discardedImages) }
-                                    editingMessageId = null
-                                    editingOriginalImageNames = emptySet()
-                                    draft = ""
-                                    selectedImages = emptyList()
-                                }) { Text("Cancel") }
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            tonalElevation = 2.dp
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Box {
-                                    Surface(
-                                        modifier = Modifier.size(42.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface
-                                    ) {
-                                        IconButton(
-                                            modifier = Modifier.fillMaxSize(),
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = { composerToolsExpanded = true }
-                                        ) {
-                                            Text("＋", style = MaterialTheme.typography.titleLarge)
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = composerToolsExpanded,
-                                        onDismissRequest = { composerToolsExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Live transcription") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Live voice") },
-                                            enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                ttsLoadingMessageId == null && ttsPlayingMessageId == null &&
-                                                liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                                !isLiveVoiceConnecting && selectedAccountId != null,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
-                                            }
-                                        )
-                                        if (selectedCapability.inputTypes.contains("image")) {
-                                            DropdownMenuItem(
-                                                text = { Text("Add image") },
-                                                enabled = !isSending && !isTranscribing && !isAnalyzingAudio &&
-                                                    liveSession == null && liveVoiceSession == null &&
-                                                    !isLiveVoiceConnecting &&
-                                                    selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
-                                                onClick = {
-                                                    composerToolsExpanded = false
-                                                    imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"))
-                                                }
-                                            )
-                                        }
-                                        DropdownMenuItem(
-                                            text = { Text("Audio to text") },
-                                            enabled = !isTranscribing && !isAnalyzingAudio && liveSession == null &&
-                                                liveVoiceSession == null && !isLiveVoiceConnecting,
-                                            onClick = {
-                                                composerToolsExpanded = false
-                                                audioPicker.launch(arrayOf("audio/*"))
-                                            }
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 5.dp, vertical = 8.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
-                                ) {
-                                    if (draft.isEmpty()) {
-                                        Text(
-                                            "Type your message...",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = draft,
-                                        onValueChange = { draft = it },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !isSending && !isTranscribing &&
-                                            liveVoiceSession == null && !isLiveVoiceConnecting,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        minLines = 1,
-                                        maxLines = 5
-                                    )
-                                }
-                                Surface(
-                                    modifier = Modifier.size(44.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    IconButton(
-                                        modifier = Modifier.fillMaxSize(),
-                                        enabled = if (isSending) true else
-                                            (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null &&
-                                            currentModelSettings != null && !isTranscribing && !isAnalyzingAudio &&
-                                            liveSession == null && !isLiveConnecting && liveVoiceSession == null &&
-                                            !isLiveVoiceConnecting,
-                                        onClick = {
-                                            if (isSending) {
-                                                generationOwner.cancelGeneration()
-                                            } else if (selectedImages.isNotEmpty()) {
-                                                if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
-                                            } else {
-                                                startSendingDraft()
-                                            }
-                                        }
-                                    ) {
-                                        Text(
-                                            if (isSending) "■" else "↑",
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (isSending) {
-                            Text("Streaming response...", style = MaterialTheme.typography.labelSmall)
-                        }
+                        )
                     }
                 }
             }
@@ -2003,214 +1659,118 @@ fun MyAiApp() {
     }
 
     if (showImagePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Send images to Google Gemini?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmImagePrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
+        PrivacyNoticeDialog(
+            title = "Send images to Google Gemini?",
+            disclosure = "The selected images and your message will be sent to Google Gemini for analysis. On the Free Tier, Google may use submitted content to improve its products. ZUNO keeps local copies in its private app storage for this conversation. Images are removed when you remove them or delete the conversation. Continue only if you are comfortable sharing these images with Google.",
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = { showImagePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+            onContinue = { confirmImagePrivacy() }
         )
     }
 
     if (showAudioPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Upload audio to Google?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmAudioTranscriptionPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
+        PrivacyNoticeDialog(
+            title = "Upload audio to Google?",
+            disclosure = "The selected audio will be uploaded to Google Gemini for transcription. On the Free Tier, Google may use submitted content to improve its products. Google stores Files API uploads for up to 48 hours; ZUNO requests deletion immediately after transcription. Continue only if you are comfortable sharing this recording.",
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = { showAudioPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+            onContinue = { confirmAudioTranscriptionPrivacy() }
         )
     }
 
     if (showAudioAnalysisPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            title = { Text("Upload audio for AI analysis?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID))
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmAudioAnalysisPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false }) { Text("Cancel") } }
+        PrivacyNoticeDialog(
+            title = "Upload audio for AI analysis?",
+            disclosure = GeminiAudioUnderstandingClient.audioAnalysisPrivacyDisclosure(GeminiAudioUnderstandingClient.MODEL_ID),
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = { showAudioAnalysisPrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+            onContinue = { confirmAudioAnalysisPrivacy() }
         )
     }
 
     if (showLiveVoicePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            containerColor = Color(0xFF080B12),
-            titleContentColor = Color(0xFFEAF2FF),
-            textContentColor = Color(0xFFB9CBE0),
-            iconContentColor = Color(0xFF38B6FF),
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Start live voice conversation?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmLiveVoicePrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
+        PrivacyNoticeDialog(
+            title = "Start live voice conversation?",
+            disclosure = "ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.",
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+            onContinue = { confirmLiveVoicePrivacy() },
+            darkStyle = true
         )
     }
 
     if (showLivePrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
-            containerColor = Color(0xFF080B12),
-            titleContentColor = Color(0xFFEAF2FF),
-            textContentColor = Color(0xFFB9CBE0),
-            iconContentColor = Color(0xFF38B6FF),
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Start live transcription?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmLiveTranscriptionPrivacy() }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Continue") }
-            },
-            dismissButton = { TextButton(onClick = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF38B6FF))) { Text("Cancel") } }
+        PrivacyNoticeDialog(
+            title = "Start live transcription?",
+            disclosure = "ZUNO will use your microphone only after you grant permission and confirm here. Live audio will be streamed to Google Gemini Transcribe Live 1 for real-time text transcription. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save the audio recording. The live session stops when you press Stop, leave the app, or reach the 10-minute connection limit. Continue only if you are comfortable streaming your speech to Google.",
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = { showLivePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
+            onContinue = { confirmLiveTranscriptionPrivacy() },
+            darkStyle = true
         )
     }
 
     if (showTtsPrivacyDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        PrivacyNoticeDialog(
+            title = "Generate speech for this reply?",
+            disclosure = "The selected assistant reply will be sent to Google Gemini TTS to create audio. Your project dashboard previously showed a limit of 10 TTS requests per day. Free Tier content may be used by Google to improve its products. The generated WAV is kept temporarily in app cache and deleted after playback or when you stop it. Continue only if you are comfortable sharing this reply.",
+            checked = dontShowPrivacyAgainChecked,
+            onCheckedChange = { dontShowPrivacyAgainChecked = it },
+            onDismiss = {
                 showTtsPrivacyDialog = false
                 pendingTtsMessage = null
                 dontShowPrivacyAgainChecked = false
             },
-            title = { Text("Generate speech for this reply?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("The selected assistant reply will be sent to Google Gemini TTS to create audio. Your project dashboard previously showed a limit of 10 TTS requests per day. Free Tier content may be used by Google to improve its products. The generated WAV is kept temporarily in app cache and deleted after playback or when you stop it. Continue only if you are comfortable sharing this reply.")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Checkbox(checked = dontShowPrivacyAgainChecked, onCheckedChange = { dontShowPrivacyAgainChecked = it })
-                    Text("Don’t show privacy notices again")
-                }
-            } },
-            confirmButton = {
-                TextButton(onClick = { confirmTtsPrivacy() }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showTtsPrivacyDialog = false
-                    pendingTtsMessage = null
-                    dontShowPrivacyAgainChecked = false
-                }) { Text("Cancel") }
-            }
+            onContinue = { confirmTtsPrivacy() }
         )
     }
 
     if (showRenameConversationDialog) {
-        MyAiTheme {
-            AlertDialog(
-                onDismissRequest = { showRenameConversationDialog = false },
-                title = { Text("Rename conversation") },
-                text = {
-                    OutlinedTextField(
-                        value = renameConversationDraft,
-                        onValueChange = { renameConversationDraft = it.take(500) },
-                        singleLine = true,
-                        label = { Text("Conversation name") },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                confirmButton = {
-                    TextButton(onClick = {
-                        val renamingId = conversationActionId
-                        showRenameConversationDialog = false
-                        if (renamingId != null) scope.launch {
-                            runCatching { localData.renameConversation(renamingId, renameConversationDraft) }
-                                .onFailure { errorText = it.message ?: "Unable to rename conversation." }
-                        }
-                    }) { Text("Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRenameConversationDialog = false }) { Text("Cancel") }
+        RenameConversationDialog(
+            value = renameConversationDraft,
+            onValueChange = { renameConversationDraft = it },
+            onDismiss = { showRenameConversationDialog = false },
+            onSave = {
+                val renamingId = conversationActionId
+                showRenameConversationDialog = false
+                if (renamingId != null) scope.launch {
+                    runCatching { localData.renameConversation(renamingId, renameConversationDraft) }
+                        .onFailure { errorText = it.message ?: "Unable to rename conversation." }
                 }
-            )
-        }
+            }
+        )
     }
 
     if (showDeleteConversationDialog) {
-        MyAiTheme {
-            AlertDialog(
-                onDismissRequest = { showDeleteConversationDialog = false },
-                title = { Text("Delete conversation?") },
-                text = { Text("This conversation and all its messages will be permanently deleted from this device.") },
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                confirmButton = {
-                    TextButton(onClick = {
-                        val deletingId = conversationActionId
-                        showDeleteConversationDialog = false
-                        if (deletingId != null) {
-                            scope.launch {
-                                deletePersistedRecordThenCleanup(
-                                    deleteRecord = { localData.deleteConversation(deletingId) },
-                                    cleanup = { deletedMessages ->
-                                        val images = deletedMessages.flatMap { stored ->
-                                            stored.attachmentsJson?.let { json ->
-                                                runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
-                                            }.orEmpty()
-                                        }.distinctBy { it.fileName }
-                                        runCatching { imageStore.delete(images) }
-                                    }
-                                )
-                                val remaining = localData.observeConversations().first()
-                                selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
+        DeleteConversationDialog(
+            onDismiss = { showDeleteConversationDialog = false },
+            onConfirm = {
+                val deletingId = conversationActionId
+                showDeleteConversationDialog = false
+                if (deletingId != null) {
+                    scope.launch {
+                        deletePersistedRecordThenCleanup(
+                            deleteRecord = { localData.deleteConversation(deletingId) },
+                            cleanup = { deletedMessages ->
+                                val images = deletedMessages.flatMap { stored ->
+                                    stored.attachmentsJson?.let { json ->
+                                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                                    }.orEmpty()
+                                }.distinctBy { it.fileName }
+                                runCatching { imageStore.delete(images) }
                             }
-                        }
-                    }) { Text("Delete") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConversationDialog = false }) { Text("Cancel") }
+                        )
+                        val remaining = localData.observeConversations().first()
+                        selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
+                    }
                 }
-            )
-        }
+            }
+        )
     }
 
     if (updateApiKeyDialogState.isVisible) {
@@ -2248,67 +1808,45 @@ fun MyAiApp() {
     }
 
     if (accountToDelete != null) {
-        val targetAccount = accountToDelete
-        AlertDialog(
-            onDismissRequest = {
+        DeleteApiAccountDialog(
+            accountLabel = accountToDelete?.accountLabel.orEmpty(),
+            projectLabel = accountToDelete?.projectLabel.orEmpty(),
+            errorMessage = deleteApiAccountError,
+            isDeleting = isDeletingApiAccount,
+            onDismiss = {
                 if (!isDeletingApiAccount) {
                     accountToDelete = null
                     deleteApiAccountError = null
                 }
             },
-            title = { Text("Delete API account?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Delete ${targetAccount?.accountLabel} · ${targetAccount?.projectLabel}? " +
-                            "Its encrypted API key, pool health, and local usage history will be removed. " +
-                            "Your conversations and messages will not be deleted."
-                    )
-                    deleteApiAccountError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !isDeletingApiAccount,
-                    onClick = {
-                        val deleting = targetAccount ?: return@TextButton
-                        isDeletingApiAccount = true
-                        deleteApiAccountError = null
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    accountRepository.deleteAccount(deleting.id)
-                                }
-                                smartApiPool.clearAccountState(deleting.id)
-                                usageTracker.clearAccount(deleting.id)
-                                if (selectedAccountId == deleting.id) {
-                                    val remaining = accounts.filterNot { it.id == deleting.id }
-                                    selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
-                                        ?: remaining.firstOrNull()?.id
-                                }
-                                if (apiKeyUpdateAccountId == deleting.id) {
-                                    apiKeyUpdateAccountId = null
-                                    updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
-                                }
-                                accountToDelete = null
-                            } catch (error: Exception) {
-                                deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
-                                    ?: "Unable to delete the API account"
-                            } finally {
-                                isDeletingApiAccount = false
-                            }
+            onConfirm = onConfirm@{
+                val deleting = accountToDelete ?: return@onConfirm
+                isDeletingApiAccount = true
+                deleteApiAccountError = null
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            accountRepository.deleteAccount(deleting.id)
                         }
-                    }
-                ) { Text(if (isDeletingApiAccount) "Deleting…" else "Delete account") }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isDeletingApiAccount,
-                    onClick = {
+                        smartApiPool.clearAccountState(deleting.id)
+                        usageTracker.clearAccount(deleting.id)
+                        if (selectedAccountId == deleting.id) {
+                            val remaining = accounts.filterNot { it.id == deleting.id }
+                            selectedAccountId = remaining.firstOrNull { it.isDefault }?.id
+                                ?: remaining.firstOrNull()?.id
+                        }
+                        if (apiKeyUpdateAccountId == deleting.id) {
+                            apiKeyUpdateAccountId = null
+                            updateApiKeyDialogState = updateApiKeyDialogState.dismiss()
+                        }
                         accountToDelete = null
-                        deleteApiAccountError = null
+                    } catch (error: Exception) {
+                        deleteApiAccountError = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Unable to delete the API account"
+                    } finally {
+                        isDeletingApiAccount = false
                     }
-                ) { Text("Cancel") }
+                }
             }
         )
     }
@@ -2340,964 +1878,3 @@ fun MyAiApp() {
     }
 }
 
-@Composable
-private fun SettingsScreen(
-    modifier: Modifier,
-    accounts: List<ApiAccountEntity>,
-    selectedAccountId: String?,
-    smartApiPoolEnabled: Boolean,
-    smartApiPool: SmartApiPool,
-    usageTracker: ModelUsageTracker,
-    modelSettingsErrorText: String?,
-    onSmartApiPoolEnabledChange: (Boolean) -> Unit,
-    onAccountSelected: (String) -> Unit,
-    onAddAccount: () -> Unit,
-    onUpdateAccountKey: () -> Unit,
-    onDeleteAccount: () -> Unit,
-    capability: com.ahmedbadr.myai.gemini.ModelCapability,
-    usageSnapshot: ModelUsageSnapshot?,
-    thinkingLevel: String,
-    onThinkingLevelChange: (String) -> Unit,
-    maxOutputTokens: String,
-    onMaxOutputTokensChange: (String) -> Unit,
-    temperature: String,
-    onTemperatureChange: (String) -> Unit,
-    topP: String,
-    onTopPChange: (String) -> Unit,
-    topK: String,
-    onTopKChange: (String) -> Unit,
-    systemInstruction: String,
-    onSystemInstructionChange: (String) -> Unit,
-    stopSequences: String,
-    onStopSequencesChange: (String) -> Unit,
-    seed: String,
-    onSeedChange: (String) -> Unit,
-    presencePenalty: String,
-    onPresencePenaltyChange: (String) -> Unit,
-    frequencyPenalty: String,
-    onFrequencyPenaltyChange: (String) -> Unit,
-    thinkingBudget: String,
-    onThinkingBudgetChange: (String) -> Unit,
-    creativity: String,
-    onCreativityChange: (String) -> Unit,
-    safetySettings: List<com.ahmedbadr.myai.gemini.ModelSafetySetting>,
-    onSafetySettingsChange: (List<com.ahmedbadr.myai.gemini.ModelSafetySetting>) -> Unit,
-    onSaveModelSettings: (ModelGenerationSettings) -> Unit,
-    onBack: () -> Unit,
-    isBusy: Boolean,
-    memories: List<MemoryEntity>,
-    memoryEnabled: Boolean,
-    onMemoryEnabledChange: (Boolean) -> Unit,
-    suggestionsEnabled: Boolean,
-    onSuggestionsEnabledChange: (Boolean) -> Unit,
-    memoryStatus: String?,
-    onAddMemory: (String, String) -> Unit,
-    onUpdateMemory: (String, String, String) -> Unit,
-    onDeleteMemory: (String) -> Unit,
-    onAcceptMemory: (String) -> Unit,
-    onRejectMemory: (String) -> Unit,
-    onClearMemories: () -> Unit
-) {
-    var accountMenuExpanded by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Manage your API accounts and model behavior", style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = onBack) { Text("Back to Chat") }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Smart API Pool", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (smartApiPoolEnabled) "Automatically rotates eligible accounts for each new request."
-                        else "Uses the manually selected API account.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(checked = smartApiPoolEnabled, onCheckedChange = onSmartApiPoolEnabledChange)
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("API Accounts", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    accounts.firstOrNull { it.id == selectedAccountId }?.let {
-                        "Selected: ${it.accountLabel} · ${it.projectLabel}"
-                    } ?: "No API account selected",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
-                        OutlinedButton(
-                            enabled = accounts.isNotEmpty() && !isBusy,
-                            onClick = { accountMenuExpanded = true }
-                        ) { Text("Choose account") }
-                        DropdownMenu(
-                            expanded = accountMenuExpanded,
-                            onDismissRequest = { accountMenuExpanded = false }
-                        ) {
-                            accounts.forEach { account ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (account.isDefault) "${account.accountLabel} (Default)"
-                                            else account.accountLabel
-                                        )
-                                    },
-                                    onClick = {
-                                        onAccountSelected(account.id)
-                                        accountMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    OutlinedButton(enabled = !isBusy, onClick = onAddAccount) {
-                        Text("Add API Account")
-                    }
-                }
-                if (selectedAccountId != null) {
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onUpdateAccountKey
-                    ) {
-                        Text("Update selected API key")
-                    }
-                    OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isBusy,
-                        onClick = onDeleteAccount,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Text("Delete selected API account")
-                    }
-                }
-            }
-        }
-
-        ModelUsagePanel(
-            capability = capability,
-            snapshot = usageSnapshot,
-            hasAccount = selectedAccountId != null
-        )
-
-        if (smartApiPoolEnabled) {
-            val monitoredModels = listOf(
-                "Chat · ${capability.displayName}" to capability.id,
-                "Audio transcription" to GeminiTranscriptionClient.MODEL_ID,
-                "Audio analysis" to GeminiAudioUnderstandingClient.MODEL_ID,
-                "Live transcription" to GeminiLiveTranscriptionClient.MODEL_ID,
-                "Live voice" to GeminiLiveVoiceClient.MODEL_ID,
-                "Text to speech" to GeminiTtsClient.MODEL_ID
-            ).distinctBy { it.second }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("API Pool Health", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Status and local request counts are tracked separately for each account and model.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    accounts.forEach { account ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall)
-                            monitoredModels.forEach { (modelLabel, modelId) ->
-                                val health = smartApiPool.snapshot(account.id, modelId)
-                                val usage = usageTracker.snapshot(account.id, modelId)
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(modelLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(health.status, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Text(
-                                        "Requests today: ${usage.requestsToday} · Last minute: ${usage.requestsLastMinute} · Success: ${health.successes} · Failures: ${health.failures}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        MemoryManagerPanel(
-            memories = memories,
-            memoryEnabled = memoryEnabled,
-            onMemoryEnabledChange = onMemoryEnabledChange,
-            suggestionsEnabled = suggestionsEnabled,
-            onSuggestionsEnabledChange = onSuggestionsEnabledChange,
-            onAdd = onAddMemory,
-            onUpdate = onUpdateMemory,
-            onDelete = onDeleteMemory,
-            onAccept = onAcceptMemory,
-            onReject = onRejectMemory,
-            onClearAll = onClearMemories
-        )
-        memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Generation settings", style = MaterialTheme.typography.titleMedium)
-            ModelSettingsPanel(
-                capability = capability,
-                thinkingLevel = thinkingLevel,
-                onThinkingLevelChange = onThinkingLevelChange,
-                maxOutputTokens = maxOutputTokens,
-                systemInstruction = systemInstruction,
-                onSystemInstructionChange = onSystemInstructionChange,
-                creativity = creativity,
-                onCreativityChange = onCreativityChange,
-                safetySettings = safetySettings,
-                onSafetySettingsChange = onSafetySettingsChange,
-                errorMessage = modelSettingsErrorText,
-                onSave = onSaveModelSettings
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChatHistoryDrawerContent(
-    conversations: List<ConversationEntity>,
-    selectedConversationId: String?,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    onNewChat: () -> Unit,
-    onImportBackup: () -> Unit,
-    onExportAll: () -> Unit,
-    onSelect: (String) -> Unit,
-    onRename: (String) -> Unit,
-    onExport: (String) -> Unit,
-    onDelete: (String) -> Unit
-) {
-    val filtered = conversations.filter { it.title.contains(searchQuery.trim(), ignoreCase = true) }
-    val active = filtered
-    Column(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text("ZUNO", style = MaterialTheme.typography.headlineSmall)
-        Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth()) { Text("＋  New chat") }
-        OutlinedButton(onClick = onImportBackup, modifier = Modifier.fillMaxWidth()) { Text("Import backup") }
-        TextButton(onClick = onExportAll, modifier = Modifier.fillMaxWidth()) { Text("Export all chats") }
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Search conversations") }
-        )
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            item { Text("Recent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 6.dp)) }
-            if (active.isEmpty()) {
-                item { Text("No conversations found", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            } else {
-                items(active, key = { it.id }) { conversation ->
-                    ConversationDrawerRow(
-                        conversation = conversation,
-                        selected = conversation.id == selectedConversationId,
-                        onSelect = { onSelect(conversation.id) },
-                        onRename = { onRename(conversation.id) },
-                        onExport = { onExport(conversation.id) },
-                        onDelete = { onDelete(conversation.id) }
-                    )
-                }
-            }
-        }
-        Text(
-            text = "${conversations.size} conversations",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ConversationDrawerRow(
-    conversation: ConversationEntity,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onRename: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var menuExpanded by remember(conversation.id) { mutableStateOf(false) }
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        NavigationDrawerItem(
-            label = {
-                Text(
-                    conversation.title.ifBlank { "New conversation" },
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-            },
-            selected = selected,
-            onClick = onSelect,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = { menuExpanded = true }) { Text("⋮") }
-        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-            DropdownMenuItem(text = { Text("Rename") }, onClick = { menuExpanded = false; onRename() })
-            DropdownMenuItem(text = { Text("Export conversation") }, onClick = { menuExpanded = false; onExport() })
-            DropdownMenuItem(text = { Text("Delete") }, onClick = { menuExpanded = false; onDelete() })
-        }
-    }
-}
-
-@Composable
-private fun ChatConversationHistorySelector(
-    conversations: List<ConversationEntity>,
-    selectedConversationId: String?,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelect: (String) -> Unit
-) {
-    val selectedTitle = conversations.firstOrNull { it.id == selectedConversationId }?.title
-        ?: "Conversations"
-    Column {
-        OutlinedButton(
-            enabled = conversations.isNotEmpty(),
-            onClick = { onExpandedChange(true) }
-        ) {
-            Text(selectedTitle)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
-            conversations.forEach { conversation ->
-                DropdownMenuItem(
-                    text = { Text(conversation.title.ifBlank { "New conversation" }) },
-                    onClick = {
-                        onSelect(conversation.id)
-                        onExpandedChange(false)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelPicker(
-    selectedModelId: String,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSelect: (String) -> Unit
-) {
-    Column {
-        val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
-        OutlinedButton(onClick = { onExpandedChange(true) }) {
-            Text(selectedModel?.displayName ?: selectedModelId)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
-            ModelCapabilityRegistry.chatModels.forEach { model ->
-                DropdownMenuItem(
-                    text = { Text(model.displayName) },
-                    onClick = { onSelect(model.id) }
-                )
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun ImageAttachmentThumbnail(image: StoredGeminiImage, store: GeminiImageAttachmentStore) {
-    val targetSizePx = (76f * LocalDensity.current.density).toInt().coerceAtLeast(1)
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = store.read(image)
-                try {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    val options = BitmapFactory.Options().apply {
-                        inSampleSize = calculateThumbnailInSampleSize(
-                            bounds.outWidth,
-                            bounds.outHeight,
-                            targetSizePx,
-                            targetSizePx
-                        )
-                    }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                } finally {
-                    bytes.fill(0)
-                }
-            }.getOrNull()
-        }
-    }
-    bitmap?.let {
-        Image(
-            bitmap = it.asImageBitmap(),
-            contentDescription = image.displayName,
-            modifier = Modifier.size(76.dp).clip(MaterialTheme.shapes.small),
-            contentScale = ContentScale.Crop
-        )
-    }
-}
-
-@Composable
-private fun MessageBubble(
-    message: MessageEntity,
-    imageStore: GeminiImageAttachmentStore,
-    canSpeak: Boolean,
-    isGeneratingSpeech: Boolean,
-    isPlayingSpeech: Boolean,
-    canEdit: Boolean,
-    canRegenerate: Boolean,
-    onCopy: (String) -> Unit,
-    onEdit: () -> Unit,
-    onRegenerate: () -> Unit,
-    onShare: (String) -> Unit,
-    onReadAloud: () -> Unit,
-    onStopSpeech: () -> Unit
-) {
-    val isUser = message.role == "user"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!message.attachmentsJson.isNullOrBlank()) {
-                    val images = remember(message.attachmentsJson) {
-                        runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        images.forEach { ImageAttachmentThumbnail(it, imageStore) }
-                    }
-                }
-                if (message.content.isNotBlank()) {
-                    MarkdownMessage(message.content)
-                }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.ContentCopy,
-                        description = "Copy message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onCopy(message.content) }
-                    )
-                    if (isUser && canEdit) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Edit,
-                            description = "Edit message",
-                            onClick = onEdit
-                        )
-                    }
-                    if (!isUser && canRegenerate) {
-                        MessageActionIconButton(
-                            imageVector = Icons.Filled.Refresh,
-                            description = "Regenerate response",
-                            onClick = onRegenerate
-                        )
-                    }
-                    MessageActionIconButton(
-                        imageVector = Icons.Filled.Share,
-                        description = "Share message",
-                        enabled = message.content.isNotBlank(),
-                        onClick = { onShare(message.content) }
-                    )
-                    if (!isUser) {
-                        MessageActionIconButton(
-                            imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop else Icons.Filled.VolumeUp,
-                            description = when {
-                                isGeneratingSpeech -> "Stop speech generation"
-                                isPlayingSpeech -> "Stop reading"
-                                else -> "Read aloud"
-                            },
-                            enabled = canSpeak || isGeneratingSpeech || isPlayingSpeech,
-                            onClick = if (isPlayingSpeech || isGeneratingSpeech) onStopSpeech else onReadAloud
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MessageActionIconButton(
-    imageVector: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    onClick: () -> Unit
-) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(description) } },
-        state = rememberTooltipState()
-    ) {
-        IconButton(onClick = onClick, enabled = enabled) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = description,
-                tint = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Start
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = when { isStreaming -> "Gemini is responding..."; isSaved -> "Partial response saved"; else -> "Partial response (not saved)" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                MarkdownMessage(text)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddApiAccountDialog(
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
-) {
-    var label by rememberSaveable { mutableStateOf("My account") }
-    var project by rememberSaveable { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add Gemini Account") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Account name") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = project,
-                    onValueChange = { project = it },
-                    label = { Text("Project name") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
-                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = label.isNotBlank() && project.isNotBlank() && key.isNotBlank(),
-                onClick = {
-                    val submittedKey = key
-                    key = ""
-                    onSave(label, project, submittedKey)
-                }
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-
-@Composable
-private fun UpdateApiKeyDialog(
-    accountLabel: String,
-    projectLabel: String,
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var key by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Update API Key") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Account: $accountLabel · $projectLabel")
-                Text("The existing account and its settings will be kept.")
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    label = { Text("New Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
-                )
-                errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = key.isNotBlank(),
-                onClick = {
-                    val submittedKey = key
-                    key = ""
-                    onSave(submittedKey)
-                }
-            ) {
-                Text("Save new key")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-private data class AudioFileSelection(val uri: Uri, val name: String, val mimeType: String, val size: Long)
-
-private fun readAudioMetadata(context: android.content.Context, uri: Uri): AudioFileSelection? {
-    var name = "audio-file"
-    var size = -1L
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
-        }
-    }
-    val mime = context.contentResolver.getType(uri) ?: return null
-    if (size <= 0L) return null
-    return AudioFileSelection(uri, name, mime, size)
-}
-
-private fun formatBytes(size: Long): String = when {
-    size >= 1024L * 1024L -> "%.1f MB".format(size / (1024.0 * 1024.0))
-    size >= 1024L -> "%.1f KB".format(size / 1024.0)
-    else -> "$size bytes"
-}
-
-private data class RetryContext(
-    val conversationId: String,
-    val accountId: String,
-    val modelId: String,
-    val message: String,
-    val settings: ModelGenerationSettings,
-    val attachmentsJson: String? = null
-)
-
-
-private suspend fun <T> runPooledApiRequest(
-    pool: SmartApiPool,
-    accounts: List<ApiAccountEntity>,
-    preferredAccountId: String?,
-    modelId: String,
-    accountRepository: SecureApiAccountRepository,
-    usageTracker: ModelUsageTracker,
-    request: suspend (ByteArray, () -> Unit) -> T
-): Pair<T, String> {
-    val candidates = pool.candidates(accounts, modelId, preferredAccountId)
-    if (candidates.isEmpty()) {
-        throw IllegalStateException("All API accounts are cooling down or unavailable for $modelId. Please wait and try again.")
-    }
-    var lastError: Exception? = null
-    for (account in candidates) {
-        val apiKey = try {
-            accountRepository.readApiKey(account.id)
-        } catch (error: Exception) {
-            if (!isRecoverableApiKeyReadFailure(error)) {
-                throw error
-            }
-            lastError = error
-            continue
-        }
-        var requestRecorded = false
-        val onRequest = {
-            if (!requestRecorded) {
-                usageTracker.recordRequest(account.id, modelId)
-                requestRecorded = true
-            }
-        }
-        try {
-            pool.recordAttempt(account.id, modelId)
-            val result = request(apiKey, onRequest)
-            pool.recordSuccess(account.id, modelId)
-            return result to account.id
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            val status = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.httpStatus
-                is GeminiTtsException -> error.httpStatus
-                is GeminiApiException -> error.httpStatus
-                else -> null
-            }
-            val retryAfter = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.retryAfterSeconds
-                is GeminiTtsException -> error.retryAfterSeconds
-                is GeminiApiException -> error.retryAfterSeconds
-                else -> null
-            }
-            if (status == null) throw error
-            pool.recordFailure(account.id, modelId, status, retryAfter)
-            if (status !in setOf(401, 403, 429, 500, 502, 503, 504)) throw error
-            lastError = error
-        } finally {
-            apiKey.fill(0)
-        }
-    }
-    throw (lastError ?: IllegalStateException("No eligible API account is available."))
-}
-
-private fun explainGeminiError(error: Exception): String {
-    val raw = error.message.orEmpty()
-    val normalized = raw.lowercase()
-    return when {
-        error is GeminiApiException && error.httpStatus == 429 ->
-            "Gemini usage limit or request-rate limit reached. Check this model's quota, then retry later."
-        error is GeminiApiException && error.httpStatus == 503 ->
-            "Gemini is temporarily overloaded. Your partial response is kept here; please retry shortly."
-        error is GeminiApiException && error.httpStatus in 500..599 ->
-            "Gemini is temporarily unavailable (HTTP ${error.httpStatus}). Your partial response is kept here; please retry."
-        error is GeminiApiException && error.httpStatus == 401 ->
-            "Gemini rejected the API key (HTTP 401). Check the API account in Settings."
-        error is GeminiApiException && error.httpStatus == 403 ->
-            "Gemini denied this request (HTTP 403). Check API access, model availability, and project restrictions."
-        "high demand" in normalized || "overloaded" in normalized ->
-            "Gemini is currently experiencing high demand. Your partial response is kept here; please retry shortly."
-        "unable to resolve host" in normalized || "timeout" in normalized || "network" in normalized ->
-            "Network connection problem. Your partial response is kept here; check your connection and retry."
-        else -> raw.ifBlank { "Unable to complete the Gemini response. Your partial response is kept here; please retry." }
-    }
-}
-
-
-private fun Context.findActivity(): Activity? {
-    var current: Context = this
-    while (true) {
-        if (current is Activity) return current
-        val wrapper = current as? ContextWrapper ?: return null
-        val next = wrapper.baseContext
-        if (next === current) return null
-        current = next
-    }
-}
-
-
-private class GenerationViewModel(
-    private val localData: LocalDataRepository,
-    private val chatRepository: GeminiChatRepository,
-    private val accountRepository: SecureApiAccountRepository,
-    private val usageTracker: ModelUsageTracker,
-    private val memorySuggestionGenerator: MemorySuggestionGenerator
-) : ViewModel() {
-    private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    val selectedConversationId = mutableStateOf<String?>(null)
-    val isSending = mutableStateOf(false)
-    val streamingText = mutableStateOf("")
-    val retryContext = mutableStateOf<RetryContext?>(null)
-    val partialSaved = mutableStateOf(false)
-    val errorText = mutableStateOf<String?>(null)
-    val memoryStatus = mutableStateOf<String?>(null)
-
-    private var activeJob: Job? = null
-    private val generationOwnership = GenerationRunOwnership()
-
-    fun launch(block: suspend CoroutineScope.() -> Unit): Job =
-        generationScope.launch(block = block)
-
-    fun cancelGeneration() {
-        activeJob?.cancel()
-    }
-
-    fun clearRetryContext() {
-        generationOwnership.invalidate()
-        activeJob?.cancel()
-        activeJob = null
-        isSending.value = false
-        retryContext.value = null
-        errorText.value = null
-        streamingText.value = ""
-        partialSaved.value = false
-    }
-
-    fun startStreaming(
-        context: RetryContext,
-        retry: Boolean,
-        existingMessage: Boolean = false,
-        memoryEnabled: Boolean,
-        memorySuggestionsEnabled: Boolean
-    ) {
-        val runId = generationOwnership.begin()
-        activeJob?.cancel()
-        streamingText.value = ""
-        errorText.value = null
-        partialSaved.value = false
-        retryContext.value = context
-        isSending.value = true
-        val job = generationScope.launch(start = CoroutineStart.LAZY) {
-            var completed = false
-            var actualAccountId = context.accountId
-            try {
-                val memoryContext = if (memoryEnabled) {
-                    localData.activeMemories().joinToString("\\n") { "- ${it.title}: ${it.content}" }
-                } else ""
-                val stream = if (retry) {
-                    chatRepository.retryLastMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        settings = context.settings,
-                        memoryContext = memoryContext
-                    )
-                } else if (existingMessage) {
-                    chatRepository.streamExistingMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        settings = context.settings,
-                        memoryContext = memoryContext
-                    )
-                } else {
-                    chatRepository.streamMessage(
-                        conversationId = context.conversationId,
-                        accountId = context.accountId,
-                        modelId = context.modelId,
-                        message = context.message,
-                        settings = context.settings,
-                        attachmentsJson = context.attachmentsJson,
-                        memoryContext = memoryContext
-                    )
-                }
-                stream.collect { event ->
-                    event.accountId?.let { actualAccountId = it }
-                    if (generationOwnership.isCurrent(runId) && event.text.isNotEmpty()) {
-                        streamingText.value += event.text
-                    }
-                }
-                completed = true
-                if (generationOwnership.isCurrent(runId) && memoryEnabled && memorySuggestionsEnabled && streamingText.value.isNotBlank()) {
-                    val completedReply = streamingText.value
-                    generationScope.launch {
-                        var suggestionKey: ByteArray? = null
-                        try {
-                            val exchange = localData.observeMessages(context.conversationId).first()
-                            val latestUser = exchange.lastOrNull { it.role == "user" }?.content.orEmpty()
-                            if (latestUser.isNotBlank()) {
-                                suggestionKey = accountRepository.readApiKey(actualAccountId)
-                                usageTracker.recordRequest(actualAccountId, context.modelId)
-                                val suggestions = memorySuggestionGenerator.suggest(
-                                    context.modelId, suggestionKey!!, latestUser, completedReply
-                                )
-                                suggestions.forEach { (title, content) ->
-                                    localData.addMemory(title, content, source = "suggested", status = "pending")
-                                }
-                                if (suggestions.isNotEmpty()) memoryStatus.value = "New memory suggestions are waiting for your approval."
-                            }
-                        } catch (_: Exception) {
-                            // Memory suggestions are optional and must never turn a successful chat into a failure.
-                        } finally {
-                            suggestionKey?.fill(0)
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                if (generationOwnership.isCurrent(runId)) {
-                    errorText.value = if (streamingText.value.isNotBlank()) {
-                        "Response stopped. You can save the partial text or retry."
-                    } else {
-                        "Generation stopped. You can retry the last message."
-                    }
-                }
-                throw cancelled
-            } catch (error: Exception) {
-                if (generationOwnership.isCurrent(runId)) {
-                    errorText.value = explainGeminiError(error)
-                }
-            } finally {
-                if (generationOwnership.isCurrent(runId)) {
-                    if (completed) {
-                        streamingText.value = ""
-                        retryContext.value = null
-                        partialSaved.value = false
-                        errorText.value = null
-                    }
-                    isSending.value = false
-                    activeJob = null
-                }
-            }
-        }
-        activeJob = job
-        job.start()
-    }
-
-    fun savePartialResponse() {
-        val context = retryContext.value ?: return
-        val content = streamingText.value
-        if (content.isBlank() || partialSaved.value) return
-        generationScope.launch {
-            try {
-                chatRepository.savePartialResponse(
-                    conversationId = context.conversationId,
-                    modelId = context.modelId,
-                    content = content
-                )
-                val savedState = PartialResponseUiState(
-                    text = streamingText.value,
-                    isSaved = partialSaved.value
-                ).afterSave(success = true, savedContent = content)
-                streamingText.value = savedState.text
-                partialSaved.value = savedState.isSaved
-            } catch (error: Exception) {
-                errorText.value = error.message ?: "Unable to save partial response"
-            }
-        }
-    }
-
-    override fun onCleared() {
-        generationScope.cancel()
-        super.onCleared()
-    }
-}
