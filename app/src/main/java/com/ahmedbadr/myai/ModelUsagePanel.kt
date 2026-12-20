@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +21,10 @@ import java.util.Locale
 internal fun ModelUsagePanel(
     capability: ModelCapability,
     snapshot: ModelUsageSnapshot?,
-    hasAccount: Boolean
+    hasAccount: Boolean,
+    selectedAccountLabel: String? = null,
+    smartApiPoolEnabled: Boolean = false,
+    poolSummary: PoolAggregateUsageSummary? = null
 ) {
     val number = NumberFormat.getIntegerInstance(Locale.US)
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -29,6 +33,13 @@ internal fun ModelUsagePanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("Usage for this model", style = MaterialTheme.typography.titleSmall)
+            if (hasAccount && !selectedAccountLabel.isNullOrBlank()) {
+                Text(
+                    "Selected account: $selectedAccountLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (!hasAccount || snapshot == null) {
                 Text(
                     "Choose an API account to start tracking this app's usage.",
@@ -62,6 +73,32 @@ internal fun ModelUsagePanel(
                     value = if (snapshot.hasTokenUsageData) number.format(snapshot.tokensToday) else "Not reported yet"
                 )
             }
+
+            if (smartApiPoolEnabled && poolSummary != null && poolSummary.accountCount > 1) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(
+                    "Smart API Pool total (${poolSummary.readyAccountCount}/${poolSummary.accountCount} ready)",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                val combinedRequestsToday = capability.requestsPerDay?.let { dailyLimit ->
+                    "${number.format(poolSummary.requestsTodayTotal)} / ~${number.format(dailyLimit.toLong() * poolSummary.accountCount)} across ${poolSummary.accountCount} accounts"
+                } ?: number.format(poolSummary.requestsTodayTotal)
+                UsageLine(
+                    label = "Combined requests today",
+                    value = combinedRequestsToday
+                )
+                UsageLine(
+                    label = "Combined requests in the last 60 seconds",
+                    value = number.format(poolSummary.requestsLastMinuteTotal)
+                )
+                if (poolSummary.hasTokenUsageData) {
+                    UsageLine(
+                        label = "Combined tokens today",
+                        value = number.format(poolSummary.tokensTodayTotal)
+                    )
+                }
+            }
+
             Text(
                 "App-only estimate: activity from AI Studio or other apps using the same API project is not included. Quotas are based on your 15 Dec 2026 snapshot and may change. Daily requests reset at midnight Pacific time.",
                 style = MaterialTheme.typography.labelSmall,
