@@ -31,15 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.ui.MemoryManagerPanel
-import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
-import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
-import com.ahmedbadr.myai.gemini.GeminiTtsClient
-import com.ahmedbadr.myai.gemini.GeminiLiveTranscriptionClient
-import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
-import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
-import com.ahmedbadr.myai.gemini.SmartApiPool
+import com.ahmedbadr.myai.gemini.ApiPoolAccountStatus
 
 @Composable
 internal fun SettingsScreen(
@@ -47,8 +41,10 @@ internal fun SettingsScreen(
     accounts: List<ApiAccountEntity>,
     selectedAccountId: String?,
     smartApiPoolEnabled: Boolean,
-    smartApiPool: SmartApiPool,
-    usageTracker: ModelUsageTracker,
+    poolHealthAccounts: List<PoolAccountHealthUi>,
+    poolHealthNowMillis: Long,
+    poolUsageSummary: PoolAggregateUsageSummary?,
+    onResetAccountCooldowns: (String) -> Unit,
     modelSettingsErrorText: String?,
     onSmartApiPoolEnabledChange: (Boolean) -> Unit,
     onAccountSelected: (String) -> Unit,
@@ -200,18 +196,14 @@ internal fun SettingsScreen(
         ModelUsagePanel(
             capability = capability,
             snapshot = usageSnapshot,
-            hasAccount = selectedAccountId != null
+            hasAccount = selectedAccountId != null,
+            selectedAccountLabel = accounts.firstOrNull { it.id == selectedAccountId }
+                ?.let { "${it.accountLabel} · ${it.projectLabel}" },
+            smartApiPoolEnabled = smartApiPoolEnabled,
+            poolSummary = poolUsageSummary
         )
 
-        if (smartApiPoolEnabled) {
-            val monitoredModels = listOf(
-                "Chat · ${capability.displayName}" to capability.id,
-                "Audio transcription" to GeminiTranscriptionClient.MODEL_ID,
-                "Audio analysis" to GeminiAudioUnderstandingClient.MODEL_ID,
-                "Live transcription" to GeminiLiveTranscriptionClient.MODEL_ID,
-                "Live voice" to GeminiLiveVoiceClient.MODEL_ID,
-                "Text to speech" to GeminiTtsClient.MODEL_ID
-            ).distinctBy { it.second }
+        if (poolHealthAccounts.isNotEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -219,25 +211,60 @@ internal fun SettingsScreen(
                 ) {
                     Text("API Pool Health", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Status and local request counts are tracked separately for each account and model.",
+                        if (smartApiPoolEnabled) {
+                            "Status and local request counts are tracked separately for each account and model."
+                        } else {
+                            "Smart API Pool is paused. Showing saved account health and local request counts."
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
-                    accounts.forEach { account ->
+                    poolHealthAccounts.forEach { account ->
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall)
-                            monitoredModels.forEach { (modelLabel, modelId) ->
-                                val health = smartApiPool.snapshot(account.id, modelId)
-                                val usage = usageTracker.snapshot(account.id, modelId)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${account.accountLabel} · ${account.projectLabel}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (account.hasActiveCooldown) {
+                                    TextButton(
+                                        enabled = !isBusy,
+                                        onClick = { onResetAccountCooldowns(account.accountId) }
+                                    ) { Text("Reset cooldowns") }
+                                }
+                            }
+                            account.rows.forEach { row ->
+                                val statusText = formatPoolStatusLabel(row.health, poolHealthNowMillis)
+                                val statusColor = when (row.health.state) {
+                                    ApiPoolAccountStatus.INVALID_KEY,
+                                    ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED -> MaterialTheme.colorScheme.error
+                                    ApiPoolAccountStatus.RATE_LIMITED,
+                                    ApiPoolAccountStatus.COOLING_DOWN -> MaterialTheme.colorScheme.tertiary
+                                    ApiPoolAccountStatus.READY -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(modelLabel, style = MaterialTheme.typography.bodySmall)
-                                        Text(health.status, style = MaterialTheme.typography.labelSmall)
+                                        Text(row.modelLabel, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            statusText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusColor
+                                        )
                                     }
+                                    val lastHttpSuffix =
+                                        if (row.health.state == ApiPoolAccountStatus.READY &&
+                                            row.health.lastHttpStatus > 0 &&
+                                            row.health.lastHttpStatus != 200
+                                        ) " · Last HTTP ${row.health.lastHttpStatus}" else ""
                                     Text(
-                                        "Requests today: ${usage.requestsToday} · Last minute: ${usage.requestsLastMinute} · Success: ${health.successes} · Failures: ${health.failures}",
+                                        "Requests today: ${row.usage.requestsToday} · Last minute: ${row.usage.requestsLastMinute} · Success: ${row.health.successes} · Failures: ${row.health.failures}$lastHttpSuffix",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
