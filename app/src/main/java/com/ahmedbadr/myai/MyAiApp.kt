@@ -1572,18 +1572,17 @@ fun MyAiApp() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ChatTopBar(
+                            selectedModelId = selectedModelId,
+                            modelMenuExpanded = modelMenuExpanded,
+                            onModelMenuExpandedChange = { modelMenuExpanded = it },
+                            onSelectModel = { selectedModelId = it; modelMenuExpanded = false },
                             accountStatus = if (selectedAccountId == null) "No API account configured" else "Ready to chat",
+                            isStreaming = isSending,
+                            hasAccount = selectedAccountId != null,
                             controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true }
-                        )
-
-                        ChatModelCard(
-                            selectedModelId = selectedModelId,
-                            expanded = modelMenuExpanded,
-                            onExpandedChange = { modelMenuExpanded = it },
-                            onSelect = { selectedModelId = it; modelMenuExpanded = false }
                         )
 
                         if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
