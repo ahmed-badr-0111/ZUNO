@@ -85,7 +85,8 @@ internal class GenerationViewModel(
     private val chatRepository: GeminiChatRepository,
     private val accountRepository: SecureApiAccountRepository,
     private val usageTracker: ModelUsageTracker,
-    private val memorySuggestionGenerator: MemorySuggestionGenerator
+    private val memorySuggestionGenerator: MemorySuggestionGenerator,
+    private val apiPool: SmartApiPool? = null
 ) : ViewModel() {
     private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -181,16 +182,47 @@ internal class GenerationViewModel(
                             val exchange = localData.observeMessages(context.conversationId).first()
                             val latestUser = exchange.lastOrNull { it.role == "user" }?.content.orEmpty()
                             if (latestUser.isNotBlank()) {
-                                suggestionKey = accountRepository.readApiKey(actualAccountId)
-                                usageTracker.recordRequest(actualAccountId, context.modelId)
-                                val suggestions = memorySuggestionGenerator.suggest(
-                                    context.modelId, suggestionKey!!, latestUser, completedReply
-                                )
+                                val suggestions = if (apiPool != null) {
+                                    val accounts = localData.observeApiAccounts().first()
+                                    runPooledApiRequestWithUsage(
+                                        pool = apiPool,
+                                        accounts = accounts,
+                                        preferredAccountId = actualAccountId,
+                                        modelId = context.modelId,
+                                        accountRepository = accountRepository,
+                                        usageTracker = usageTracker
+                                    ) { apiKey, onRequestAccepted, onTokenUsage ->
+                                        memorySuggestionGenerator.suggest(
+                                            modelId = context.modelId,
+                                            apiKey = apiKey,
+                                            userMessage = latestUser,
+                                            assistantReply = completedReply,
+                                            onRequestAccepted = onRequestAccepted,
+                                            onTokenUsage = onTokenUsage
+                                        )
+                                    }.first
+                                } else {
+                                    suggestionKey = accountRepository.readApiKey(actualAccountId)
+                                    try {
+                                        memorySuggestionGenerator.suggest(
+                                            modelId = context.modelId,
+                                            apiKey = suggestionKey!!,
+                                            userMessage = latestUser,
+                                            assistantReply = completedReply,
+                                            onRequestAccepted = { usageTracker.recordRequest(actualAccountId, context.modelId) },
+                                            onTokenUsage = { tokens -> usageTracker.recordTokenUsage(actualAccountId, context.modelId, tokens) }
+                                        )
+                                    } finally {
+                                        suggestionKey?.fill(0)
+                                    }
+                                }
                                 suggestions.forEach { (title, content) ->
                                     localData.addMemory(title, content, source = "suggested", status = "pending")
                                 }
                                 if (suggestions.isNotEmpty()) memoryStatus.value = "New memory suggestions are waiting for your approval."
                             }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: Exception) {
                             // Memory suggestions are optional and must never turn a successful chat into a failure.
                         } finally {
