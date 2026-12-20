@@ -80,6 +80,8 @@ import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
+import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
+import com.ahmedbadr.myai.gemini.shouldFailoverLiveHandshake
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
 import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
@@ -88,6 +90,7 @@ import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +100,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 @Composable
 fun MyAiApp() {
@@ -141,7 +145,7 @@ fun MyAiApp() {
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
         ?: error("ZUNO requires a ViewModelStoreOwner Activity.")
-    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator) {
+    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator, smartApiPool) {
         ViewModelProvider.create(viewModelStoreOwner, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -153,7 +157,8 @@ fun MyAiApp() {
                     chatRepository = chatRepository,
                     accountRepository = accountRepository,
                     usageTracker = usageTracker,
-                    memorySuggestionGenerator = memorySuggestionGenerator
+                    memorySuggestionGenerator = memorySuggestionGenerator,
+                    apiPool = smartApiPool
                 ) as T
             }
         })[GenerationViewModel::class.java]
@@ -467,6 +472,8 @@ fun MyAiApp() {
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val liveTranscriptionAttemptSeq = remember { AtomicInteger(0) }
+    val liveVoiceAttemptSeq = remember { AtomicInteger(0) }
     LaunchedEffect(shouldStartLiveSession) {
         if (shouldStartLiveSession) {
             shouldStartLiveSession = false
@@ -475,8 +482,6 @@ fun MyAiApp() {
                 liveTranscriptionError = "Select an API account in Settings before starting Live transcription."
                 return@LaunchedEffect
             }
-            // The start operation must outlive this effect: resetting the trigger state
-            // causes this LaunchedEffect to be cancelled immediately.
             lifecycleOwner.lifecycleScope.launch {
                 isLiveConnecting = true
                 isLiveTranscribing = false
@@ -485,58 +490,123 @@ fun MyAiApp() {
                 liveLanguageCode = null
                 liveTranscriptionError = null
                 liveTranscriptionDiagnostic = null
+                var session: com.ahmedbadr.myai.gemini.LiveTranscriptionSession? = null
+                var lastError: Exception? = null
+                var startedSession = false
                 try {
-                    val sessionAccount = smartApiPool.candidates(
-                        accounts, GeminiLiveTranscriptionClient.MODEL_ID, accountId
-                    ).firstOrNull() ?: throw IllegalStateException("No API account is currently available for Live transcription.")
-                    smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                    val requestKey = accountRepository.readApiKey(sessionAccount.id)
-                    try {
-                        liveSession = liveTranscriptionClient.start(requestKey,
-                            object : GeminiLiveTranscriptionClient.Callbacks {
-                                override fun onConnecting() { isLiveConnecting = true }
-                                override fun onDiagnostic(message: String) { liveTranscriptionDiagnostic = message }
-                                override fun onReady() {
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = true
-                                    usageTracker.recordRequest(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                                    smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
-                                }
-                                override fun onInterim(text: String) { liveInterim = text }
-                                override fun onFinal(text: String, languageCode: String?) {
-                                    if (text.isNotBlank()) {
-                                        liveTranscript = appendLiveTranscript(liveTranscript, text)
+                    val candidates = smartApiPool.candidates(accounts, GeminiLiveTranscriptionClient.MODEL_ID, accountId)
+                    if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for Live transcription.")
+                    for ((index, sessionAccount) in candidates.withIndex()) {
+                        val requestKey = try {
+                            accountRepository.readApiKey(sessionAccount.id)
+                        } catch (error: Exception) {
+                            if (!isRecoverableApiKeyReadFailure(error)) throw error
+                            smartApiPool.recordCredentialError(sessionAccount.id)
+                            lastError = error
+                            continue
+                        }
+                        val attemptId = liveTranscriptionAttemptSeq.incrementAndGet()
+                        var attemptReady = false
+                        val handshakeShouldRetryNext = CompletableDeferred<Boolean>()
+                        smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
+                        try {
+                            session = liveTranscriptionClient.start(requestKey,
+                                object : GeminiLiveTranscriptionClient.Callbacks {
+                                    override fun onConnecting() {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        isLiveConnecting = true
                                     }
-                                    if (!languageCode.isNullOrBlank()) liveLanguageCode = languageCode
-                                    liveInterim = ""
-                                }
-                                override fun onStopped() {
-                                    if (isLiveConnecting && liveTranscriptionError == null) {
-                                        liveTranscriptionError = "Live session ended before microphone capture started. No server or network error was received; please retry while the app stays in the foreground."
+                                    override fun onDiagnostic(message: String) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        liveTranscriptionDiagnostic = message
                                     }
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = false
-                                    liveSession = null
-                                    liveInterim = ""
-                                }
-                                override fun onError(message: String) {
-                                    onError(message, null)
-                                }
-                                override fun onError(message: String, httpStatus: Int?) {
-                                    if (httpStatus != null) {
-                                        smartApiPool.recordFailure(
-                                            sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID, httpStatus
-                                        )
+                                    override fun onReady() {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        attemptReady = true
+                                        isLiveConnecting = false
+                                        isLiveTranscribing = true
+                                        usageTracker.recordRequest(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
+                                        smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID)
+                                        handshakeShouldRetryNext.complete(false)
                                     }
-                                    liveTranscriptionError = message
-                                    isLiveConnecting = false
-                                    isLiveTranscribing = false
+                                    override fun onInterim(text: String) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        liveInterim = text
+                                    }
+                                    override fun onFinal(text: String, languageCode: String?) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        if (text.isNotBlank()) liveTranscript = appendLiveTranscript(liveTranscript, text)
+                                        if (!languageCode.isNullOrBlank()) liveLanguageCode = languageCode
+                                        liveInterim = ""
+                                    }
+                                    override fun onStopped() {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        if (isLiveConnecting && liveTranscriptionError == null) {
+                                            liveTranscriptionError = "Live session ended before microphone capture started. No server or network error was received; please retry while the app stays in the foreground."
+                                        }
+                                        isLiveConnecting = false
+                                        isLiveTranscribing = false
+                                        liveSession = null
+                                        liveInterim = ""
+                                        handshakeShouldRetryNext.complete(false)
+                                    }
+                                    override fun onError(message: String) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        onError(message, null, null, false, false)
+                                    }
+                                    override fun onError(message: String, httpStatus: Int?) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        onError(message, httpStatus, null, false, false)
+                                    }
+                                    override fun onError(
+                                        message: String,
+                                        httpStatus: Int?,
+                                        retryAfterSeconds: Long?,
+                                        isInvalidApiKey: Boolean,
+                                        isDailyQuotaExceeded: Boolean
+                                    ) {
+                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        if (httpStatus != null) {
+                                            smartApiPool.recordFailure(
+                                                sessionAccount.id, GeminiLiveTranscriptionClient.MODEL_ID,
+                                                httpStatus, retryAfterSeconds,
+                                                isInvalidApiKey = isInvalidApiKey,
+                                                isDailyQuotaExceeded = isDailyQuotaExceeded
+                                            )
+                                        }
+                                        if (shouldFailoverLiveHandshake(
+                                                reachedReady = attemptReady,
+                                                userStopped = false,
+                                                httpStatus = httpStatus,
+                                                isInvalidApiKey = isInvalidApiKey,
+                                                hasNextCandidate = index < candidates.lastIndex
+                                            )
+                                        ) {
+                                            liveTranscriptionAttemptSeq.compareAndSet(attemptId, attemptId + 1)
+                                            handshakeShouldRetryNext.complete(true)
+                                            return
+                                        }
+                                        liveTranscriptionError = message
+                                        isLiveConnecting = false
+                                        isLiveTranscribing = false
+                                        handshakeShouldRetryNext.complete(false)
+                                    }
                                 }
-                            }
-                        )
-                    } finally {
-                        requestKey.fill(0)
+                            )
+                            startedSession = true
+                            liveSession = session
+                        } finally {
+                            requestKey.fill(0)
+                        }
+                        val retryNext = try {
+                            handshakeShouldRetryNext.await()
+                        } catch (cancelled: CancellationException) {
+                            session?.stop()
+                            throw cancelled
+                        }
+                        if (!retryNext) break
                     }
+                    if (!startedSession) throw (lastError ?: IllegalStateException("No API account is available for Live transcription."))
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -547,6 +617,7 @@ fun MyAiApp() {
             }
         }
     }
+
     LaunchedEffect(shouldStartLiveVoiceSession) {
         if (shouldStartLiveVoiceSession) {
             shouldStartLiveVoiceSession = false
@@ -569,141 +640,178 @@ fun MyAiApp() {
                 liveVoiceError = null
                 liveVoiceMuted = false
                 liveVoiceSession?.stop()
+                var session: LiveVoiceSession? = null
+                var lastError: Exception? = null
+                var startedSession = false
                 try {
                     val conversationId = selectedConversationId
                         ?: localData.createConversation(selectedModelId = selectedModelId).id
                     selectedConversationId = conversationId
                     liveVoiceConversationId = conversationId
-                    val sessionAccount = smartApiPool.candidates(
-                        accounts, GeminiLiveVoiceClient.MODEL_ID, accountId
-                    ).firstOrNull() ?: throw IllegalStateException("No API account is currently available for Live voice.")
-                    smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                    val requestKey = accountRepository.readApiKey(sessionAccount.id)
-                    try {
-                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            liveVoiceError = "The app left the foreground before the voice connection started."
-                            val resetState = LiveVoiceLaunchState(
-                                isConnecting = isLiveVoiceConnecting,
-                                conversationId = liveVoiceConversationId
-                            ).afterForegroundExit()
-                            isLiveVoiceConnecting = resetState.isConnecting
-                            liveVoiceStatus = VoiceStatus.STOPPED
-                            liveVoiceConversationId = resetState.conversationId
-                            return@launch
+                    val candidates = smartApiPool.candidates(accounts, GeminiLiveVoiceClient.MODEL_ID, accountId)
+                    if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for Live voice.")
+                    for ((index, sessionAccount) in candidates.withIndex()) {
+                        val requestKey = try {
+                            accountRepository.readApiKey(sessionAccount.id)
+                        } catch (error: Exception) {
+                            if (!isRecoverableApiKeyReadFailure(error)) throw error
+                            smartApiPool.recordCredentialError(sessionAccount.id)
+                            lastError = error
+                            continue
                         }
-                        liveVoiceSession = liveVoiceClient.start(
-                            requestKey,
-                            object : GeminiLiveVoiceClient.Callbacks {
-                                override fun onConnecting() {
-                                    isLiveVoiceConnecting = true
-                                    liveVoiceStatus = VoiceStatus.CONNECTING
-                                }
-                                override fun onReady() {
-                                    isLiveVoiceConnecting = false
-                                    liveVoiceStatus = VoiceStatus.LISTENING
-                                    usageTracker.recordRequest(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                                    smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
-                                }
-                                override fun onStatus(status: VoiceStatus) {
-                                    liveVoiceStatus = status
-                                    liveVoiceMuted = status == VoiceStatus.MUTED
-                                }
-                                override fun onInputTranscript(text: String, interim: Boolean) {
-                                    if (interim) {
-                                        liveVoiceInputInterim = text
-                                    } else if (text.isNotBlank()) {
-                                        liveVoiceInputText = if (liveVoiceInputText.isBlank()) text
-                                            else liveVoiceInputText + "\n" + text
-                                        liveVoiceInputInterim = ""
-                                        scope.launch {
-                                            runCatching {
-                                                localData.appendMessage(
-                                                    conversationId,
-                                                    "user",
-                                                    text,
-                                                    GeminiLiveVoiceClient.MODEL_ID
-                                                )
-                                            }.onFailure {
-                                                liveVoiceError = "Could not save the recognized speech to this conversation."
-                                            }
-                                        }
-                                    }
-                                }
-                                override fun onOutputTranscript(text: String) {
-                                    if (text.isNotBlank()) {
-                                        liveVoiceAssistantPending += text
-                                        liveVoiceAssistantText = liveVoiceAssistantPending
-                                    }
-                                }
-                                override fun onTurnComplete() {
-                                    val assistantText = liveVoiceAssistantPending.trim()
-                                    liveVoiceAssistantPending = ""
-                                    liveVoiceAssistantText = ""
-                                    if (assistantText.isNotBlank()) {
-                                        scope.launch {
-                                            runCatching {
-                                                localData.appendMessage(
-                                                    conversationId,
-                                                    "model",
-                                                    assistantText,
-                                                    GeminiLiveVoiceClient.MODEL_ID
-                                                )
-                                            }.onFailure {
-                                                liveVoiceError = "Could not save Gemini's reply to this conversation."
-                                            }
-                                        }
-                                    }
-                                }
-                                override fun onSessionEnding() {
-                                    liveVoiceError = "Gemini is ending this connection. The current call will stop safely."
-                                }
-                                override fun onError(message: String) {
-                                    onError(message, null, null)
-                                }
-                                override fun onError(message: String, httpStatus: Int?) {
-                                    onError(message, httpStatus, null)
-                                }
-                                override fun onError(
-                                    message: String,
-                                    httpStatus: Int?,
-                                    retryAfterSeconds: Long?
-                                ) {
-                                    if (httpStatus != null) {
-                                        smartApiPool.recordFailure(
-                                            sessionAccount.id,
-                                            GeminiLiveVoiceClient.MODEL_ID,
-                                            httpStatus,
-                                            retryAfterSeconds
-                                        )
-                                    }
-                                    liveVoiceError = message
-                                    isLiveVoiceConnecting = false
-                                }
-                                override fun onTokenUsage(totalTokens: Int) {
-                                    usageTracker.recordTokenUsage(
-                                        sessionAccount.id,
-                                        GeminiLiveVoiceClient.MODEL_ID,
-                                        totalTokens
-                                    )
-                                }
-                                override fun onStopped() {
-                                    isLiveVoiceConnecting = false
-                                    liveVoiceStatus = VoiceStatus.STOPPED
-                                    liveVoiceSession = null
-                                    liveVoiceConversationId = null
-                                    liveVoiceMuted = false
-                                    liveVoiceInputInterim = ""
-                                    liveVoiceAssistantPending = ""
-                                    liveVoiceAssistantText = ""
-                                }
+                        val attemptId = liveVoiceAttemptSeq.incrementAndGet()
+                        var attemptReady = false
+                        val handshakeShouldRetryNext = CompletableDeferred<Boolean>()
+                        smartApiPool.recordAttempt(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
+                        try {
+                            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                liveVoiceError = "The app left the foreground before the voice connection started."
+                                liveVoiceStatus = VoiceStatus.STOPPED
+                                liveVoiceConversationId = null
+                                return@launch
                             }
-                        )
-                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            liveVoiceSession?.stop()
+                            session = liveVoiceClient.start(
+                                requestKey,
+                                object : GeminiLiveVoiceClient.Callbacks {
+                                    override fun onConnecting() {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        isLiveVoiceConnecting = true
+                                        liveVoiceStatus = VoiceStatus.CONNECTING
+                                    }
+                                    override fun onReady() {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        attemptReady = true
+                                        isLiveVoiceConnecting = false
+                                        liveVoiceStatus = VoiceStatus.LISTENING
+                                        usageTracker.recordRequest(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
+                                        smartApiPool.recordSuccess(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID)
+                                        handshakeShouldRetryNext.complete(false)
+                                    }
+                                    override fun onStatus(status: VoiceStatus) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        liveVoiceStatus = status
+                                        liveVoiceMuted = status == VoiceStatus.MUTED
+                                    }
+                                    override fun onInputTranscript(text: String, interim: Boolean) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        if (interim) {
+                                            liveVoiceInputInterim = text
+                                        } else if (text.isNotBlank()) {
+                                            liveVoiceInputText = if (liveVoiceInputText.isBlank()) text else liveVoiceInputText + "\n" + text
+                                            liveVoiceInputInterim = ""
+                                            scope.launch {
+                                                if (liveVoiceAttemptSeq.get() != attemptId) return@launch
+                                                runCatching {
+                                                    localData.appendMessage(conversationId, "user", text, GeminiLiveVoiceClient.MODEL_ID)
+                                                }.onFailure {
+                                                    if (liveVoiceAttemptSeq.get() == attemptId) liveVoiceError = "Could not save the recognized speech to this conversation."
+                                                }
+                                            }
+                                        }
+                                    }
+                                    override fun onOutputTranscript(text: String) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        if (text.isNotBlank()) {
+                                            liveVoiceAssistantPending += text
+                                            liveVoiceAssistantText = liveVoiceAssistantPending
+                                        }
+                                    }
+                                    override fun onTurnComplete() {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        val assistantText = liveVoiceAssistantPending.trim()
+                                        liveVoiceAssistantPending = ""
+                                        liveVoiceAssistantText = ""
+                                        if (assistantText.isNotBlank()) {
+                                            scope.launch {
+                                                if (liveVoiceAttemptSeq.get() != attemptId) return@launch
+                                                runCatching {
+                                                    localData.appendMessage(conversationId, "model", assistantText, GeminiLiveVoiceClient.MODEL_ID)
+                                                }.onFailure {
+                                                    if (liveVoiceAttemptSeq.get() == attemptId) liveVoiceError = "Could not save Gemini's reply to this conversation."
+                                                }
+                                            }
+                                        }
+                                    }
+                                    override fun onSessionEnding() {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        liveVoiceError = "Gemini is ending this connection. The current call will stop safely."
+                                    }
+                                    override fun onError(message: String) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        onError(message, null, null, false, false)
+                                    }
+                                    override fun onError(message: String, httpStatus: Int?) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        onError(message, httpStatus, null, false, false)
+                                    }
+                                    override fun onError(message: String, httpStatus: Int?, retryAfterSeconds: Long?) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        onError(message, httpStatus, retryAfterSeconds, false, false)
+                                    }
+                                    override fun onError(
+                                        message: String,
+                                        httpStatus: Int?,
+                                        retryAfterSeconds: Long?,
+                                        isInvalidApiKey: Boolean,
+                                        isDailyQuotaExceeded: Boolean
+                                    ) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        if (httpStatus != null) {
+                                            smartApiPool.recordFailure(
+                                                sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID, httpStatus, retryAfterSeconds,
+                                                isInvalidApiKey = isInvalidApiKey,
+                                                isDailyQuotaExceeded = isDailyQuotaExceeded
+                                            )
+                                        }
+                                        if (shouldFailoverLiveHandshake(
+                                                reachedReady = attemptReady,
+                                                userStopped = false,
+                                                httpStatus = httpStatus,
+                                                isInvalidApiKey = isInvalidApiKey,
+                                                hasNextCandidate = index < candidates.lastIndex
+                                            )
+                                        ) {
+                                            liveVoiceAttemptSeq.compareAndSet(attemptId, attemptId + 1)
+                                            handshakeShouldRetryNext.complete(true)
+                                            return
+                                        }
+                                        liveVoiceError = message
+                                        isLiveVoiceConnecting = false
+                                        handshakeShouldRetryNext.complete(false)
+                                    }
+                                    override fun onTokenUsage(totalTokens: Int) {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        usageTracker.recordTokenUsage(sessionAccount.id, GeminiLiveVoiceClient.MODEL_ID, totalTokens)
+                                    }
+                                    override fun onStopped() {
+                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        isLiveVoiceConnecting = false
+                                        liveVoiceStatus = VoiceStatus.STOPPED
+                                        liveVoiceSession = null
+                                        liveVoiceConversationId = null
+                                        liveVoiceMuted = false
+                                        liveVoiceInputInterim = ""
+                                        liveVoiceAssistantPending = ""
+                                        liveVoiceAssistantText = ""
+                                        handshakeShouldRetryNext.complete(false)
+                                    }
+                                }
+                            )
+                            startedSession = true
+                            liveVoiceSession = session
+                            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) session?.stop()
+                        } finally {
+                            requestKey.fill(0)
                         }
-                    } finally {
-                        requestKey.fill(0)
+                        val retryNext = try {
+                            handshakeShouldRetryNext.await()
+                        } catch (cancelled: CancellationException) {
+                            session?.stop()
+                            throw cancelled
+                        }
+                        if (!retryNext) break
                     }
+                    if (!startedSession) throw (lastError ?: IllegalStateException("No API account is available for Live voice."))
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -715,6 +823,7 @@ fun MyAiApp() {
             }
         }
     }
+
     // Keep this effect stable for the screen lifetime. Keying it by liveSession
     // disposes the previous effect as soon as a session is assigned; its onDispose
     // would then stop the very session that has just been created.
