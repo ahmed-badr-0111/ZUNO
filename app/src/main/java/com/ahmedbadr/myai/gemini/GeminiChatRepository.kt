@@ -69,7 +69,6 @@ class GeminiChatRepository(
                 }
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
-                    usageTracker.recordRequest(account.id, modelId)
                     answer = client.generate(
                         modelId = modelId,
                         apiKey = apiKey,
@@ -79,7 +78,9 @@ class GeminiChatRepository(
                             maxOutputTokens = settings.maxOutputTokens,
                             systemInstruction = settings.systemInstruction
                         ),
-                        settings = settings
+                        settings = settings,
+                        onRequestAccepted = { usageTracker.recordRequest(account.id, modelId) },
+                        onTokenUsage = { tokens -> usageTracker.recordTokenUsage(account.id, modelId, tokens) }
                     )
                     apiPool?.recordSuccess(account.id, modelId)
                     break
@@ -245,12 +246,12 @@ class GeminiChatRepository(
                 var responseStarted = false
                 try {
                     apiPool?.recordAttempt(account.id, modelId)
-                    usageTracker.recordRequest(account.id, modelId)
                     client.stream(
                         modelId = modelId,
                         apiKey = apiKey,
                         turns = requestHistory,
-                        settings = settings
+                        settings = settings,
+                        onRequestAccepted = { usageTracker.recordRequest(account.id, modelId) }
                     ).collect { event ->
                         responseStarted = true
                         if (event.text.isNotEmpty()) answer.append(event.text)
