@@ -1334,13 +1334,14 @@ fun MyAiApp() {
 
     fun startRegenerating(userMessage: MessageEntity) {
         val accountId = selectedAccountId ?: return
-        if (isSending || selectedConversationId != userMessage.conversationId) return
+        if (isSending || isPreparingSend || selectedConversationId != userMessage.conversationId) return
         // Regeneration always targets the model currently selected by the user.
         // Decode the original snapshot against that model so compatible original settings survive,
         // while unsupported options fall back to the selected model's safe defaults.
         val modelId = selectedModelId
         val settings = userMessage.generationSettingsJson?.let { ModelSettingsCodec.decode(modelId, it) }
             ?: currentModelSettings ?: ModelCapabilityRegistry.defaultSettings(modelId)
+        isPreparingSend = true
         generationOwner.launch {
             try {
                 val removed = localData.deleteMessagesAfter(userMessage.id)
@@ -1364,6 +1365,8 @@ fun MyAiApp() {
                 startStreaming(retry, retry = false, existingMessage = true)
             } catch (error: Exception) {
                 errorText = error.message ?: "Unable to regenerate this response."
+            } finally {
+                isPreparingSend = false
             }
         }
     }
@@ -1590,7 +1593,7 @@ fun MyAiApp() {
                         if (accounts.isEmpty()) {
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
-                        if (!isSending && interruptedUserMessage != null &&
+                        if (!isSending && !isPreparingSend && interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
                         ) {
                             val interrupted = interruptedUserMessage
@@ -1658,14 +1661,14 @@ fun MyAiApp() {
                                     }
                                 )
                             }
-                            if (streamingText.isNotEmpty()) {
+                            if (streamingText.isNotEmpty() || isSending) {
                                 item(key = "streaming-response") {
                                     StreamingBubble(text = streamingText, isStreaming = isSending, isSaved = partialSaved)
                                 }
                             }
                         }
-                        LaunchedEffect(messages.size, streamingText.isNotEmpty()) {
-                            if (streamingText.isNotEmpty()) {
+                        LaunchedEffect(messages.size, streamingText.isNotEmpty() || isSending) {
+                            if (streamingText.isNotEmpty() || isSending) {
                                 snapshotFlow { streamingText.length }
                                     .distinctUntilChanged()
                                     .collect {
