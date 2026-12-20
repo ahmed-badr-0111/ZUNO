@@ -160,7 +160,32 @@ internal fun SettingsScreen(
     onStopSequencesChange: (String) -> Unit,
     seed: String,
     onSeedChange: (String) -> Unit,
-    pre) {
+    presencePenalty: String,
+    onPresencePenaltyChange: (String) -> Unit,
+    frequencyPenalty: String,
+    onFrequencyPenaltyChange: (String) -> Unit,
+    thinkingBudget: String,
+    onThinkingBudgetChange: (String) -> Unit,
+    creativity: String,
+    onCreativityChange: (String) -> Unit,
+    safetySettings: List<com.ahmedbadr.myai.gemini.ModelSafetySetting>,
+    onSafetySettingsChange: (List<com.ahmedbadr.myai.gemini.ModelSafetySetting>) -> Unit,
+    onSaveModelSettings: (ModelGenerationSettings) -> Unit,
+    onBack: () -> Unit,
+    isBusy: Boolean,
+    memories: List<MemoryEntity>,
+    memoryEnabled: Boolean,
+    onMemoryEnabledChange: (Boolean) -> Unit,
+    suggestionsEnabled: Boolean,
+    onSuggestionsEnabledChange: (Boolean) -> Unit,
+    memoryStatus: String?,
+    onAddMemory: (String, String) -> Unit,
+    onUpdateMemory: (String, String, String) -> Unit,
+    onDeleteMemory: (String) -> Unit,
+    onAcceptMemory: (String) -> Unit,
+    onRejectMemory: (String) -> Unit,
+    onClearMemories: () -> Unit
+) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
     Column(
@@ -380,29 +405,6 @@ internal fun SettingsScreen(
             errorMessage = modelSettingsErrorText,
             onSave = onSaveModelSettings
         )
-    }
-}eject = onRejectMemory,
-            onClearAll = onClearMemories
-        )
-        memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Generation settings", style = MaterialTheme.typography.titleMedium)
-            ModelSettingsPanel(
-                capability = capability,
-                thinkingLevel = thinkingLevel,
-                onThinkingLevelChange = onThinkingLevelChange,
-                maxOutputTokens = maxOutputTokens,
-                systemInstruction = systemInstruction,
-                onSystemInstructionChange = onSystemInstructionChange,
-                creativity = creativity,
-                onCreativityChange = onCreativityChange,
-                safetySettings = safetySettings,
-                onSafetySettingsChange = onSafetySettingsChange,
-                errorMessage = modelSettingsErrorText,
-                onSave = onSaveModelSettings
-            )
-        }
     }
 }
 
