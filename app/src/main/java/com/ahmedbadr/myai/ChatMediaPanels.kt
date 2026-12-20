@@ -49,6 +49,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
+import com.ahmedbadr.myai.gemini.GeminiDocumentAttachmentStore
+import com.ahmedbadr.myai.gemini.DocumentAttachmentCategory
+import com.ahmedbadr.myai.gemini.ModelCapability
+import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.gemini.VoiceStatus
 
@@ -120,6 +124,62 @@ internal fun SelectedImagesPanel(
                         onClick = { onRemoveImage(index, image) }
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Remove image", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+internal fun SelectedDocumentsPanel(
+    selectedDocuments: List<StoredGeminiDocument>,
+    capability: ModelCapability,
+    onRemoveDocument: (Int, StoredGeminiDocument) -> Unit
+) {
+    if (selectedDocuments.isNotEmpty()) {
+        ZunoPanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Documents to send (${selectedDocuments.size})", style = MaterialTheme.typography.titleSmall)
+            }
+            selectedDocuments.forEachIndexed { index, doc ->
+                val supported = GeminiDocumentAttachmentStore.isSupportedByCapability(doc, capability)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.width(44.dp).size(width = 44.dp, height = 36.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (supported) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                doc.category.badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (supported) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(doc.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(formatBytes(doc.sizeBytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!supported) {
+                            Text(
+                                "Not supported by ${capability.displayName} — switch model or remove",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    IconButton(
+                        modifier = Modifier.size(34.dp),
+                        onClick = { onRemoveDocument(index, doc) }
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove document", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
