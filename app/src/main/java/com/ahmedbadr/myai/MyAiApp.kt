@@ -1099,14 +1099,14 @@ fun MyAiApp() {
                             transcriptionError = null
                             scope.launch {
                                 try {
-                                    val (transcript, _) = runPooledApiRequest(
+                                    val (transcript, _) = runPooledApiRequestWithUsage(
                                         pool = smartApiPool,
                                         accounts = accounts,
                                         preferredAccountId = accountId,
                                         modelId = GeminiTranscriptionClient.MODEL_ID,
                                         accountRepository = accountRepository,
                                         usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
+                                    ) { requestKey, onRequest, onTokenUsage ->
                                         val audioInput = context.contentResolver.openInputStream(file.uri)
                                             ?: throw IllegalStateException("Unable to open the selected audio file")
                                         audioInput.use {
@@ -1117,7 +1117,8 @@ fun MyAiApp() {
                                                 fileName = file.name,
                                                 mimeType = file.mimeType,
                                                 languageCode = null,
-                                                onTranscriptionRequest = onRequest
+                                                onTranscriptionRequest = onRequest,
+                                                onTokenUsage = onTokenUsage
                                             )
                                         }
                                     }
@@ -1153,14 +1154,14 @@ fun MyAiApp() {
                             audioAnalysisResult = null
                             scope.launch {
                                 try {
-                                    val (result, _) = runPooledApiRequest(
+                                    val (result, _) = runPooledApiRequestWithUsage(
                                         pool = smartApiPool,
                                         accounts = accounts,
                                         preferredAccountId = accountId,
                                         modelId = GeminiAudioUnderstandingClient.MODEL_ID,
                                         accountRepository = accountRepository,
                                         usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
+                                    ) { requestKey, onRequest, onTokenUsage ->
                                         val audioInput = context.contentResolver.openInputStream(file.uri)
                                             ?: throw IllegalStateException("Unable to open the selected audio file")
                                         audioInput.use {
@@ -1171,7 +1172,8 @@ fun MyAiApp() {
                                                 fileName = file.name,
                                                 mimeType = file.mimeType,
                                                 instruction = instruction,
-                                                onModelRequest = onRequest
+                                                onModelRequest = onRequest,
+                                                onTokenUsage = onTokenUsage
                                             )
                                         }
                                     }
@@ -1234,16 +1236,20 @@ fun MyAiApp() {
                                 try {
                                     // Validate locally before selecting an account or recording usage.
                                     GeminiTtsClient.validatedText(message.content)
-                                    val (audio, _) = runPooledApiRequest(
+                                    val (audio, _) = runPooledApiRequestWithUsage(
                                         pool = smartApiPool,
                                         accounts = accounts,
                                         preferredAccountId = accountId,
                                         modelId = GeminiTtsClient.MODEL_ID,
                                         accountRepository = accountRepository,
                                         usageTracker = usageTracker
-                                    ) { requestKey, onRequest ->
-                                        onRequest()
-                                        ttsClient.synthesize(apiKey = requestKey, text = message.content)
+                                    ) { requestKey, onRequest, onTokenUsage ->
+                                        ttsClient.synthesize(
+                                            apiKey = requestKey,
+                                            text = message.content,
+                                            onRequestAccepted = onRequest,
+                                            onTokenUsage = onTokenUsage
+                                        )
                                     }
                                     ttsPlayer.play(
                                         wavBytes = audio,
