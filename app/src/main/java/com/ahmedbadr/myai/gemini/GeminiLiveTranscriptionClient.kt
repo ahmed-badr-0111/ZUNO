@@ -53,6 +53,13 @@ class GeminiLiveTranscriptionClient(
         fun onStopped()
         fun onError(message: String)
         fun onError(message: String, httpStatus: Int?) { onError(message) }
+        fun onError(
+            message: String,
+            httpStatus: Int?,
+            retryAfterSeconds: Long?,
+            isInvalidApiKey: Boolean,
+            isDailyQuotaExceeded: Boolean
+        ) { onError(message, httpStatus) }
     }
 
     companion object {
@@ -230,13 +237,19 @@ class LiveTranscriptionSession internal constructor(
                         )
                     }
                     val status = response?.code
-                    val message = when (status) {
-                        401, 403 -> "Google rejected access. Check the selected API account and Live API availability."
-                        429 -> "Gemini Transcribe Live 1 quota or rate limit reached. Try again later."
-                        503 -> "Gemini Live transcription is temporarily unavailable. Try again later."
+                    val errorBody = runCatching { response?.body?.string().orEmpty() }.getOrDefault("")
+                    val parsed = parseGeminiApiError(errorBody)
+                    val retryAfterSeconds = parseRetryAfterSeconds(response?.header("Retry-After"))
+                        ?: parsed.retryDelaySeconds
+                    val isInvalidApiKey = status != null &&
+                        isInvalidApiKeyError(status, parsed.reason, parsed.service)
+                    val message = when {
+                        isInvalidApiKey -> "Google rejected access. Check the selected API account and Live API availability."
+                        status == 429 -> "Gemini Transcribe Live 1 quota or rate limit reached. Try again later."
+                        status == 503 -> "Gemini Live transcription is temporarily unavailable. Try again later."
                         else -> "Live transcription connection failed before a valid HTTP upgrade: $cause"
                     }
-                    fail(message, status)
+                    fail(message, status, retryAfterSeconds, isInvalidApiKey, parsed.isDailyQuotaExceeded)
                 }
             }
 
@@ -335,9 +348,19 @@ class LiveTranscriptionSession internal constructor(
         }
     }
 
-    private fun fail(message: String, httpStatus: Int? = null) {
+    private fun fail(
+        message: String,
+        httpStatus: Int? = null,
+        retryAfterSeconds: Long? = null,
+        isInvalidApiKey: Boolean = false,
+        isDailyQuotaExceeded: Boolean = false
+    ) {
         if (!stopped.compareAndSet(false, true)) return
-        dispatch { callbacks.onError(message, httpStatus) }
+        dispatch {
+            callbacks.onError(
+                message, httpStatus, retryAfterSeconds, isInvalidApiKey, isDailyQuotaExceeded
+            )
+        }
         socket?.cancel()
         finish()
     }

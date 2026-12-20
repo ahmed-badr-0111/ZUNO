@@ -31,7 +31,9 @@ class GeminiTtsClient(
         apiKey: ByteArray,
         text: String,
         voice: String = DEFAULT_VOICE,
-        style: String? = null
+        style: String? = null,
+        onRequestAccepted: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null
     ): ByteArray = withContext(Dispatchers.IO) {
         require(apiKey.isNotEmpty()) { "API key is empty" }
         val cleanText = validatedText(text)
@@ -66,6 +68,8 @@ class GeminiTtsClient(
                     parsed.isDailyQuotaExceeded
                 )
             }
+            onRequestAccepted?.invoke()
+            parseTotalTokenCount(response)?.let { onTokenUsage?.invoke(it) }
             extractAudio(response)
         } finally {
             connection.disconnect()

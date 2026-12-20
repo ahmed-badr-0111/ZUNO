@@ -63,7 +63,9 @@ class GeminiGenerateContentClient(
         modelId: String,
         apiKey: ByteArray,
         turns: List<GeminiTurn>,
-        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
+        onRequestAccepted: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         val requestBody = buildRequestBody(modelId, apiKey, turns, settings)
         val connection = (URL("$BASE_URL/$modelId:generateContent").openConnection() as HttpURLConnection)
@@ -79,6 +81,8 @@ class GeminiGenerateContentClient(
             if (status !in 200..299) {
                 throw apiException(connection, status, responseText)
             }
+            onRequestAccepted?.invoke()
+            parseTotalTokenCount(responseText)?.let { onTokenUsage?.invoke(it) }
             parseCompleteResponse(responseText)
         } finally {
             connection.disconnect()
@@ -95,7 +99,8 @@ class GeminiGenerateContentClient(
         modelId: String,
         apiKey: ByteArray,
         turns: List<GeminiTurn>,
-        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
+        onRequestAccepted: (() -> Unit)? = null
     ): Flow<GeminiStreamEvent> = callbackFlow {
         val requestBody = withContext(Dispatchers.IO) { buildRequestBody(modelId, apiKey, turns, settings) }
         val connection = (URL("$BASE_URL/$modelId:streamGenerateContent?alt=sse")
@@ -114,6 +119,7 @@ class GeminiGenerateContentClient(
                 if (status !in 200..299) {
                     throw apiException(connection, status, readResponseBody(connection, status))
                 }
+                onRequestAccepted?.invoke()
 
                 var sawFinishReason = false
                 var emittedText = false

@@ -12,7 +12,9 @@ class MemorySuggestionGenerator(
         modelId: String,
         apiKey: ByteArray,
         userMessage: String,
-        assistantReply: String
+        assistantReply: String,
+        onRequestAccepted: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null
     ): List<Pair<String, String>> {
         if (userMessage.isBlank() || assistantReply.isBlank()) return emptyList()
         val prompt = """
@@ -31,7 +33,9 @@ class MemorySuggestionGenerator(
             modelId = modelId,
             apiKey = apiKey,
             turns = listOf(GeminiTurn("user", prompt)),
-            settings = ModelCapabilityRegistry.defaultSettings(modelId).copy(maxOutputTokens = 512)
+            settings = ModelCapabilityRegistry.defaultSettings(modelId).copy(maxOutputTokens = 512),
+            onRequestAccepted = onRequestAccepted,
+            onTokenUsage = onTokenUsage
         )
         val start = result.indexOf('[')
         val end = result.lastIndexOf(']')

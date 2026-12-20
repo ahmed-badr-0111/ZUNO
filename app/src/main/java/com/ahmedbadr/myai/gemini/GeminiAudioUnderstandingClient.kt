@@ -27,7 +27,8 @@ class GeminiAudioUnderstandingClient(
         fileName: String,
         mimeType: String,
         instruction: String,
-        onModelRequest: (() -> Unit)? = null
+        onModelRequest: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         require(apiKey.isNotEmpty()) { "API key is empty" }
         require(fileSize in 1..MAX_FILE_BYTES) { "Audio file must be between 1 byte and 2 GB" }
@@ -37,8 +38,13 @@ class GeminiAudioUnderstandingClient(
         }
         val uploaded = upload(apiKey, input, fileSize, fileName, mimeType)
         try {
-            onModelRequest?.invoke()
-            requestAnalysis(apiKey, uploaded, buildLanguageAwareInstruction(instruction))
+            requestAnalysis(
+                apiKey,
+                uploaded,
+                buildLanguageAwareInstruction(instruction),
+                onModelRequest,
+                onTokenUsage
+            )
         } finally {
             runCatching { deleteRemoteFile(apiKey, uploaded.name) }
         }
@@ -105,7 +111,13 @@ class GeminiAudioUnderstandingClient(
         } finally { upload.disconnect() }
     }
 
-    private fun requestAnalysis(apiKey: ByteArray, file: UploadedGeminiFile, instruction: String): String {
+    private fun requestAnalysis(
+        apiKey: ByteArray,
+        file: UploadedGeminiFile,
+        instruction: String,
+        onModelRequest: (() -> Unit)?,
+        onTokenUsage: ((Int) -> Unit)?
+    ): String {
         val part = JSONObject().put(
             "fileData",
             JSONObject().put("mimeType", file.mimeType).put("fileUri", file.uri)
@@ -133,6 +145,8 @@ class GeminiAudioUnderstandingClient(
             val status = connection.responseCode
             val response = readBody(connection, status)
             if (status !in 200..299) throw apiError(connection, status, response)
+            onModelRequest?.invoke()
+            parseTotalTokenCount(response)?.let { onTokenUsage?.invoke(it) }
             return extractText(response)
         } finally {
             connection.disconnect()
