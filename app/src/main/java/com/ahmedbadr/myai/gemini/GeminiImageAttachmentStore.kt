@@ -145,7 +145,60 @@ class GeminiImageAttachmentStore(context: Context) {
         candidates.count { file -> runCatching { file.delete() }.getOrDefault(false) }
     }
 
+    suspend fun cloneImages(images: List<StoredGeminiImage>): List<StoredGeminiImage> = withContext(Dispatchers.IO) {
+        if (images.isEmpty()) emptyList() else cloneStoredImageFiles(directory, images)
+    }
+
     suspend fun delete(images: List<StoredGeminiImage>) {
         deleteStoredImageFiles(directory, images)
+    }
+}
+
+/**
+ * Creates independent copies of stored image files for a forked conversation.
+ * Any partially created copies are removed if cloning fails.
+ */
+internal fun cloneStoredImageFiles(
+    directory: File,
+    images: List<StoredGeminiImage>,
+    uuidGenerator: () -> String = { UUID.randomUUID().toString() }
+): List<StoredGeminiImage> {
+    val createdFiles = mutableListOf<File>()
+    val clonedImages = mutableListOf<StoredGeminiImage>()
+    try {
+        images.forEach { image ->
+            val source = File(directory, image.fileName)
+            require(source.parentFile?.canonicalFile == directory.canonicalFile) {
+                "Invalid image attachment path"
+            }
+            require(
+                source.isFile &&
+                    source.length() in 1..GeminiGenerateContentClient.MAX_IMAGE_BYTES.toLong()
+            ) {
+                "A saved image attachment is missing or invalid."
+            }
+
+            val target = File(directory, "${uuidGenerator()}.img")
+            require(target.parentFile?.canonicalFile == directory.canonicalFile) {
+                "Invalid cloned image path"
+            }
+            if (!target.createNewFile()) {
+                throw IOException("Unable to create a unique cloned image file.")
+            }
+            createdFiles += target
+            source.inputStream().buffered().use { input ->
+                target.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            clonedImages += StoredGeminiImage(
+                fileName = target.name,
+                mimeType = image.mimeType,
+                displayName = image.displayName,
+                sizeBytes = target.length()
+            )
+        }
+        return clonedImages
+    } catch (error: Exception) {
+        createdFiles.forEach { file -> runCatching { file.delete() } }
+        throw error
     }
 }
