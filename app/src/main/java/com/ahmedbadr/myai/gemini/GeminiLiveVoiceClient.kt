@@ -83,7 +83,6 @@ class GeminiLiveVoiceClient(
         const val OUTPUT_SAMPLE_RATE = 24_000
         const val CHUNK_MILLIS = 40
         const val ACTIVITY_HANDLING = "START_OF_ACTIVITY_INTERRUPTS"
-        const val START_OF_SPEECH_SENSITIVITY = "START_SENSITIVITY_HIGH"
         const val SESSION_LIMIT_MS = 9 * 60 * 1_000L + 30_000L
         const val SETUP_TIMEOUT_MS = 15_000L
         const val OUTPUT_FRAME_BYTES = OUTPUT_SAMPLE_RATE * 2 * CHUNK_MILLIS / 1_000
@@ -147,15 +146,7 @@ class GeminiLiveVoiceClient(
                 )
                 .put(
                     "realtimeInputConfig",
-                    JSONObject()
-                        .put("activityHandling", ACTIVITY_HANDLING)
-                        .put(
-                            "automaticActivityDetection",
-                            JSONObject().put(
-                                "startOfSpeechSensitivity",
-                                START_OF_SPEECH_SENSITIVITY
-                            )
-                        )
+                    JSONObject().put("activityHandling", ACTIVITY_HANDLING)
                 )
                 .put("inputAudioTranscription", JSONObject())
                 .put("outputAudioTranscription", JSONObject())
