@@ -1,9 +1,15 @@
 package com.ahmedbadr.myai.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // ZUNO identity: true black canvas, deep blue-black surfaces, electric-blue accents.
 private val ZunoDarkColorScheme = darkColorScheme(
@@ -29,10 +35,10 @@ private val ZunoDarkColorScheme = darkColorScheme(
     surfaceTint = Color(0xFF2F9BFF),
     inverseSurface = Color(0xFFE4F1FF),
     inverseOnSurface = Color(0xFF101722),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
+    error = Color(0xFFFF6B6B),
+    onError = Color(0xFF2B0004),
+    errorContainer = Color(0xFF3A1219),
+    onErrorContainer = Color(0xFFFFD6D6),
     outline = Color(0xFF52708F),
     outlineVariant = Color(0xFF26384D),
     scrim = Color(0xFF000000),
@@ -45,10 +51,32 @@ private val ZunoDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF16243A)
 )
 
+private val ZunoShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
+)
+
+private val ZunoTypography = Typography().let { base ->
+    base.copy(
+        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 23.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        labelMedium = base.labelMedium.copy(fontWeight = FontWeight.Medium),
+        labelSmall = base.labelSmall.copy(fontWeight = FontWeight.Medium)
+    )
+}
+
 @Composable
 fun MyAiTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = ZunoDarkColorScheme,
+        shapes = ZunoShapes,
+        typography = ZunoTypography,
         content = content
     )
 }

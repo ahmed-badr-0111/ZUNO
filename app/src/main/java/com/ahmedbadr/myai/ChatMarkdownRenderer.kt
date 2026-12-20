@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -36,6 +38,7 @@ internal fun MarkdownMessage(markdown: String, modifier: Modifier = Modifier) {
             when (block) {
                 is MarkdownBlock.Paragraph -> Text(
                     text = inlineMarkdown(block.text),
+                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 is MarkdownBlock.Heading -> {
@@ -45,14 +48,22 @@ internal fun MarkdownMessage(markdown: String, modifier: Modifier = Modifier) {
                         3 -> MaterialTheme.typography.titleMedium
                         else -> MaterialTheme.typography.titleSmall
                     }
-                    Text(inlineMarkdown(block.text), style = style, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        inlineMarkdown(block.text),
+                        style = style.copy(textDirection = TextDirection.Content),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 is MarkdownBlock.Code -> MarkdownCodeBlock(block.language, block.text)
                 is MarkdownBlock.BulletList -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     block.items.forEachIndexed { index, item ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(if (block.ordered) "${index + 1}." else "•", color = MaterialTheme.colorScheme.primary)
-                            Text(inlineMarkdown(item), color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                inlineMarkdown(item),
+                                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
                 }
@@ -64,6 +75,7 @@ internal fun MarkdownMessage(markdown: String, modifier: Modifier = Modifier) {
                     ) {}
                     Text(
                         inlineMarkdown(block.text),
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
