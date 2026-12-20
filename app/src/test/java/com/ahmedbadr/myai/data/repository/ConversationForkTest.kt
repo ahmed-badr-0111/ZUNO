@@ -144,4 +144,49 @@ class ConversationForkTest {
             directory.deleteRecursively()
         }
     }
+    @Test
+    fun splitMessagesForForkOnAssistantMessageKeepsAssistantAndNoPrefill() {
+        val messages = listOf(
+            MessageEntity("user-1", "source", "user", "First question", 100L),
+            MessageEntity("assistant-1", "source", "assistant", "First answer", 200L),
+            MessageEntity("user-2", "source", "user", "Second question", 300L),
+            MessageEntity("assistant-2", "source", "assistant", "Second answer", 400L)
+        )
+
+        val split = splitMessagesForFork(messages, "assistant-1")
+
+        assertEquals(listOf("user-1", "assistant-1"), split.persistedPrefix.map { it.id })
+        assertEquals(null, split.prefillUserMessage)
+    }
+
+    @Test
+    fun splitMessagesForForkOnLaterUserMessageExcludesUserAndPrefillsComposer() {
+        val messages = listOf(
+            MessageEntity("user-1", "source", "user", "First question", 100L),
+            MessageEntity("assistant-1", "source", "assistant", "First answer", 200L),
+            MessageEntity("user-2", "source", "user", "Second question", 300L),
+            MessageEntity("assistant-2", "source", "assistant", "Second answer", 400L)
+        )
+
+        val split = splitMessagesForFork(messages, "user-2")
+
+        assertEquals(listOf("user-1", "assistant-1"), split.persistedPrefix.map { it.id })
+        assertEquals("user-2", split.prefillUserMessage?.id)
+        assertEquals("Second question", split.prefillUserMessage?.content)
+    }
+
+    @Test
+    fun splitMessagesForForkOnFirstUserMessageReturnsEmptyPrefixAndPrefillsComposer() {
+        val messages = listOf(
+            MessageEntity("user-1", "source", "user", "First question", 100L),
+            MessageEntity("assistant-1", "source", "assistant", "First answer", 200L)
+        )
+
+        val split = splitMessagesForFork(messages, "user-1")
+
+        assertTrue(split.persistedPrefix.isEmpty())
+        assertEquals("user-1", split.prefillUserMessage?.id)
+        assertEquals("First question", split.prefillUserMessage?.content)
+    }
+
 }
