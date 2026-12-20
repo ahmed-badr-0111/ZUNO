@@ -2122,7 +2122,7 @@ fun MyAiApp() {
                     deleteApiAccountError = null
                 }
             },
-            onConfirm = {
+            onConfirm = onConfirm@{
                 val deleting = accountToDelete ?: return@onConfirm
                 isDeletingApiAccount = true
                 deleteApiAccountError = null

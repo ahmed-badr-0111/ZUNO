@@ -1,5 +1,6 @@
 package com.ahmedbadr.myai
 
+import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
