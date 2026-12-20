@@ -73,6 +73,15 @@ class GeminiLiveVoiceClient(
         fun onError(message: String, httpStatus: Int?, retryAfterSeconds: Long?) {
             onError(message, httpStatus)
         }
+        fun onError(
+            message: String,
+            httpStatus: Int?,
+            retryAfterSeconds: Long?,
+            isInvalidApiKey: Boolean,
+            isDailyQuotaExceeded: Boolean
+        ) {
+            onError(message, httpStatus, retryAfterSeconds)
+        }
         fun onTokenUsage(totalTokens: Int) {}
         fun onStopped()
     }
@@ -381,15 +390,20 @@ class LiveVoiceSession internal constructor(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (audioLifecycle.isStopped()) return
                 val status = response?.code
+                val errorBody = runCatching { response?.body?.string().orEmpty() }.getOrDefault("")
+                val parsed = parseGeminiApiError(errorBody)
                 val retryAfterSeconds = parseRetryAfterSeconds(response?.header("Retry-After"))
-                val message = when (status) {
-                    401, 403 -> "Google rejected access to Gemini Live. Check the selected API account and model availability."
-                    409 -> "Gemini Live could not allocate a session. Wait briefly and try again."
-                    429 -> "Gemini Live project quota or rate limit reached. Try again later."
-                    503 -> "Gemini Live is temporarily unavailable. Try again later."
+                    ?: parsed.retryDelaySeconds
+                val isInvalidApiKey = status != null &&
+                    isInvalidApiKeyError(status, parsed.reason, parsed.service)
+                val message = when {
+                    isInvalidApiKey -> "Google rejected access to Gemini Live. Check the selected API account and model availability."
+                    status == 409 -> "Gemini Live could not allocate a session. Wait briefly and try again."
+                    status == 429 -> "Gemini Live project quota or rate limit reached. Try again later."
+                    status == 503 -> "Gemini Live is temporarily unavailable. Try again later."
                     else -> "Gemini Live connection failed. Check your internet connection and try again."
                 }
-                fail(message, status, retryAfterSeconds)
+                fail(message, status, retryAfterSeconds, isInvalidApiKey, parsed.isDailyQuotaExceeded)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -899,10 +913,16 @@ class LiveVoiceSession internal constructor(
     private fun fail(
         message: String,
         httpStatus: Int? = null,
-        retryAfterSeconds: Long? = null
+        retryAfterSeconds: Long? = null,
+        isInvalidApiKey: Boolean = false,
+        isDailyQuotaExceeded: Boolean = false
     ) {
         if (!audioLifecycle.markStopped()) return
-        dispatch { callbacks.onError(message, httpStatus, retryAfterSeconds) }
+        dispatch {
+            callbacks.onError(
+                message, httpStatus, retryAfterSeconds, isInvalidApiKey, isDailyQuotaExceeded
+            )
+        }
         socket?.cancel()
         setupTimeoutJob?.cancel()
         sessionTimeoutJob?.cancel()
