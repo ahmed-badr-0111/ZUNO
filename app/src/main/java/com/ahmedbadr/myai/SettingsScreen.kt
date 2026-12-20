@@ -14,6 +14,7 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Autorenew
@@ -184,7 +185,9 @@ internal fun SettingsScreen(
     onDeleteMemory: (String) -> Unit,
     onAcceptMemory: (String) -> Unit,
     onRejectMemory: (String) -> Unit,
-    onClearMemories: () -> Unit
+    onClearMemories: () -> Unit,
+    compactUserMessages: Boolean = true,
+    onCompactUserMessagesChange: (Boolean) -> Unit = {}
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
@@ -373,6 +376,41 @@ internal fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        ZunoSettingsCard {
+            ZunoSectionHeader(
+                icon = Icons.Rounded.Tune,
+                title = "Chat Display",
+                subtitle = "Control how long messages appear in chat."
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "Compact long user messages",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Collapse user messages over 8 lines with a Show all button.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = compactUserMessages,
+                    onCheckedChange = onCompactUserMessagesChange,
+                    colors = zunoSwitchColors()
+                )
             }
         }
 
