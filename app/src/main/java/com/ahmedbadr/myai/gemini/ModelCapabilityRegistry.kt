@@ -25,10 +25,17 @@ data class ModelCapability(
     val thinkingBudgetMin: Int? = null,
     val thinkingBudgetMax: Int? = null,
     val supportsIncludeThoughts: Boolean = false,
-    val supportsSafetySettings: Boolean = true
+    val supportsSafetySettings: Boolean = true,
+    val supportsGoogleSearchGrounding: Boolean = false,
+    val supportsUrlContext: Boolean = false,
+    val supportsYouTubeUrl: Boolean = false,
+    val supportsCountTokens: Boolean = true
 ) {
     val supportsThinking: Boolean get() = thinkingLevels.isNotEmpty()
     val supportsThinkingBudget: Boolean get() = thinkingBudgetMax != null
+    val supportsImages: Boolean get() = "image" in inputTypes
+    val supportsPdf: Boolean get() = "pdf" in inputTypes
+    val supportsOfficeDocuments: Boolean get() = "office" in inputTypes || "opendocument" in inputTypes
 }
 
 data class ModelSafetySetting(val category: String, val threshold: String)
@@ -56,7 +63,14 @@ data class SpecializedModelCatalogEntry(
     val purpose: String,
     val apiFamily: String,
     val quotaNote: String,
-    val integrationStatus: String = "Catalog only — integration belongs to the audio phase"
+    val integrationStatus: String = "Catalog only — integration belongs to the audio phase",
+    val supportsLiveVision: Boolean = false,
+    val supportsLiveGoogleSearch: Boolean = false
+)
+
+data class ChatFeatureFlags(
+    val googleSearchEnabled: Boolean = false,
+    val urlContextEnabled: Boolean = false
 )
 
 object ModelCapabilityRegistry {
@@ -67,7 +81,7 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("minimal", "low", "medium", "high"), "minimal",
             "Dashboard snapshot: 15 RPM · 250K TPM · 500 RPD",
             requestsPerMinute = 15, tokensPerMinute = 250000, requestsPerDay = 500,
-            supportsPenalties = true, supportsIncludeThoughts = true
+            supportsPenalties = true, supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite",
@@ -75,7 +89,7 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("minimal", "low", "medium", "high"), "minimal",
             "Dashboard snapshot: 15 RPM · 250K TPM · 500 RPD",
             requestsPerMinute = 15, tokensPerMinute = 250000, requestsPerDay = 500,
-            supportsPenalties = true, supportsIncludeThoughts = true
+            supportsPenalties = true, supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-3.8-flash", "Gemini 3.8 Flash",
@@ -83,7 +97,7 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("low", "medium", "high"), "medium",
             "Dashboard snapshot: 5 RPM · 250K TPM · 20 RPD",
             requestsPerMinute = 5, tokensPerMinute = 250000, requestsPerDay = 20,
-            supportsIncludeThoughts = true
+            supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-3.6-flash", "Gemini 3.6 Flash",
@@ -91,7 +105,7 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("minimal", "low", "medium", "high"), "medium",
             "Dashboard snapshot: 5 RPM · 250K TPM · 20 RPD",
             requestsPerMinute = 5, tokensPerMinute = 250000, requestsPerDay = 20,
-            supportsIncludeThoughts = true
+            supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-3-flash-preview", "Gemini 3 Flash (Preview)",
@@ -99,7 +113,7 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("minimal", "low", "medium", "high"), "high",
             "Preview · dashboard snapshot: 5 RPM · 250K TPM · 20 RPD",
             requestsPerMinute = 5, tokensPerMinute = 250000, requestsPerDay = 20,
-            supportsIncludeThoughts = true
+            supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-4-hydrogen", "Gemini 4 Hydrogen",
@@ -107,7 +121,15 @@ object ModelCapabilityRegistry {
             1_048_576, 65_536, listOf("low", "medium", "high", "xhigh"), "high",
             "Dashboard snapshot: 5 RPM · 250K TPM · 20 RPD",
             requestsPerMinute = 5, tokensPerMinute = 250000, requestsPerDay = 20,
-            supportsIncludeThoughts = true
+            supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
+        ),
+        ModelCapability(
+            "gemini-helium", "Gemini Helium",
+            setOf("text", "image", "video", "audio", "pdf", "office", "opendocument"), setOf("text"),
+            1_048_576, 65_536, listOf("minimal", "low", "medium", "high", "xhigh"), "high",
+            "Free tier · 5 thinking levels (minimal–xhigh) · PDF & Office docs · 5 RPM · 250K TPM · 20 RPD",
+            requestsPerMinute = 5, tokensPerMinute = 250000, requestsPerDay = 20,
+            supportsIncludeThoughts = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite (Legacy)",
@@ -116,7 +138,7 @@ object ModelCapabilityRegistry {
             "Conditional access: Google restricts this model to projects that used it previously. Dashboard snapshot: 10 RPM · 250K TPM · 20 RPD",
             requestsPerMinute = 10, tokensPerMinute = 250000, requestsPerDay = 20,
             supportsPenalties = true, thinkingBudgetMin = 0, thinkingBudgetMax = 24_576,
-            supportsIncludeThoughts = true
+            supportsIncludeThoughts = true, supportsGoogleSearchGrounding = true, supportsUrlContext = true, supportsYouTubeUrl = true
         ),
         ModelCapability(
             "gemma-4-26b-a4b-it", "Gemma 4 26B A4B",
@@ -145,16 +167,28 @@ object ModelCapabilityRegistry {
         SpecializedModelCatalogEntry("gemini-3.5-transcribe-live", "Gemini 3.5 Transcribe Live", "Live transcription · previous generation", "Live API", "Unlimited RPM/RPD · 20K TPM"),
         SpecializedModelCatalogEntry("gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", "Text to speech", "TTS", "3 RPM · 10K TPM · 10 RPD"),
         SpecializedModelCatalogEntry("gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS", "Text to speech · Lite", "TTS", "3 RPM · 10K TPM · 10 RPD"),
-        SpecializedModelCatalogEntry("gemini-4-live", "Gemini 4 Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM"),
+        SpecializedModelCatalogEntry("gemini-live-1", "Gemini Live 1", "Real-time voice & vision conversation", "Live API", "Free tier · 1 FPS video + Google Search Grounding", supportsLiveVision = true, supportsLiveGoogleSearch = true),
+        SpecializedModelCatalogEntry("gemini-4-live", "Gemini 4 Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM", supportsLiveVision = true, supportsLiveGoogleSearch = true),
         SpecializedModelCatalogEntry("gemini-4-live-translate", "Gemini 4 Live Translate", "Real-time speech translation", "Live API", "Unlimited RPM/RPD · 20K TPM"),
-        SpecializedModelCatalogEntry("gemini-3.8-live", "Gemini 3.8 Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM"),
-        SpecializedModelCatalogEntry("gemini-3.8-live-extended-thinking", "Gemini 3.8 Live Extended Thinking", "Real-time voice with extended thinking", "Live API", "Unlimited RPM/RPD · 65K TPM"),
+        SpecializedModelCatalogEntry("gemini-3.8-live", "Gemini 3.8 Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM", supportsLiveVision = true, supportsLiveGoogleSearch = true),
+        SpecializedModelCatalogEntry("gemini-3.8-live-extended-thinking", "Gemini 3.8 Live Extended Thinking", "Real-time voice with extended thinking", "Live API", "Unlimited RPM/RPD · 65K TPM", supportsLiveVision = true, supportsLiveGoogleSearch = true),
         SpecializedModelCatalogEntry("gemini-3.5-live-translate", "Gemini 3.5 Live Translate", "Real-time speech translation", "Live API", "Unlimited RPM/RPD · 20K TPM"),
-        SpecializedModelCatalogEntry("gemini-3-flash-live", "Gemini 3 Flash Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM"),
-        SpecializedModelCatalogEntry("gemini-2.5-flash-native-audio-dialog", "Gemini 2.5 Flash Native Audio Dialog", "Real-time native audio conversation", "Live API", "Unlimited RPM/RPD · 1M TPM")
+        SpecializedModelCatalogEntry("gemini-3-flash-live", "Gemini 3 Flash Live", "Real-time voice conversation", "Live API", "Unlimited RPM/RPD · 65K TPM", supportsLiveVision = true, supportsLiveGoogleSearch = true),
+        SpecializedModelCatalogEntry("gemini-2.5-flash-native-audio-dialog", "Gemini 2.5 Flash Native Audio Dialog", "Real-time native audio conversation", "Live API", "Unlimited RPM/RPD · 1M TPM", supportsLiveVision = true, supportsLiveGoogleSearch = true)
     )
 
     fun find(modelId: String): ModelCapability? = chatModels.firstOrNull { it.id == modelId }
+
+    fun findAudioModel(modelId: String): SpecializedModelCatalogEntry? =
+        audioModels.firstOrNull { it.modelId == modelId }
+
+    fun sanitizeFeatureFlags(modelId: String, flags: ChatFeatureFlags): ChatFeatureFlags {
+        val capability = find(modelId) ?: return ChatFeatureFlags()
+        return ChatFeatureFlags(
+            googleSearchEnabled = flags.googleSearchEnabled && capability.supportsGoogleSearchGrounding,
+            urlContextEnabled = flags.urlContextEnabled && capability.supportsUrlContext
+        )
+    }
 
     /** Uses a stored model only when it is supported by the regular chat pipeline. */
     fun resolveChatModelId(preferredModelId: String?, fallbackModelId: String): String =

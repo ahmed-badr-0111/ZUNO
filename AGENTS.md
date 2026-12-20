@@ -44,12 +44,12 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (52 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (54 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
 - `AppHelpers.kt` — Shared app helpers for audio metadata, API requests, errors, and context lookup.
-- `ChatDrawerComponents.kt` — Chat-history drawer and model picker components.
+- `ChatDrawerComponents.kt` — Chat-history drawer components.
 - `ChatMarkdownParser.kt` — Parses Markdown content into renderable chat blocks.
 - `ChatMarkdownRenderer.kt` — Renders parsed Markdown blocks in chat messages.
 - `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.
@@ -89,6 +89,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 
 ### `gemini/`
 - `ApiAccountRemovalState.kt` — State and rules for API-account removal flows.
+- `GeminiApiErrorParser.kt` — Shared ErrorInfo, RetryInfo, QuotaFailure, token usage, and Live handshake failover parser and policy.
 - `GeminiAudioUnderstandingClient.kt` — Gemini audio-understanding requests.
 - `GeminiChatRepository.kt` — Chat orchestration, request execution, and response handling.
 - `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.
@@ -103,6 +104,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ImageAttachmentLifecycle.kt` — Image-attachment lifecycle and cleanup state.
 - `LiveVoiceAudioLifecycle.kt` — Live Voice audio resource lifecycle management.
 - `ModelCapabilityRegistry.kt` — Model capability metadata and feature support registry.
+- `PoolHealthUiState.kt` — Immutable Pool health UI state models, English status formatters, countdowns, and aggregate usage helpers.
 - `ModelSettingsCodec.kt` — Encodes and decodes persisted model settings.
 - `ModelUsageBucketState.kt` — Usage-bucket state and accounting helpers.
 - `ModelUsageTracker.kt` — Tracks model usage and quota consumption.
@@ -117,6 +119,11 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 
 #### `ui/theme/`
 - `MyAiTheme.kt` — Compose theme, colors, and typography definitions.
+
+### Android Resources (`app/src/main/res/`)
+- `drawable/zuno_robot.xml` — App launcher icon and welcome mascot vector drawable.
+- `values/themes.xml` — Base AMOLED black `Theme.Zuno` cold-start window theme.
+- `values-v31/themes.xml` — Android 12+ AMOLED black splash screen theme attributes.
 
 ## Tracking & Batching Rules
 - Do NOT maintain a giant narrative audit file in the repo. Track active work strictly in `docs/BACKLOG.md` (one short line per item).
