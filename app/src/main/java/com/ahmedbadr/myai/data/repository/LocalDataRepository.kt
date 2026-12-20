@@ -205,7 +205,7 @@ class LocalDataRepository(
         return conversation to ordered.take(index + 1)
     }
 
-    suspend fun getForkSource(
+    internal suspend fun getForkSource(
         conversationId: String,
         targetMessageId: String
     ): Pair<ConversationEntity, ForkSplitResult> {
