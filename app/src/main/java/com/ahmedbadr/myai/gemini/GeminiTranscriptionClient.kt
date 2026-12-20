@@ -17,7 +17,10 @@ data class UploadedGeminiFile(val name: String, val uri: String, val mimeType: S
 class GeminiTranscriptionException(
     val httpStatus: Int,
     message: String,
-    val retryAfterSeconds: Long? = null
+    val retryAfterSeconds: Long? = null,
+    val errorReason: String? = null,
+    val errorService: String? = null,
+    val isDailyQuotaExceeded: Boolean = false
 ) : IOException(message)
 
 /**
@@ -105,7 +108,7 @@ class GeminiTranscriptionClient(
             }
             val status = upload.responseCode
             val response = readBody(upload, status)
-            if (status !in 200..299) throw GeminiTranscriptionException(status, errorMessage(response, status), retryAfterSeconds(upload))
+            if (status !in 200..299) throw apiError(upload, status, response)
             val file = JSONObject(response).optJSONObject("file")
                 ?: throw IOException("Google returned invalid upload metadata")
             val name = file.optString("name")
@@ -159,7 +162,7 @@ class GeminiTranscriptionClient(
             connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
             val status = connection.responseCode
             val response = readBody(connection, status)
-            if (status !in 200..299) throw GeminiTranscriptionException(status, errorMessage(response, status), retryAfterSeconds(connection))
+            if (status !in 200..299) throw apiError(connection, status, response)
             return extractTranscript(response)
         } finally {
             connection.disconnect()
@@ -179,8 +182,27 @@ class GeminiTranscriptionClient(
         }
     }
 
-    private fun apiError(connection: HttpURLConnection, status: Int): GeminiTranscriptionException =
-        GeminiTranscriptionException(status, errorMessage(readBody(connection, status), status), retryAfterSeconds(connection))
+    private fun apiError(connection: HttpURLConnection, status: Int): GeminiTranscriptionException {
+        val response = readBody(connection, status)
+        return apiError(connection, status, response)
+    }
+
+    private fun apiError(
+        connection: HttpURLConnection,
+        status: Int,
+        response: String
+    ): GeminiTranscriptionException {
+        val parsed = parseGeminiApiError(response)
+        val retryAfter = retryAfterSeconds(connection) ?: parsed.retryDelaySeconds
+        return GeminiTranscriptionException(
+            status,
+            errorMessage(response, status),
+            retryAfter,
+            parsed.reason,
+            parsed.service,
+            parsed.isDailyQuotaExceeded
+        )
+    }
 
     private fun retryAfterSeconds(connection: HttpURLConnection): Long? =
         parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))

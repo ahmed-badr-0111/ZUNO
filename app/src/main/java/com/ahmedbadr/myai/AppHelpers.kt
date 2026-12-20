@@ -8,6 +8,9 @@ import android.provider.OpenableColumns
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiApiException
+import com.ahmedbadr.myai.gemini.GeminiTranscriptionException
+import com.ahmedbadr.myai.gemini.isInvalidApiKeyError
+import com.ahmedbadr.myai.gemini.isSafeGeminiFailover
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
@@ -70,6 +73,7 @@ internal suspend fun <T> runPooledApiRequest(
             if (!isRecoverableApiKeyReadFailure(error)) {
                 throw error
             }
+            pool.recordCredentialError(account.id)
             lastError = error
             continue
         }
@@ -89,20 +93,46 @@ internal suspend fun <T> runPooledApiRequest(
             throw cancelled
         } catch (error: Exception) {
             val status = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.httpStatus
+                is GeminiTranscriptionException -> error.httpStatus
                 is GeminiTtsException -> error.httpStatus
                 is GeminiApiException -> error.httpStatus
                 else -> null
             }
             val retryAfter = when (error) {
-                is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> error.retryAfterSeconds
+                is GeminiTranscriptionException -> error.retryAfterSeconds
                 is GeminiTtsException -> error.retryAfterSeconds
                 is GeminiApiException -> error.retryAfterSeconds
                 else -> null
             }
+            val errorReason = when (error) {
+                is GeminiTranscriptionException -> error.errorReason
+                is GeminiTtsException -> error.errorReason
+                is GeminiApiException -> error.errorReason
+                else -> null
+            }
+            val errorService = when (error) {
+                is GeminiTranscriptionException -> error.errorService
+                is GeminiTtsException -> error.errorService
+                is GeminiApiException -> error.errorService
+                else -> null
+            }
+            val isDailyQuotaExceeded = when (error) {
+                is GeminiTranscriptionException -> error.isDailyQuotaExceeded
+                is GeminiTtsException -> error.isDailyQuotaExceeded
+                is GeminiApiException -> error.isDailyQuotaExceeded
+                else -> false
+            }
             if (status == null) throw error
-            pool.recordFailure(account.id, modelId, status, retryAfter)
-            if (status !in setOf(401, 403, 429, 500, 502, 503, 504)) throw error
+            val invalidApiKey = isInvalidApiKeyError(status, errorReason, errorService)
+            pool.recordFailure(
+                account.id,
+                modelId,
+                status,
+                retryAfter,
+                isInvalidApiKey = invalidApiKey,
+                isDailyQuotaExceeded = isDailyQuotaExceeded
+            )
+            if (!isSafeGeminiFailover(status, errorReason, errorService)) throw error
             lastError = error
         } finally {
             apiKey.fill(0)

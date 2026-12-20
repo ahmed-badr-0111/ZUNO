@@ -13,7 +13,10 @@ import java.nio.charset.StandardCharsets
 class GeminiTtsException(
     val httpStatus: Int,
     message: String,
-    val retryAfterSeconds: Long? = null
+    val retryAfterSeconds: Long? = null,
+    val errorReason: String? = null,
+    val errorService: String? = null,
+    val isDailyQuotaExceeded: Boolean = false
 ) : IOException(message)
 
 /**
@@ -51,7 +54,17 @@ class GeminiTtsClient(
                 val message = runCatching {
                     JSONObject(response).optJSONObject("error")?.optString("message")
                 }.getOrNull().orEmpty().ifBlank { "Gemini speech generation failed (HTTP $status)" }
-                throw GeminiTtsException(status, message, parseRetryAfterSeconds(connection.getHeaderField("Retry-After")))
+                val parsed = parseGeminiApiError(response)
+                val retryAfter = parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
+                    ?: parsed.retryDelaySeconds
+                throw GeminiTtsException(
+                    status,
+                    message,
+                    retryAfter,
+                    parsed.reason,
+                    parsed.service,
+                    parsed.isDailyQuotaExceeded
+                )
             }
             extractAudio(response)
         } finally {

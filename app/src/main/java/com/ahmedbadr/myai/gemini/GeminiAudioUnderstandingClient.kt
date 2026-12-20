@@ -132,7 +132,7 @@ class GeminiAudioUnderstandingClient(
             }
             val status = connection.responseCode
             val response = readBody(connection, status)
-            if (status !in 200..299) throw GeminiTranscriptionException(status, errorMessage(response, status), retryAfterSeconds(connection))
+            if (status !in 200..299) throw apiError(connection, status, response)
             return extractText(response)
         } finally {
             connection.disconnect()
@@ -150,11 +150,27 @@ class GeminiAudioUnderstandingClient(
         } finally { connection.disconnect() }
     }
 
-    private fun apiError(connection: HttpURLConnection, status: Int): GeminiTranscriptionException =
-        GeminiTranscriptionException(status, errorMessage(readBody(connection, status), status), retryAfterSeconds(connection))
+    private fun apiError(connection: HttpURLConnection, status: Int): GeminiTranscriptionException {
+        val response = readBody(connection, status)
+        return apiError(connection, status, response)
+    }
 
-    private fun apiError(connection: HttpURLConnection, status: Int, response: String) =
-        GeminiTranscriptionException(status, errorMessage(response, status), retryAfterSeconds(connection))
+    private fun apiError(
+        connection: HttpURLConnection,
+        status: Int,
+        response: String
+    ): GeminiTranscriptionException {
+        val parsed = parseGeminiApiError(response)
+        val retryAfter = retryAfterSeconds(connection) ?: parsed.retryDelaySeconds
+        return GeminiTranscriptionException(
+            status,
+            errorMessage(response, status),
+            retryAfter,
+            parsed.reason,
+            parsed.service,
+            parsed.isDailyQuotaExceeded
+        )
+    }
 
     private fun retryAfterSeconds(connection: HttpURLConnection): Long? =
         parseRetryAfterSeconds(connection.getHeaderField("Retry-After"))
