@@ -1,6 +1,7 @@
 package com.ahmedbadr.myai.gemini
 
 import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,7 +89,7 @@ class GeminiDocumentAttachmentStoreTest {
 
     @Test
     fun cloneStoredDocumentFilesIsolatesCopiesAndCleansUpOnFailure() {
-        val directory = createTempDirectory("zuno-doc-clone").toFile()
+        val directory = Files.createTempDirectory("zuno-doc-test").toFile()
         try {
             val first = File(directory, "11111111-1111-1111-1111-111111111111.doc")
             first.writeText("document bytes")
