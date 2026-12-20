@@ -2,13 +2,24 @@ package com.ahmedbadr.myai
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -21,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -142,23 +154,57 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
+                    Box {
                         OutlinedButton(
                             enabled = accounts.isNotEmpty() && !isBusy,
-                            onClick = { accountMenuExpanded = true }
-                        ) { Text("Choose account") }
+                            onClick = { accountMenuExpanded = true },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+                        ) {
+                            Text("Choose account")
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         DropdownMenu(
                             expanded = accountMenuExpanded,
-                            onDismissRequest = { accountMenuExpanded = false }
+                            onDismissRequest = { accountMenuExpanded = false },
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                         ) {
                             accounts.forEach { account ->
+                                val isSelected = account.id == selectedAccountId
+                                val label = buildString {
+                                    append(account.accountLabel)
+                                    if (account.projectLabel.isNotBlank()) {
+                                        append(" · ")
+                                        append(account.projectLabel)
+                                    }
+                                    if (account.isDefault) append(" (Default)")
+                                }
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            if (account.isDefault) "${account.accountLabel} (Default)"
-                                            else account.accountLabel
+                                            label,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                         )
                                     },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else null,
                                     onClick = {
                                         onAccountSelected(account.id)
                                         accountMenuExpanded = false
@@ -183,7 +229,9 @@ internal fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isBusy,
                         onClick = onDeleteAccount,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (!isBusy) 0.55f else 0.25f)),
                         colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
                             contentColor = MaterialTheme.colorScheme.error
                         )
                     ) {
@@ -320,46 +368,52 @@ internal fun AddApiAccountDialog(
     var project by rememberSaveable { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ZunoAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Gemini Account") },
+        title = "Add Gemini Account",
+        icon = Icons.Rounded.Key,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
                     label = { Text("Account name") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
                 )
                 OutlinedTextField(
                     value = project,
                     onValueChange = { project = it },
                     label = { Text("Project name") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
                 )
                 OutlinedTextField(
                     value = key,
                     onValueChange = { key = it },
                     label = { Text("Gemini API Key") },
                     visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
                 )
                 errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(
+            ZunoDialogPrimaryButton(
+                "Save",
                 enabled = label.isNotBlank() && project.isNotBlank() && key.isNotBlank(),
                 onClick = {
                     val submittedKey = key
                     key = ""
                     onSave(label, project, submittedKey)
                 }
-            ) {
-                Text("Save")
-            }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
     )
 }
 
@@ -373,9 +427,10 @@ internal fun UpdateApiKeyDialog(
 ) {
     var key by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ZunoAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Update API Key") },
+        title = "Update API Key",
+        icon = Icons.Rounded.Key,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Account: $accountLabel · $projectLabel")
@@ -385,24 +440,25 @@ internal fun UpdateApiKeyDialog(
                     onValueChange = { key = it },
                     label = { Text("New Gemini API Key") },
                     visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
                 )
                 errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            Button(
+            ZunoDialogPrimaryButton(
+                "Save new key",
                 enabled = key.isNotBlank(),
                 onClick = {
                     val submittedKey = key
                     key = ""
                     onSave(submittedKey)
                 }
-            ) {
-                Text("Save new key")
-            }
+            )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
     )
 }
 
