@@ -79,6 +79,7 @@ import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
+import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.shouldFailoverLiveHandshake
@@ -847,22 +848,65 @@ fun MyAiApp() {
             liveVoiceSession?.stop()
         }
     }
-    var usageRefreshAt by remember { mutableStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(showSettings, selectedAccountId, selectedModelId) {
-        if (showSettings) {
-            while (true) {
-                usageRefreshAt = System.currentTimeMillis()
-                delay(1_000)
-            }
-        }
-    }
-    val selectedUsageSnapshot = remember(selectedAccountId, selectedModelId, usageRefreshAt) {
-        selectedAccountId?.let { usageTracker.snapshot(it, selectedModelId) }
-    }
+    data class SettingsPoolRefresh(
+        val nowMillis: Long,
+        val selectedUsageSnapshot: ModelUsageSnapshot?,
+        val accounts: List<PoolAccountHealthUi>,
+        val summary: PoolAggregateUsageSummary?
+    )
 
     val selectedCapability = remember(selectedModelId) {
         ModelCapabilityRegistry.require(selectedModelId)
+    }
+    var poolHealthRefreshTrigger by remember { mutableStateOf(0) }
+    var selectedUsageSnapshot by remember { mutableStateOf<ModelUsageSnapshot?>(null) }
+    var poolUsageSummary by remember { mutableStateOf<PoolAggregateUsageSummary?>(null) }
+    var poolHealthAccounts by remember { mutableStateOf<List<PoolAccountHealthUi>>(emptyList()) }
+    var poolHealthNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    val monitoredPoolModels = remember(selectedCapability) {
+        listOf(
+            PoolMonitoredModel("Chat · ${selectedCapability.displayName}", selectedCapability.id),
+            PoolMonitoredModel("Audio transcription", GeminiTranscriptionClient.MODEL_ID),
+            PoolMonitoredModel("Audio analysis", GeminiAudioUnderstandingClient.MODEL_ID),
+            PoolMonitoredModel("Live transcription", GeminiLiveTranscriptionClient.MODEL_ID),
+            PoolMonitoredModel("Live voice", GeminiLiveVoiceClient.MODEL_ID),
+            PoolMonitoredModel("Text to speech", GeminiTtsClient.MODEL_ID)
+        ).distinctBy { it.modelId }
+    }
+
+    LaunchedEffect(
+        showSettings,
+        accounts,
+        selectedAccountId,
+        selectedCapability,
+        monitoredPoolModels,
+        poolHealthRefreshTrigger
+    ) {
+        if (showSettings) {
+            while (true) {
+                val result = withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val selectedSnap = selectedAccountId?.let {
+                        usageTracker.snapshot(it, selectedCapability.id, now)
+                    }
+                    val accountHealthList = buildPoolHealthUi(
+                        accounts, monitoredPoolModels, smartApiPool, usageTracker, now
+                    )
+                    val summary = if (accounts.isEmpty()) null else aggregatePoolUsage(
+                        accounts.map { account ->
+                            smartApiPool.snapshot(account.id, selectedCapability.id) to
+                                usageTracker.snapshot(account.id, selectedCapability.id, now)
+                        }
+                    )
+                    SettingsPoolRefresh(now, selectedSnap, accountHealthList, summary)
+                }
+                poolHealthNowMillis = result.nowMillis
+                selectedUsageSnapshot = result.selectedUsageSnapshot
+                poolHealthAccounts = result.accounts
+                poolUsageSummary = result.summary
+                delay(1_000)
+            }
+        }
     }
     val modelSettingsEntity by remember(localData, selectedModelId) {
         localData.observeModelSettings(selectedModelId)
@@ -1417,8 +1461,17 @@ fun MyAiApp() {
                         accounts = accounts,
                         selectedAccountId = selectedAccountId,
                         smartApiPoolEnabled = smartApiPoolEnabled,
-                        smartApiPool = smartApiPool,
-                        usageTracker = usageTracker,
+                        poolHealthAccounts = poolHealthAccounts,
+                        poolHealthNowMillis = poolHealthNowMillis,
+                        poolUsageSummary = poolUsageSummary,
+                        onResetAccountCooldowns = { targetAccountId ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    smartApiPool.clearCooldowns(targetAccountId)
+                                }
+                                poolHealthRefreshTrigger++
+                            }
+                        },
                         modelSettingsErrorText = modelSettingsErrorText,
                         onSmartApiPoolEnabledChange = { enabled ->
                             smartApiPool.setEnabled(enabled)
@@ -1910,6 +1963,7 @@ fun MyAiApp() {
                                 accountRepository.updateApiKey(targetAccountId, key.toCharArray())
                                 smartApiPool.clearInvalidApiKeyBlock(targetAccountId)
                             }
+                            poolHealthRefreshTrigger++
                             updateApiKeyDialogState = updateApiKeyDialogState.succeeded()
                             apiKeyUpdateAccountId = null
                             errorText = null
@@ -1946,6 +2000,7 @@ fun MyAiApp() {
                             accountRepository.deleteAccount(deleting.id)
                         }
                         smartApiPool.clearAccountState(deleting.id)
+                        poolHealthRefreshTrigger++
                         usageTracker.clearAccount(deleting.id)
                         if (selectedAccountId == deleting.id) {
                             val remaining = accounts.filterNot { it.id == deleting.id }
