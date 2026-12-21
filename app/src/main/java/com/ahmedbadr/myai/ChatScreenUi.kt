@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
@@ -416,7 +417,10 @@ internal fun ChatComposer(
     detectedWebUrlCount: Int = 0,
     canAttachLiveVoiceContext: Boolean = false,
     liveVoiceAttachChatContext: Boolean = true,
-    onToggleLiveVoiceAttachChatContext: () -> Unit = {}
+    onToggleLiveVoiceAttachChatContext: () -> Unit = {},
+    showSharedPresets: Boolean = false,
+    onApplySharedPreset: (SharedPromptPreset) -> Unit = {},
+    onDismissSharedPresets: () -> Unit = {}
 ) {
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
@@ -441,6 +445,9 @@ internal fun ChatComposer(
                 TextButton(onClick = onCancelEdit) { Text("Cancel") }
             }
         }
+    }
+    if (showSharedPresets) {
+        SharedContentPresetStrip(onApplyPreset = onApplySharedPreset, onDismiss = onDismissSharedPresets)
     }
     if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null || showYouTubeChip || showWebUrlSuggestionChip) {
         Row(
@@ -800,6 +807,81 @@ private fun WebLinkSuggestionChip(count: Int, onEnableUrlContext: () -> Unit) {
         ) {
             Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun SharedContentPresetStrip(
+    onApplyPreset: (SharedPromptPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+        ) {
+            Row(
+                Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Shared",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        SharedPromptPreset.entries.forEach { preset ->
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                ),
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onApplyPreset(preset) }
+            ) {
+                Text(
+                    preset.label,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            ),
+            modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onDismiss)
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Dismiss shared quick actions",
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
