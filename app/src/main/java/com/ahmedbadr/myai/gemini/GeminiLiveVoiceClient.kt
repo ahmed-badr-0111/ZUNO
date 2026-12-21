@@ -52,10 +52,10 @@ class GeminiLiveVoiceClient(
     private val appContext: Context,
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) {
-    fun start(apiKey: ByteArray, callbacks: Callbacks): LiveVoiceSession {
+    fun start(apiKey: ByteArray, callbacks: Callbacks, chatContext: String? = null): LiveVoiceSession {
         require(apiKey.isNotEmpty()) { "API key is empty" }
         val key = String(apiKey, StandardCharsets.UTF_8)
-        val session = LiveVoiceSession(appContext.applicationContext, httpClient, key, callbacks)
+        val session = LiveVoiceSession(appContext.applicationContext, httpClient, key, callbacks, chatContext)
         session.connect()
         return session
     }
@@ -134,7 +134,7 @@ class GeminiLiveVoiceClient(
                 .build()
                 .toString()
 
-        internal fun buildSetupMessage(): String {
+        internal fun buildSetupMessage(chatContext: String? = null): String {
             val setup = JSONObject()
                 .put("model", "models/$MODEL_ID")
                 .put(
@@ -148,7 +148,7 @@ class GeminiLiveVoiceClient(
                         JSONArray().put(
                             JSONObject().put(
                                 "text",
-                                "You are a warm, concise, helpful voice assistant. Reply naturally in the language the user is speaking. You MUST reply in the same language the user is speaking: use unmistakable colloquial Egyptian Arabic (ar-EG), with a natural Egyptian accent rather than Modern Standard Arabic, for Arabic; use natural English for English. Switch naturally mid-conversation when the user changes languages. The user is speaking directly to you; ignore unrelated background speech. Do not translate unless asked. Keep spoken replies conversational and reasonably brief."
+                                GeminiLiveVoiceContextBuilder.buildSystemInstruction(chatContext = chatContext)
                             )
                         )
                     )
@@ -314,7 +314,8 @@ class LiveVoiceSession internal constructor(
     private val context: Context,
     private val httpClient: OkHttpClient,
     private var apiKey: String,
-    private val callbacks: GeminiLiveVoiceClient.Callbacks
+    private val callbacks: GeminiLiveVoiceClient.Callbacks,
+    private val chatContext: String? = null
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -367,7 +368,7 @@ class LiveVoiceSession internal constructor(
         apiKey = ""
         socket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (!webSocket.send(GeminiLiveVoiceClient.buildSetupMessage())) {
+                if (!webSocket.send(GeminiLiveVoiceClient.buildSetupMessage(chatContext))) {
                     fail("Unable to send Gemini Live setup.")
                     return
                 }
