@@ -26,7 +26,7 @@ class GeminiDocumentRequestTest {
             "gemini-3.5-flash-lite",
             GeminiDocumentPart("application/pdf", inlineData = bytes, category = DocumentAttachmentCategory.PDF)
         ).getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
-        val inline = parts.getJSONObject(0).getJSONObject("inlineData")
+        val inline = parts.getJSONObject(1).getJSONObject("inlineData")
         assertEquals("application/pdf", inline.getString("mimeType"))
         assertEquals(Base64.getEncoder().encodeToString(bytes), inline.getString("data"))
     }
@@ -41,7 +41,7 @@ class GeminiDocumentRequestTest {
                 category = DocumentAttachmentCategory.PDF
             )
         ).getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
-        val fileData = parts.getJSONObject(0).getJSONObject("fileData")
+        val fileData = parts.getJSONObject(1).getJSONObject("fileData")
         assertEquals("application/pdf", fileData.getString("mimeType"))
         assertEquals("https://generativelanguage.googleapis.com/v1beta/files/test-file", fileData.getString("fileUri"))
     }
