@@ -469,7 +469,7 @@ fun MyAiApp() {
                         errorText = "You can attach up to 2 documents per message."
                         return@launch
                     }
-                    val saved = documentStore.saveFromUri(context, uri, selectedCapability)
+                    val saved = documentStore.saveFromUri(context, uri, ModelCapabilityRegistry.require(selectedModelId))
                     val combinedBinaryBytes = (selectedDocuments + saved)
                         .filter { it.category != DocumentAttachmentCategory.TEXT }
                         .sumOf { it.sizeBytes }
