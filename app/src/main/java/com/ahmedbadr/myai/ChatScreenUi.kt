@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
@@ -55,6 +57,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -383,6 +387,92 @@ internal fun RetryAndPartialActionsRow(showSavePartial: Boolean, onSavePartial: 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showSavePartial) androidx.compose.material3.OutlinedButton(onClick = onSavePartial) { Text("Save partial") }
         Button(onClick = onRetry) { Text("Retry") }
+    }
+}
+
+internal enum class ZunoBannerTone { ERROR, WARNING, SUCCESS }
+
+@Composable
+internal fun ZunoStatusBanner(
+    message: String,
+    tone: ZunoBannerTone = ZunoBannerTone.ERROR,
+    actionLabel: String? = null,
+    actionEnabled: Boolean = true,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null
+) {
+    val accentColor = when (tone) {
+        ZunoBannerTone.ERROR -> MaterialTheme.colorScheme.error
+        ZunoBannerTone.WARNING -> Color(0xFFF59E0B)
+        ZunoBannerTone.SUCCESS -> Color(0xFF34D399)
+    }
+    val containerColor = when (tone) {
+        ZunoBannerTone.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.24f)
+        ZunoBannerTone.WARNING -> Color(0xFFF59E0B).copy(alpha = 0.14f)
+        ZunoBannerTone.SUCCESS -> Color(0xFF34D399).copy(alpha = 0.14f)
+    }
+    val borderColor = when (tone) {
+        ZunoBannerTone.ERROR -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        ZunoBannerTone.WARNING -> Color(0xFFF59E0B).copy(alpha = 0.45f)
+        ZunoBannerTone.SUCCESS -> Color(0xFF34D399).copy(alpha = 0.45f)
+    }
+    val icon = when (tone) {
+        ZunoBannerTone.ERROR -> Icons.Rounded.ErrorOutline
+        ZunoBannerTone.WARNING -> Icons.Rounded.WarningAmber
+        ZunoBannerTone.SUCCESS -> Icons.Rounded.CheckCircle
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.padding(top = 1.dp).size(18.dp)
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onDismiss != null) {
+                    IconButton(modifier = Modifier.size(26.dp), onClick = onDismiss) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Dismiss message",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                OutlinedButton(
+                    onClick = onAction,
+                    enabled = actionEnabled,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = accentColor),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(actionLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 

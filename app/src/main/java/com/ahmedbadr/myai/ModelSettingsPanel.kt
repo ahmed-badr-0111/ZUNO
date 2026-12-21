@@ -117,7 +117,8 @@ internal fun ModelSettingsPanel(
     safetySettings: List<ModelSafetySetting>,
     onSafetySettingsChange: (List<ModelSafetySetting>) -> Unit,
     errorMessage: String?,
-    onSave: (ModelGenerationSettings) -> Unit
+    onSave: (ModelGenerationSettings) -> Unit,
+    onDismissError: (() -> Unit)? = null
 ) {
     val output = maxOutputTokens.toIntOrNull() ?: ModelCapabilityRegistry.DEFAULT_MAX_OUTPUT_TOKENS
     val safetyMap = safetySettings.associate { it.category to it.threshold }
@@ -158,7 +159,7 @@ internal fun ModelSettingsPanel(
             }
             Text("Less restrictive settings may be subject to Google review or project restrictions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Text("Custom Gemini safety filters are not exposed for this model.", style = MaterialTheme.typography.bodySmall)
-        errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        errorMessage?.let { ZunoStatusBanner(message = it, tone = ZunoBannerTone.ERROR, onDismiss = onDismissError) }
         Button(
             modifier = Modifier.fillMaxWidth(),
             enabled = output in 1..capability.maxOutputTokens &&

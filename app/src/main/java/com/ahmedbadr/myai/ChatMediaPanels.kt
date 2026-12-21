@@ -205,7 +205,8 @@ internal fun SelectedAudioPanel(
     onAnalyze: () -> Unit,
     onRemoveAudio: () -> Unit,
     onAddAnalysisToChat: (String) -> Unit,
-    onDiscardAnalysis: () -> Unit
+    onDiscardAnalysis: () -> Unit,
+    onDismissAudioAnalysisError: () -> Unit = {}
 ) {
     val audioBusy = isTranscribing || isAnalyzingAudio
     val audioStatus = if (isTranscribing) {
@@ -283,7 +284,7 @@ internal fun SelectedAudioPanel(
             }
         }
     }
-    audioAnalysisError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    audioAnalysisError?.let { ZunoStatusBanner(message = it, tone = ZunoBannerTone.ERROR, onDismiss = onDismissAudioAnalysisError) }
     audioAnalysisResult?.let { result ->
         ZunoPanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -330,7 +331,9 @@ internal fun LiveTranscriptionPanel(
     isSending: Boolean,
     onStop: () -> Unit,
     onAddToChat: (String) -> Unit,
-    onDiscard: () -> Unit
+    onDiscard: () -> Unit,
+    canReconnect: Boolean = false,
+    onReconnect: () -> Unit = {}
 ) {
     if (hasLiveSession || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
         ZunoPanelCard(highlighted = hasLiveSession) {
@@ -371,7 +374,14 @@ internal fun LiveTranscriptionPanel(
                 }
             }
             liveTranscriptionDiagnostic?.let { Text("Connection diagnostics: $it", style = MaterialTheme.typography.bodySmall) }
-            liveTranscriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            liveTranscriptionError?.let {
+                ZunoStatusBanner(
+                    message = it,
+                    tone = ZunoBannerTone.ERROR,
+                    actionLabel = if (!hasLiveSession && !isLiveConnecting && canReconnect) "Reconnect" else null,
+                    onAction = if (!hasLiveSession && !isLiveConnecting && canReconnect) onReconnect else null
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasLiveSession) {
                     Button(
@@ -411,7 +421,9 @@ internal fun LiveVoicePanel(
     onToggleMute: () -> Unit,
     onEndCall: () -> Unit,
     onDismiss: () -> Unit = {},
-    attachedContextMessageCount: Int = 0
+    attachedContextMessageCount: Int = 0,
+    canReconnect: Boolean = false,
+    onReconnect: () -> Unit = {}
 ) {
     if (hasLiveVoiceSession || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
         ZunoPanelCard(highlighted = hasLiveVoiceSession) {
@@ -487,7 +499,14 @@ internal fun LiveVoicePanel(
                     }
                 }
             }
-            liveVoiceError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            liveVoiceError?.let {
+                ZunoStatusBanner(
+                    message = it,
+                    tone = ZunoBannerTone.ERROR,
+                    actionLabel = if (!hasLiveVoiceSession && !isLiveVoiceConnecting && canReconnect) "Reconnect" else null,
+                    onAction = if (!hasLiveVoiceSession && !isLiveVoiceConnecting && canReconnect) onReconnect else null
+                )
+            }
             if (hasLiveVoiceSession) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -531,9 +550,10 @@ internal fun TranscriptionResultPanel(
     isSending: Boolean,
     isTranscribing: Boolean,
     onAddToChat: (String) -> Unit,
-    onDiscard: () -> Unit
+    onDiscard: () -> Unit,
+    onDismissTranscriptionError: () -> Unit = {}
 ) {
-    transcriptionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    transcriptionError?.let { ZunoStatusBanner(message = it, tone = ZunoBannerTone.ERROR, onDismiss = onDismissTranscriptionError) }
     transcriptionResult?.let { transcript ->
         ZunoPanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
