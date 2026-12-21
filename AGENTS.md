@@ -38,6 +38,7 @@
 - Local-first app with no ZUNO backend. Never store API keys in Room, logs, commits, or chat. Keys live encrypted via AES-256-GCM in `noBackupFilesDir` backed by Android Keystore (`ApiKeyVault.kt`).
 - Never hardcode, print, or ask the user to paste raw signing keystores/passwords into chat. Keep signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`) out of untrusted/PR build paths when touching CI.
 - `SmartApiPool` is a local request scheduler, NOT a quota bypass.
+- Tap-to-verify `:countTokens` uses `SmartApiPool` failover and zeroes API keys/inline buffers without incrementing generation RPD/TPM usage counters.
 - Chat composer supports image attachments plus capability-gated document attachments (text/code for all models, PDF for Gemini models with supportsPdf, and Office/OpenDocument files for models with supportsOfficeDocuments such as Hydrogen/Helium); audio uses dedicated tools, and video file upload is not implemented.
 - Web tools (`google_search` grounding on free-tier `gemini-2.5-flash-lite` and `url_context` on Gemini models) are strictly capability-gated via `ModelCapabilityRegistry.sanitizeFeatureFlags`; returned source URLs are restricted to `http`/`https` schemes and persisted in assistant `generationSettingsJson` with zero Room schema changes.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
@@ -45,7 +46,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (58 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (59 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -115,6 +116,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ModelUsageTracker.kt` — Tracks model usage and quota consumption.
 - `SharedPreferencesMutationLocks.kt` — Coordinates serialized SharedPreferences mutations.
 - `SmartApiPool.kt` — Schedules API requests across configured accounts.
+- `TokenBudgetEstimator.kt` — Local pre-flight token estimator, model TPM/context ceiling resolver, severity classifier, and compact formatter.
 - `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
 ### `security/`
 - `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.
