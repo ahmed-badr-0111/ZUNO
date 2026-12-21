@@ -662,7 +662,7 @@ private fun TokenBudgetPill(
                     color = accentColor
                 )
                 state.errorMessage != null || state.severity == TokenBudgetSeverity.CRITICAL ->
-                    Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
                 state.isVerified ->
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
                 else ->
