@@ -42,12 +42,13 @@
 - Chat composer supports image attachments plus capability-gated document attachments (text/code for all models, PDF for Gemini models with supportsPdf, and Office/OpenDocument files for models with supportsOfficeDocuments such as Hydrogen/Helium); audio uses dedicated tools, and video file upload is not implemented.
 - Web tools (`google_search` grounding on free-tier `gemini-2.5-flash-lite` and `url_context` on Gemini models) are strictly capability-gated via `ModelCapabilityRegistry.sanitizeFeatureFlags`; returned source URLs are restricted to `http`/`https` schemes and persisted in assistant `generationSettingsJson` with zero Room schema changes.
 - YouTube video URLs are capability-gated via `supportsYouTubeUrl`, capped at 2 per request, serialized as `fileData.fileUri` on the latest user turn only to protect free-tier TPM, and automatically included in `:countTokens` checks.
+- Chat-to-Live Voice context handoff is user-controllable, bounded to 12 recent completed messages / 4,000 characters inside `setup.systemInstruction`, and never alters Live Voice audio capture/playback pipelines.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (60 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (61 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -105,6 +106,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `GeminiImageContextSelector.kt` — Selects image context for chat requests.
 - `GeminiLiveTranscriptionClient.kt` — Gemini live-audio transcription WebSocket client.
 - `GeminiLiveVoiceClient.kt` — Gemini live voice WebSocket client.
+- `GeminiLiveVoiceContextBuilder.kt` — Pure JVM builder for bounded Chat-to-Live Voice context handoff (up to 12 completed messages / 4,000 chars) embedded in Live Voice setup.
 - `GeminiStreamParser.kt` — Parses streamed Gemini response events and content.
 - `GeminiTextContextSelector.kt` — Selects text/history context for chat requests.
 - `GeminiTranscriptionClient.kt` — Gemini audio transcription client.
