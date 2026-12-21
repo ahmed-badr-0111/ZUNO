@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
@@ -73,7 +76,10 @@ internal fun ChatTopBar(
     onOpenDrawer: () -> Unit,
     onOpenSettings: () -> Unit,
     showNewChatAction: Boolean = false,
-    onNewChat: () -> Unit = {}
+    onNewChat: () -> Unit = {},
+    showInChatSearchAction: Boolean = false,
+    inChatSearchActive: Boolean = false,
+    onToggleInChatSearch: () -> Unit = {}
 ) {
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
     val statusColor = when {
@@ -176,6 +182,27 @@ internal fun ChatTopBar(
                 }
             }
         }
+        if (showInChatSearchAction) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    if (inChatSearchActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
+                )
+            ) {
+                IconButton(enabled = controlsEnabled, onClick = onToggleInChatSearch) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = "Search in chat",
+                        tint = (if (inChatSearchActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            .copy(alpha = if (controlsEnabled) 1f else 0.4f)
+                    )
+                }
+            }
+        }
         if (showNewChatAction) {
             Surface(
                 modifier = Modifier.size(40.dp),
@@ -210,6 +237,61 @@ internal fun ChatTopBar(
                     contentDescription = "Open settings",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InChatSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    matchCount: Int,
+    activeMatchIndex: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text("Find in this chat...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary)
+                )
+            }
+            if (query.isNotBlank()) {
+                Text(
+                    text = if (matchCount == 0) "0/0" else "${activeMatchIndex + 1}/$matchCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (matchCount == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(modifier = Modifier.size(32.dp), enabled = matchCount > 0, onClick = onPrevious) {
+                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
+            }
+            IconButton(modifier = Modifier.size(32.dp), enabled = matchCount > 0, onClick = onNext) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
+            }
+            IconButton(modifier = Modifier.size(32.dp), onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close search", modifier = Modifier.size(18.dp))
             }
         }
     }
