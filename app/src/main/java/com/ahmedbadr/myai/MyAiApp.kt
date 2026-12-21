@@ -308,23 +308,36 @@ fun MyAiApp() {
             backupBusy = true
             backupStatus = null
             val imageBytes = linkedMapOf<String, ByteArray>()
+            val documentBytes = linkedMapOf<String, ByteArray>()
             var archive: ByteArray? = null
             try {
                 val snapshot = withContext(Dispatchers.IO) { localData.snapshotConversations() }
-                var totalImageBytes = 0L
                 snapshot.flatMap { it.messages }.forEach { message ->
                     if (!message.attachmentsJson.isNullOrBlank()) {
                         imageStore.decodeMetadata(message.attachmentsJson).forEach { image ->
                             if (!imageBytes.containsKey(image.fileName)) {
-                                totalImageBytes += image.sizeBytes
-                                require(totalImageBytes <= 32L * 1024L * 1024L) { "Image attachments exceed the 32 MB backup limit." }
+                                val total = imageBytes.values.sumOf { it.size.toLong() } +
+                                    documentBytes.values.sumOf { it.size.toLong() } + image.sizeBytes
+                                require(total <= ChatBackupArchive.MAX_TOTAL_ATTACHMENT_BYTES) {
+                                    "Attachments exceed the 56 MB backup limit."
+                                }
                                 imageBytes[image.fileName] = withContext(Dispatchers.IO) { imageStore.read(image) }
+                            }
+                        }
+                        GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson).forEach { doc ->
+                            if (!documentBytes.containsKey(doc.fileName)) {
+                                val total = imageBytes.values.sumOf { it.size.toLong() } +
+                                    documentBytes.values.sumOf { it.size.toLong() } + doc.sizeBytes
+                                require(total <= ChatBackupArchive.MAX_TOTAL_ATTACHMENT_BYTES) {
+                                    "Attachments exceed the 56 MB backup limit."
+                                }
+                                documentBytes[doc.fileName] = withContext(Dispatchers.IO) { documentStore.readBytes(doc) }
                             }
                         }
                     }
                 }
                 archive = withContext(Dispatchers.IO) {
-                    ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes))
+                    ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes, documentBytes))
                 }
                 withContext(Dispatchers.IO) {
                     val output = context.contentResolver.openOutputStream(uri)
@@ -337,6 +350,7 @@ fun MyAiApp() {
             } finally {
                 archive?.fill(0)
                 imageBytes.values.forEach { it.fill(0) }
+                documentBytes.values.forEach { it.fill(0) }
                 backupBusy = false
             }
         }
@@ -349,6 +363,7 @@ fun MyAiApp() {
             backupBusy = true
             backupStatus = null
             val imageBytes = linkedMapOf<String, ByteArray>()
+            val documentBytes = linkedMapOf<String, ByteArray>()
             var archive: ByteArray? = null
             try {
                 val snapshot = withContext(Dispatchers.IO) {
@@ -359,15 +374,29 @@ fun MyAiApp() {
                     if (!message.attachmentsJson.isNullOrBlank()) {
                         imageStore.decodeMetadata(message.attachmentsJson).forEach { image ->
                             if (!imageBytes.containsKey(image.fileName)) {
-                                require(imageBytes.values.sumOf { it.size.toLong() } + image.sizeBytes <= 32L * 1024L * 1024L) {
-                                    "Image attachments exceed the 32 MB backup limit."
+                                val total = imageBytes.values.sumOf { it.size.toLong() } +
+                                    documentBytes.values.sumOf { it.size.toLong() } + image.sizeBytes
+                                require(total <= ChatBackupArchive.MAX_TOTAL_ATTACHMENT_BYTES) {
+                                    "Attachments exceed the 56 MB backup limit."
                                 }
                                 imageBytes[image.fileName] = withContext(Dispatchers.IO) { imageStore.read(image) }
                             }
                         }
+                        GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson).forEach { doc ->
+                            if (!documentBytes.containsKey(doc.fileName)) {
+                                val total = imageBytes.values.sumOf { it.size.toLong() } +
+                                    documentBytes.values.sumOf { it.size.toLong() } + doc.sizeBytes
+                                require(total <= ChatBackupArchive.MAX_TOTAL_ATTACHMENT_BYTES) {
+                                    "Attachments exceed the 56 MB backup limit."
+                                }
+                                documentBytes[doc.fileName] = withContext(Dispatchers.IO) { documentStore.readBytes(doc) }
+                            }
+                        }
                     }
                 }
-                archive = withContext(Dispatchers.IO) { ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes)) }
+                archive = withContext(Dispatchers.IO) {
+                    ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes, documentBytes))
+                }
                 withContext(Dispatchers.IO) {
                     val output = context.contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Unable to create the selected backup file.")
@@ -379,6 +408,7 @@ fun MyAiApp() {
             } finally {
                 archive?.fill(0)
                 imageBytes.values.forEach { it.fill(0) }
+                documentBytes.values.forEach { it.fill(0) }
                 backupBusy = false
                 exportConversationId = null
             }
@@ -391,6 +421,7 @@ fun MyAiApp() {
             backupBusy = true
             backupStatus = null
             val restoredImages = mutableListOf<StoredGeminiImage>()
+            val restoredDocuments = mutableListOf<StoredGeminiDocument>()
             try {
                 val raw = withContext(Dispatchers.IO) {
                     val input = context.contentResolver.openInputStream(uri)
@@ -403,7 +434,9 @@ fun MyAiApp() {
                             val count = stream.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= 40L * 1024L * 1024L) { "Backup file exceeds the 40 MB limit." }
+                            require(total <= ChatBackupArchive.MAX_ARCHIVE_BYTES) {
+                                "Backup file exceeds the 64 MB limit."
+                            }
                             output.write(buffer, 0, count)
                         }
                         output.toByteArray()
@@ -416,6 +449,11 @@ fun MyAiApp() {
                         if (message.attachmentsJson.isNullOrBlank()) emptyList()
                         else imageStore.decodeMetadata(message.attachmentsJson)
                     }.associateBy { it.fileName }
+                val documentMetadataByName = backup.conversations.flatMap { it.messages }
+                    .flatMap { message ->
+                        if (message.attachmentsJson.isNullOrBlank()) emptyList()
+                        else GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson)
+                    }.associateBy { it.fileName }
                 try {
                     backup.images.forEach { (fileName, bytes) ->
                         val metadata = metadataByName[fileName]
@@ -424,22 +462,38 @@ fun MyAiApp() {
                             imageStore.restoreBackupImage(fileName, metadata.mimeType, metadata.displayName, bytes)
                         }
                     }
+                    backup.documents.forEach { (fileName, bytes) ->
+                        val metadata = documentMetadataByName[fileName]
+                            ?: throw IllegalArgumentException("Backup document metadata is missing.")
+                        restoredDocuments += withContext(Dispatchers.IO) {
+                            documentStore.restoreBackupDocument(
+                                fileName, metadata.mimeType, metadata.displayName, metadata.category, bytes
+                            )
+                        }
+                    }
                     withContext(Dispatchers.IO) { localData.importConversations(backup) }
                     selectedConversationId = backup.conversations.firstOrNull()?.conversation?.id
                         ?: selectedConversationId
                     backupStatus = "Imported ${backup.conversations.size} conversations successfully."
                 } catch (cancelled: CancellationException) {
                     runCatching {
-                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
+                        cleanupAfterBackupImportFailure {
+                            runCatching { imageStore.delete(restoredImages) }
+                            runCatching { documentStore.delete(restoredDocuments) }
+                        }
                     }
                     throw cancelled
                 } catch (error: Exception) {
                     runCatching {
-                        cleanupAfterBackupImportFailure { imageStore.delete(restoredImages) }
+                        cleanupAfterBackupImportFailure {
+                            runCatching { imageStore.delete(restoredImages) }
+                            runCatching { documentStore.delete(restoredDocuments) }
+                        }
                     }
                     throw error
                 } finally {
                     backup.images.values.forEach { it.fill(0) }
+                    backup.documents.values.forEach { it.fill(0) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
