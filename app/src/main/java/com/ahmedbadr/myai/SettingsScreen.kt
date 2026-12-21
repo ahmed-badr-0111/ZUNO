@@ -193,7 +193,8 @@ internal fun SettingsScreen(
     quickSettingsTileEnabled: Boolean = false,
     quickSettingsTileSupportsOneTapAdd: Boolean = false,
     onQuickSettingsTileEnabledChange: (Boolean) -> Unit = {},
-    onRequestAddQuickSettingsTile: () -> Unit = {}
+    onRequestAddQuickSettingsTile: () -> Unit = {},
+    onResetModelSettings: (() -> Unit)? = null
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
@@ -491,7 +492,11 @@ internal fun SettingsScreen(
             safetySettings = safetySettings,
             onSafetySettingsChange = onSafetySettingsChange,
             errorMessage = modelSettingsErrorText,
-            onSave = onSaveModelSettings
+            onSave = onSaveModelSettings,
+            onMaxOutputTokensChange = onMaxOutputTokensChange,
+            thinkingBudget = thinkingBudget,
+            onThinkingBudgetChange = onThinkingBudgetChange,
+            onResetToDefaults = onResetModelSettings
         )
     }
 }
