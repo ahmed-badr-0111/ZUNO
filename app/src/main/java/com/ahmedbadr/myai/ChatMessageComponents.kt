@@ -202,7 +202,9 @@ internal fun MessageBubble(
     compactUserMessages: Boolean = true,
     canFork: Boolean = false,
     onFork: () -> Unit = {},
-    onOpenUrl: (String) -> Unit = {}
+    onOpenUrl: (String) -> Unit = {},
+    isSearchMatch: Boolean = false,
+    isActiveSearchMatch: Boolean = false
 ) {
     val isUser = message.role == "user"
     val grounding = if (isUser) null else remember(message.generationSettingsJson) {
@@ -222,10 +224,11 @@ internal fun MessageBubble(
             ) else RoundedCornerShape(
                 topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp
             ),
-            border = if (isUser) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-            } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            border = when {
+                isActiveSearchMatch -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                isSearchMatch -> BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                isUser -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             }
         ) {
             Column(
