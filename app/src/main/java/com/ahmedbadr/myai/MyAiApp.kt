@@ -74,6 +74,7 @@ import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.detectLinksInText
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiOperation
+import com.ahmedbadr.myai.gemini.ErrorRecoveryAction
 import com.ahmedbadr.myai.gemini.estimatePreFlightTokens
 import com.ahmedbadr.myai.gemini.PreFlightTokenState
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
@@ -254,6 +255,8 @@ fun MyAiApp(
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
     val generationErrorText by generationOwner.errorText
+    val generationErrorAction by generationOwner.errorRecoveryAction
+    val generationErrorIsWarning by generationOwner.errorIsWarning
     var errorText by remember { mutableStateOf<String?>(null) }
     var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
@@ -2053,6 +2056,7 @@ fun MyAiApp(
                             }
                         },
                         modelSettingsErrorText = modelSettingsErrorText,
+                        onDismissModelSettingsError = { modelSettingsErrorText = null },
                         onSmartApiPoolEnabledChange = { enabled ->
                             smartApiPool.setEnabled(enabled)
                             smartApiPoolEnabled = enabled
@@ -2214,7 +2218,14 @@ fun MyAiApp(
                             )
                         }
 
-                        if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
+                        backupStatus?.let { status ->
+                            val isSuccess = status.contains("successfully", ignoreCase = true)
+                            ZunoStatusBanner(
+                                message = status,
+                                tone = if (isSuccess) ZunoBannerTone.SUCCESS else ZunoBannerTone.ERROR,
+                                onDismiss = { backupStatus = null }
+                            )
+                        }
 
                         if (accounts.isEmpty()) {
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
@@ -2324,7 +2335,7 @@ fun MyAiApp(
                             }
                         }
 
-                        ttsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        ttsError?.let { ZunoStatusBanner(message = it, tone = ZunoBannerTone.ERROR, onDismiss = { ttsError = null }) }
                         if (!isSending && retryContext != null && (generationErrorText != null || errorText != null)) {
                             RetryAndPartialActionsRow(
                                 showSavePartial = streamingText.isNotBlank() && !partialSaved,
@@ -2333,8 +2344,37 @@ fun MyAiApp(
                             )
                         }
 
-                        generationErrorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        errorText?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        generationErrorText?.let { msg ->
+                            val bannerActionLabel = when (generationErrorAction) {
+                                ErrorRecoveryAction.OPEN_SETTINGS -> "Open Settings"
+                                ErrorRecoveryAction.NEW_CHAT -> "New chat"
+                                else -> null
+                            }
+                            val bannerOnAction: (() -> Unit)? = when (generationErrorAction) {
+                                ErrorRecoveryAction.OPEN_SETTINGS -> { { showSettings = true } }
+                                ErrorRecoveryAction.NEW_CHAT -> { { startNewChat(closeDrawer = false) } }
+                                else -> null
+                            }
+                            ZunoStatusBanner(
+                                message = msg,
+                                tone = if (generationErrorIsWarning) ZunoBannerTone.WARNING else ZunoBannerTone.ERROR,
+                                actionLabel = bannerActionLabel,
+                                actionEnabled = !isSending,
+                                onAction = bannerOnAction,
+                                onDismiss = { generationOwner.clearError() }
+                            )
+                        }
+                        errorText?.let { msg ->
+                            val suggestsSettings = msg.contains("Settings", ignoreCase = true)
+                            ZunoStatusBanner(
+                                message = msg,
+                                tone = ZunoBannerTone.ERROR,
+                                actionLabel = if (suggestsSettings) "Open Settings" else null,
+                                actionEnabled = !isSending,
+                                onAction = if (suggestsSettings) { { showSettings = true } } else null,
+                                onDismiss = { errorText = null }
+                            )
+                        }
 
                         SelectedImagesPanel(
                             selectedImages = selectedImages,
@@ -2384,7 +2424,8 @@ fun MyAiApp(
                                     audioAnalysisResult = null
                                 }
                             },
-                            onDiscardAnalysis = { audioAnalysisResult = null }
+                            onDiscardAnalysis = { audioAnalysisResult = null },
+                            onDismissAudioAnalysisError = { audioAnalysisError = null }
                         )
                         LiveTranscriptionPanel(
                             hasLiveSession = liveSession != null,
@@ -2396,6 +2437,12 @@ fun MyAiApp(
                             liveLanguageCode = liveLanguageCode,
                             liveInterim = liveInterim,
                             isSending = isSending,
+                            canReconnect = selectedAccountId != null && !isSending && !isLiveConnecting && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            onReconnect = {
+                                liveTranscriptionError = null
+                                liveTranscriptionDiagnostic = null
+                                if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true
+                            },
                             onStop = { liveSession?.stop() },
                             onAddToChat = { transcript ->
                                 scope.launch {
@@ -2430,6 +2477,11 @@ fun MyAiApp(
                                 liveVoiceMuted = nextMuted
                             },
                             onEndCall = { liveVoiceSession?.stop() },
+                            canReconnect = selectedAccountId != null && !isSending && !isLiveVoiceConnecting && liveVoiceSession == null && liveSession == null && !isLiveConnecting,
+                            onReconnect = {
+                                liveVoiceError = null
+                                if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true
+                            },
                             attachedContextMessageCount = if (liveVoiceSession != null || isLiveVoiceConnecting) liveVoiceAttachedContextCount else 0,
                             onDismiss = {
                                 liveVoiceAttachedContextCount = 0
@@ -2456,7 +2508,8 @@ fun MyAiApp(
                                     transcriptionFileName = null
                                 }
                             },
-                            onDiscard = { transcriptionResult = null; transcriptionFileName = null }
+                            onDiscard = { transcriptionResult = null; transcriptionFileName = null },
+                            onDismissTranscriptionError = { transcriptionError = null }
                         )
                         ChatComposer(
                             isEditing = editingMessageId != null,
