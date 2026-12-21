@@ -8,6 +8,9 @@ import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
+import com.ahmedbadr.myai.gemini.ErrorRecoveryAction
+import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
+import com.ahmedbadr.myai.gemini.GeminiOperation
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
@@ -98,6 +101,8 @@ internal class GenerationViewModel(
     val retryContext = mutableStateOf<RetryContext?>(null)
     val partialSaved = mutableStateOf(false)
     val errorText = mutableStateOf<String?>(null)
+    val errorRecoveryAction = mutableStateOf(ErrorRecoveryAction.NONE)
+    val errorIsWarning = mutableStateOf(false)
     val memoryStatus = mutableStateOf<String?>(null)
 
     private var activeJob: Job? = null
@@ -110,6 +115,12 @@ internal class GenerationViewModel(
         activeJob?.cancel()
     }
 
+    fun clearError() {
+        errorText.value = null
+        errorRecoveryAction.value = ErrorRecoveryAction.NONE
+        errorIsWarning.value = false
+    }
+
     fun clearRetryContext() {
         generationOwnership.invalidate()
         activeJob?.cancel()
@@ -117,6 +128,8 @@ internal class GenerationViewModel(
         isSending.value = false
         retryContext.value = null
         errorText.value = null
+        errorRecoveryAction.value = ErrorRecoveryAction.NONE
+        errorIsWarning.value = false
         streamingText.value = ""
         streamingGrounding.value = null
         partialSaved.value = false
@@ -134,12 +147,15 @@ internal class GenerationViewModel(
         streamingText.value = ""
         streamingGrounding.value = null
         errorText.value = null
+        errorRecoveryAction.value = ErrorRecoveryAction.NONE
+        errorIsWarning.value = false
         partialSaved.value = false
         retryContext.value = context
         isSending.value = true
         val job = generationScope.launch(start = CoroutineStart.LAZY) {
             var completed = false
             var actualAccountId = context.accountId
+            var lastFinishReason: String? = null
             try {
                 val memoryContext = if (memoryEnabled) {
                     localData.activeMemories().joinToString("\n") { "- ${it.title}: ${it.content}" }
@@ -175,6 +191,7 @@ internal class GenerationViewModel(
                     )
                 }
                 stream.collect { event ->
+                    if (event.finishReason != null) lastFinishReason = event.finishReason
                     event.accountId?.let { actualAccountId = it }
                     if (generationOwnership.isCurrent(runId) && event.text.isNotEmpty()) {
                         streamingText.value += event.text
@@ -247,11 +264,20 @@ internal class GenerationViewModel(
                     } else {
                         "Generation stopped. You can retry the last message."
                     }
+                    errorRecoveryAction.value = ErrorRecoveryAction.RETRY
+                    errorIsWarning.value = false
                 }
                 throw cancelled
             } catch (error: Exception) {
                 if (generationOwnership.isCurrent(runId)) {
-                    errorText.value = explainGeminiError(error)
+                    val explained = explainGeminiErrorDetails(
+                        error,
+                        GeminiOperation.CHAT,
+                        hasPartialResponse = streamingText.value.isNotBlank()
+                    )
+                    errorText.value = explained.message
+                    errorRecoveryAction.value = explained.action
+                    errorIsWarning.value = explained.isWarningOnly
                 }
             } finally {
                 if (generationOwnership.isCurrent(runId)) {
@@ -260,7 +286,16 @@ internal class GenerationViewModel(
                         streamingGrounding.value = null
                         retryContext.value = null
                         partialSaved.value = false
-                        errorText.value = null
+                        val abnormalFinish = GeminiErrorExplainer.explainAbnormalFinishReason(lastFinishReason)
+                        if (abnormalFinish != null) {
+                            errorText.value = abnormalFinish.message
+                            errorRecoveryAction.value = abnormalFinish.action
+                            errorIsWarning.value = abnormalFinish.isWarningOnly
+                        } else {
+                            errorText.value = null
+                            errorRecoveryAction.value = ErrorRecoveryAction.NONE
+                            errorIsWarning.value = false
+                        }
                     }
                     isSending.value = false
                     activeJob = null
@@ -288,6 +323,8 @@ internal class GenerationViewModel(
                 ).afterSave(success = true, savedContent = content)
                 streamingText.value = savedState.text
                 partialSaved.value = savedState.isSaved
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 errorText.value = error.message ?: "Unable to save partial response"
             }
