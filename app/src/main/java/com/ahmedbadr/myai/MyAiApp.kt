@@ -70,6 +70,8 @@ import com.ahmedbadr.myai.data.repository.stepSearchMatchIndex
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.estimatePreFlightTokens
+import com.ahmedbadr.myai.gemini.PreFlightTokenState
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
@@ -1164,6 +1166,80 @@ fun MyAiApp() {
     val messages by messagesFlow.collectAsState(initial = emptyList())
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
+
+    var verifiedTokenCount by remember { mutableStateOf<Int?>(null) }
+    var verifiedIncludesLargeFileEstimate by remember { mutableStateOf(false) }
+    var isVerifyingTokens by remember { mutableStateOf(false) }
+    var tokenVerifyError by remember { mutableStateOf<String?>(null) }
+    var tokenVerifyJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(
+        selectedConversationId,
+        selectedModelId,
+        messages.size,
+        draft,
+        selectedImages,
+        selectedDocuments,
+        currentModelSettings?.systemInstruction,
+        effectiveFeatureFlags,
+        memoryEnabled
+    ) {
+        tokenVerifyJob?.cancel()
+        tokenVerifyJob = null
+        verifiedTokenCount = null
+        verifiedIncludesLargeFileEstimate = false
+        isVerifyingTokens = false
+        tokenVerifyError = null
+    }
+
+    val estimatedPreFlightTokens = remember(
+        messages,
+        draft,
+        currentModelSettings?.systemInstruction,
+        selectedImages.size,
+        selectedDocuments,
+        selectedCapability
+    ) {
+        estimatePreFlightTokens(
+            messages = messages,
+            draft = draft,
+            systemInstruction = currentModelSettings?.systemInstruction.orEmpty(),
+            stagedImageCount = selectedImages.size,
+            stagedDocuments = selectedDocuments,
+            capability = selectedCapability
+        )
+    }
+    val preFlightTokenState: PreFlightTokenState? =
+        if (draft.isBlank() && selectedImages.isEmpty() && selectedDocuments.isEmpty()) {
+            null
+        } else if (verifiedTokenCount != null) {
+            estimatedPreFlightTokens.copy(
+                tokenCount = verifiedTokenCount!!,
+                isVerified = true,
+                includesLargeFileEstimate = verifiedIncludesLargeFileEstimate,
+                isVerifying = isVerifyingTokens,
+                errorMessage = tokenVerifyError
+            )
+        } else {
+            estimatedPreFlightTokens.copy(
+                isVerifying = isVerifyingTokens,
+                errorMessage = tokenVerifyError
+            )
+        }
+
+    val canVerifyTokens = selectedCapability.supportsCountTokens &&
+        selectedAccountId != null &&
+        currentModelSettings != null &&
+        !isSending &&
+        !isPreparingSend &&
+        !isTranscribing &&
+        !isAnalyzingAudio &&
+        liveSession == null &&
+        liveVoiceSession == null &&
+        !isLiveVoiceConnecting &&
+        selectedDocuments.all {
+            GeminiDocumentAttachmentStore.isSupportedByCapability(it, selectedCapability)
+        }
     val inChatMatchIds = remember(messages, inChatSearchOpen, inChatSearchQuery) {
         if (!inChatSearchOpen) emptyList() else findInChatMatchMessageIds(messages, inChatSearchQuery)
     }
@@ -2233,8 +2309,51 @@ fun MyAiApp() {
                             supportsUrlContext = selectedCapability.supportsUrlContext,
                             googleSearchEnabled = effectiveFeatureFlags.googleSearchEnabled,
                             urlContextEnabled = effectiveFeatureFlags.urlContextEnabled,
+
                             onToggleGoogleSearch = { googleSearchEnabled = !googleSearchEnabled },
-                            onToggleUrlContext = { urlContextEnabled = !urlContextEnabled }
+                            onToggleUrlContext = { urlContextEnabled = !urlContextEnabled },
+                            tokenState = preFlightTokenState,
+                            canVerifyTokens = canVerifyTokens,
+                            onVerifyTokens = verify@{
+                                if (!canVerifyTokens || isVerifyingTokens) return@verify
+                                val accountId = selectedAccountId ?: return@verify
+                                val settings = currentModelSettings ?: return@verify
+                                tokenVerifyJob?.cancel()
+                                tokenVerifyJob = scope.launch {
+                                    isVerifyingTokens = true
+                                    tokenVerifyError = null
+                                    try {
+                                        val memoryContext = if (memoryEnabled) {
+                                            withContext(Dispatchers.IO) {
+                                                localData.activeMemories().joinToString("\n") {
+                                                    "- ${it.title}: ${it.content}"
+                                                }
+                                            }
+                                        } else ""
+                                        val (exactTokens, hasLargeEstimate) = chatRepository.countDraftTokens(
+                                            conversationId = selectedConversationId,
+                                            accountId = accountId,
+                                            modelId = selectedModelId,
+                                            draft = draft,
+                                            settings = settings,
+                                            stagedImages = selectedImages,
+                                            stagedDocuments = selectedDocuments,
+                                            memoryContext = memoryContext,
+                                            featureFlags = effectiveFeatureFlags
+                                        )
+                                        verifiedTokenCount = exactTokens
+                                        verifiedIncludesLargeFileEstimate = hasLargeEstimate
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        val msg = explainGeminiError(error)
+                                        tokenVerifyError = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        isVerifyingTokens = false
+                                    }
+                                }
+                            }
                         )
                     }
                 }
