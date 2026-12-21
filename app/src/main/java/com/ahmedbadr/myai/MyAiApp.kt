@@ -4,8 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.Manifest
 import android.app.Activity
+import android.app.StatusBarManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -118,8 +120,34 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
 @Composable
-fun MyAiApp() {
+fun MyAiApp(
+    incomingShare: IncomingSharePayload? = null,
+    onConsumeIncomingShare: (Long) -> Unit = {}
+) {
     val context = LocalContext.current
+    val quickSettingsTileSupported = remember { QuickSettingsTileManager.isSupported() }
+    val quickSettingsTileSupportsOneTapAdd = remember {
+        QuickSettingsTileManager.supportsOneTapAddPrompt()
+    }
+    var quickSettingsTileEnabled by remember(context) {
+        mutableStateOf(QuickSettingsTileManager.isEnabled(context))
+    }
+    val triggerRequestAddQuickSettingsTile: () -> Unit = {
+        QuickSettingsTileManager.requestAddTile(context) { resultCode ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val feedback = when (resultCode) {
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                        "ZUNO tile added to Quick Settings."
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                        "ZUNO tile is already in Quick Settings."
+                    else -> null
+                }
+                if (feedback != null) {
+                    Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val clipboardManager = LocalClipboardManager.current
     val database = remember(context) { MyAiDatabase.getInstance(context) }
     val localData = remember(database) { LocalDataRepository(database) }
@@ -317,6 +345,158 @@ fun MyAiApp() {
     var liveVoiceError by remember { mutableStateOf<String?>(null) }
     var liveVoiceMuted by remember { mutableStateOf(false) }
     var liveVoiceSession by remember { mutableStateOf<LiveVoiceSession?>(null) }
+
+    var showSharedPresets by remember { mutableStateOf(false) }
+    LaunchedEffect(draft, selectedImages, selectedDocuments) {
+        if (draft.isBlank() && selectedImages.isEmpty() && selectedDocuments.isEmpty()) {
+            showSharedPresets = false
+        }
+    }
+    LaunchedEffect(incomingShare?.id) {
+        val payload = incomingShare ?: return@LaunchedEffect
+        try {
+            showSettings = false
+            if (isSending || isTranscribing || isAnalyzingAudio ||
+                liveSession != null || liveVoiceSession != null
+            ) {
+                Toast.makeText(
+                    context,
+                    "Finish or stop the current task before sharing into ZUNO.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@LaunchedEffect
+            }
+
+            val warnings = mutableListOf<String>()
+            var stagedForChat = false
+
+            if (payload.text.isNotBlank()) {
+                draft = if (draft.isBlank()) payload.text else "$draft\n\n${payload.text}"
+                stagedForChat = true
+            }
+
+            val imageItems = payload.items.filter {
+                classifySharedMimeType(it.mimeType) == ShareMediaKind.IMAGE
+            }
+            val documentItems = payload.items.filter {
+                classifySharedMimeType(it.mimeType) == ShareMediaKind.DOCUMENT
+            }
+            val audioItems = payload.items.filter {
+                classifySharedMimeType(it.mimeType) == ShareMediaKind.AUDIO
+            }
+            val unsupportedItems = payload.items.filter {
+                classifySharedMimeType(it.mimeType) == ShareMediaKind.UNSUPPORTED
+            }
+            if (unsupportedItems.isNotEmpty()) {
+                warnings += "Some shared files are not supported by ZUNO."
+            }
+
+            if (imageItems.isNotEmpty()) {
+                if (!ModelCapabilityRegistry.require(selectedModelId).supportsImages) {
+                    warnings += "The selected model does not support image attachments."
+                } else {
+                    val remainingSlots =
+                        GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST - selectedImages.size
+                    if (imageItems.size > remainingSlots.coerceAtLeast(0)) {
+                        warnings += "You can attach up to four images in one message."
+                    }
+                    if (remainingSlots > 0) {
+                        val imported = mutableListOf<StoredGeminiImage>()
+                        try {
+                            imageItems.take(remainingSlots).forEach { item ->
+                                imported += imageStore.saveFromUri(context, item.uri)
+                            }
+                            require(
+                                (selectedImages + imported).sumOf { it.sizeBytes } <=
+                                    GeminiGenerateContentClient.MAX_TOTAL_IMAGE_BYTES
+                            ) { "The combined images must not exceed 12 MB." }
+                            if (imported.isNotEmpty()) {
+                                selectedImages = selectedImages + imported
+                                stagedForChat = true
+                            }
+                        } catch (cancelled: CancellationException) {
+                            imageStore.delete(imported)
+                            throw cancelled
+                        } catch (error: Exception) {
+                            imageStore.delete(imported)
+                            warnings += error.message ?: "Unable to add the shared images."
+                        }
+                    }
+                }
+            }
+
+            if (documentItems.isNotEmpty()) {
+                for (item in documentItems) {
+                    if (selectedDocuments.size >=
+                        GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST
+                    ) {
+                        warnings += "You can attach up to 2 documents per message."
+                        break
+                    }
+                    try {
+                        val saved = documentStore.saveFromUri(
+                            context,
+                            item.uri,
+                            ModelCapabilityRegistry.require(selectedModelId)
+                        )
+                        val combinedBinaryBytes = (selectedDocuments + saved)
+                            .filter { it.category != DocumentAttachmentCategory.TEXT }
+                            .sumOf { it.sizeBytes }
+                        if (combinedBinaryBytes >
+                            GeminiDocumentAttachmentStore.MAX_TOTAL_DOCUMENT_BYTES
+                        ) {
+                            documentStore.delete(listOf(saved))
+                            warnings += "Combined PDF and Office documents must not exceed 20 MB."
+                        } else {
+                            selectedDocuments = selectedDocuments + saved
+                            stagedForChat = true
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        warnings += error.message ?: "Unable to add a shared document."
+                    }
+                }
+            }
+
+            if (audioItems.isNotEmpty()) {
+                val metadata = runCatching {
+                    readAudioMetadata(context, audioItems.first().uri)
+                }.getOrNull()
+                when {
+                    metadata == null -> warnings +=
+                        "Unable to read this audio file's name, type, or size. Choose another file."
+                    metadata.size <= 0L ||
+                        metadata.size > GeminiTranscriptionClient.MAX_FILE_BYTES ->
+                        warnings += "Audio file must be larger than 0 bytes and no larger than 2 GB."
+                    !metadata.mimeType.startsWith("audio/") ->
+                        warnings += "This file is not recognized as audio. Choose an audio file."
+                    else -> {
+                        selectedAudioFile = metadata
+                        transcriptionError = null
+                        transcriptionResult = null
+                    }
+                }
+                if (audioItems.size > 1) {
+                    warnings += "Only the first shared audio file was staged."
+                }
+            }
+
+            if (stagedForChat) showSharedPresets = true
+            if (warnings.isNotEmpty()) {
+                errorText = warnings.first()
+                Toast.makeText(context, warnings.first(), Toast.LENGTH_SHORT).show()
+            } else if (stagedForChat || audioItems.isNotEmpty()) {
+                errorText = null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            errorText = error.message ?: "Unable to import shared content."
+        } finally {
+            onConsumeIncomingShare(payload.id)
+        }
+    }
     var liveVoiceConversationId by remember { mutableStateOf<String?>(null) }
     var liveVoiceAttachChatContext by rememberSaveable { mutableStateOf(true) }
     var liveVoiceAttachedContextCount by remember { mutableStateOf(0) }
@@ -1992,7 +2172,25 @@ fun MyAiApp() {
                         onCompactUserMessagesChange = { enabled ->
                             compactUserMessages = enabled
                             conversationPreferences.edit().putBoolean("compact_user_messages", enabled).apply()
-                        }
+                        },
+                        quickSettingsTileSupported = quickSettingsTileSupported,
+                        quickSettingsTileEnabled = quickSettingsTileEnabled,
+                        quickSettingsTileSupportsOneTapAdd = quickSettingsTileSupportsOneTapAdd,
+                        onQuickSettingsTileEnabledChange = { enabled ->
+                            QuickSettingsTileManager.setEnabled(context, enabled)
+                            quickSettingsTileEnabled = QuickSettingsTileManager.isEnabled(context)
+                            if (enabled && quickSettingsTileSupportsOneTapAdd) {
+                                triggerRequestAddQuickSettingsTile()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    if (enabled) "Quick Settings Tile enabled."
+                                    else "Quick Settings Tile disabled.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onRequestAddQuickSettingsTile = triggerRequestAddQuickSettingsTile
                     )
                 } else {
                     Column(
@@ -2317,6 +2515,12 @@ fun MyAiApp() {
                             canAttachLiveVoiceContext = messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() },
                             liveVoiceAttachChatContext = liveVoiceAttachChatContext,
                             onToggleLiveVoiceAttachChatContext = { liveVoiceAttachChatContext = !liveVoiceAttachChatContext },
+                            showSharedPresets = showSharedPresets && !isSending && editingMessageId == null,
+                            onApplySharedPreset = { preset ->
+                                draft = applySharedPromptPreset(preset, draft)
+                                showSharedPresets = false
+                            },
+                            onDismissSharedPresets = { showSharedPresets = false },
                             onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
                             onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
                             draft = draft,
