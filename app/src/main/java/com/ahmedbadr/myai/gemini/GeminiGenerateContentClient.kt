@@ -40,7 +40,8 @@ data class GeminiStreamEvent(
     val text: String = "",
     val usage: GeminiUsageMetadata? = null,
     val accountId: String? = null,
-    val grounding: GeminiGroundingMetadata? = null
+    val grounding: GeminiGroundingMetadata? = null,
+    val finishReason: String? = null
 )
 
 
@@ -135,6 +136,7 @@ class GeminiGenerateContentClient(
 
                 var sawFinishReason = false
                 var emittedText = false
+                var lastFinishReason: String? = null
                 val eventData = StringBuilder()
 
                 suspend fun dispatchEvent() {
@@ -148,8 +150,14 @@ class GeminiGenerateContentClient(
                     val chunk = GeminiStreamParser.parse(payload)
                     chunk.errorMessage?.let { throw IOException(it) }
                     if (chunk.text.isNotEmpty()) emittedText = true
-                    if (chunk.text.isNotEmpty() || chunk.usage != null || chunk.grounding != null) {
-                        send(GeminiStreamEvent(text = chunk.text, usage = chunk.usage, grounding = chunk.grounding))
+                    if (chunk.finishReason != null) lastFinishReason = chunk.finishReason
+                    if (chunk.text.isNotEmpty() || chunk.usage != null || chunk.grounding != null || chunk.finishReason != null) {
+                        send(GeminiStreamEvent(
+                            text = chunk.text,
+                            usage = chunk.usage,
+                            grounding = chunk.grounding,
+                            finishReason = chunk.finishReason
+                        ))
                     }
                     if (chunk.finished) sawFinishReason = true
                 }
@@ -172,7 +180,8 @@ class GeminiGenerateContentClient(
                     throw IOException("Gemini stream ended before the response was complete")
                 }
                 if (!emittedText) {
-                    throw IOException("Gemini returned no text")
+                    val blockedMessage = GeminiErrorExplainer.explainBlockedEmptyFinishReason(lastFinishReason)
+                    throw IOException(blockedMessage ?: "Gemini returned no text")
                 }
                 close()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -463,10 +472,15 @@ class GeminiGenerateContentClient(
             val reason = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
             throw IllegalStateException(reason.ifBlank { "Gemini returned an empty response" })
         }
-        val parts = candidates.getJSONObject(0)
+        val candidate = candidates.getJSONObject(0)
+        val finishReason = candidate.optString("finishReason").takeIf { it.isNotBlank() }
+        val parts = candidate
             .optJSONObject("content")
             ?.optJSONArray("parts")
-            ?: throw IllegalStateException("Gemini response did not contain text parts")
+            ?: throw IllegalStateException(
+                GeminiErrorExplainer.explainBlockedEmptyFinishReason(finishReason)
+                    ?: "Gemini response did not contain text parts"
+            )
         return buildString {
             for (index in 0 until parts.length()) {
                 val part = parts.optJSONObject(index) ?: continue
@@ -474,7 +488,11 @@ class GeminiGenerateContentClient(
                 val text = part.optString("text")
                 if (text.isNotEmpty()) append(text)
             }
-        }.ifBlank { throw IllegalStateException("Gemini returned no text") }
+        }.ifBlank {
+            throw IllegalStateException(
+                GeminiErrorExplainer.explainBlockedEmptyFinishReason(finishReason) ?: "Gemini returned no text"
+            )
+        }
     }
 
     internal companion object {
