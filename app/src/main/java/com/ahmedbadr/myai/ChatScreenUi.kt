@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -412,7 +413,10 @@ internal fun ChatComposer(
     detectedYouTubeCount: Int = 0,
     youtubeUnderstandingEnabled: Boolean = true,
     onToggleYouTubeUnderstanding: () -> Unit = {},
-    detectedWebUrlCount: Int = 0
+    detectedWebUrlCount: Int = 0,
+    canAttachLiveVoiceContext: Boolean = false,
+    liveVoiceAttachChatContext: Boolean = true,
+    onToggleLiveVoiceAttachChatContext: () -> Unit = {}
 ) {
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
@@ -538,6 +542,32 @@ internal fun ChatComposer(
                         enabled = canStartLiveVoice,
                         onClick = onLiveVoice
                     )
+                    if (canAttachLiveVoiceContext) {
+                        DropdownMenuItem(
+                            text = { Text(if (liveVoiceAttachChatContext) "Voice chat context (On)" else "Voice chat context (Off)") },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = if (liveVoiceAttachChatContext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            trailingIcon = if (liveVoiceAttachChatContext) {
+                                {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else null,
+                            enabled = canOpenTools,
+                            onClick = {
+                                onToolsExpandedChange(false)
+                                onToggleLiveVoiceAttachChatContext()
+                            }
+                        )
+                    }
                     if (supportsImageInput) DropdownMenuItem(
                         text = { Text("Add image") },
                         leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
