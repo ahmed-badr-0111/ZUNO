@@ -45,7 +45,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (57 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (58 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -85,6 +85,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 
 #### `data/repository/`
 - `LocalDataRepository.kt` — Repository operations over local conversations and data.
+- `ConversationSearch.kt` — Offline global message search hit model, SQL LIKE escaping, snippet builder, and in-chat search helpers.
 - `MemorySuggestionGenerator.kt` — Generates candidate memory suggestions from conversation content.
 - `SecureApiAccountRepository.kt` — Coordinates secure API-account storage and access.
 
