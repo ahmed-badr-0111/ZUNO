@@ -69,6 +69,7 @@ import com.ahmedbadr.myai.data.repository.findInChatMatchMessageIds
 import com.ahmedbadr.myai.data.repository.stepSearchMatchIndex
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
+import com.ahmedbadr.myai.gemini.detectLinksInText
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
 import com.ahmedbadr.myai.gemini.estimatePreFlightTokens
 import com.ahmedbadr.myai.gemini.PreFlightTokenState
@@ -191,8 +192,13 @@ fun MyAiApp() {
     }
     var googleSearchEnabled by rememberSaveable { mutableStateOf(false) }
     var urlContextEnabled by rememberSaveable { mutableStateOf(false) }
-    val effectiveFeatureFlags = remember(selectedModelId, googleSearchEnabled, urlContextEnabled) {
-        ModelCapabilityRegistry.sanitizeFeatureFlags(selectedModelId, ChatFeatureFlags(googleSearchEnabled = googleSearchEnabled, urlContextEnabled = urlContextEnabled))
+    var youtubeAutoAnalyzeEnabled by rememberSaveable { mutableStateOf(true) }
+    val effectiveFeatureFlags = remember(selectedModelId, googleSearchEnabled, urlContextEnabled, youtubeAutoAnalyzeEnabled) {
+        ModelCapabilityRegistry.sanitizeFeatureFlags(selectedModelId, ChatFeatureFlags(
+            googleSearchEnabled = googleSearchEnabled,
+            urlContextEnabled = urlContextEnabled,
+            youtubeUnderstandingEnabled = youtubeAutoAnalyzeEnabled
+        ))
     }
     val openSafeExternalUrl: (String) -> Unit = { rawUrl ->
         GeminiGroundingMetadata.sanitizeHttpUrl(rawUrl)?.let { safeUrl ->
@@ -206,6 +212,10 @@ fun MyAiApp() {
     var compactUserMessages by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("compact_user_messages", true)) }
     var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
+    val detectedDraftLinks = remember(draft) { detectLinksInText(draft) }
+    LaunchedEffect(detectedDraftLinks.hasYouTube) {
+        if (!detectedDraftLinks.hasYouTube) youtubeAutoAnalyzeEnabled = true
+    }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
     var isPreparingSend by remember { mutableStateOf(false) }
@@ -2309,6 +2319,11 @@ fun MyAiApp() {
                             supportsUrlContext = selectedCapability.supportsUrlContext,
                             googleSearchEnabled = effectiveFeatureFlags.googleSearchEnabled,
                             urlContextEnabled = effectiveFeatureFlags.urlContextEnabled,
+                            supportsYouTubeUrl = selectedCapability.supportsYouTubeUrl,
+                            detectedYouTubeCount = detectedDraftLinks.youtubeUrls.size,
+                            youtubeUnderstandingEnabled = youtubeAutoAnalyzeEnabled,
+                            onToggleYouTubeUnderstanding = { youtubeAutoAnalyzeEnabled = !youtubeAutoAnalyzeEnabled },
+                            detectedWebUrlCount = detectedDraftLinks.webUrls.size,
 
                             onToggleGoogleSearch = { googleSearchEnabled = !googleSearchEnabled },
                             onToggleUrlContext = { urlContextEnabled = !urlContextEnabled },
