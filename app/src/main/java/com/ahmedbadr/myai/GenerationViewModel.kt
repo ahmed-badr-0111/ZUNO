@@ -7,6 +7,7 @@ import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
@@ -93,6 +94,7 @@ internal class GenerationViewModel(
     val selectedConversationId = mutableStateOf<String?>(null)
     val isSending = mutableStateOf(false)
     val streamingText = mutableStateOf("")
+    val streamingGrounding = mutableStateOf<GeminiGroundingMetadata?>(null)
     val retryContext = mutableStateOf<RetryContext?>(null)
     val partialSaved = mutableStateOf(false)
     val errorText = mutableStateOf<String?>(null)
@@ -116,6 +118,7 @@ internal class GenerationViewModel(
         retryContext.value = null
         errorText.value = null
         streamingText.value = ""
+        streamingGrounding.value = null
         partialSaved.value = false
     }
 
@@ -129,6 +132,7 @@ internal class GenerationViewModel(
         val runId = generationOwnership.begin()
         activeJob?.cancel()
         streamingText.value = ""
+        streamingGrounding.value = null
         errorText.value = null
         partialSaved.value = false
         retryContext.value = context
@@ -146,6 +150,7 @@ internal class GenerationViewModel(
                         accountId = context.accountId,
                         modelId = context.modelId,
                         settings = context.settings,
+                        featureFlags = context.featureFlags,
                         memoryContext = memoryContext
                     )
                 } else if (existingMessage) {
@@ -154,6 +159,7 @@ internal class GenerationViewModel(
                         accountId = context.accountId,
                         modelId = context.modelId,
                         settings = context.settings,
+                        featureFlags = context.featureFlags,
                         memoryContext = memoryContext
                     )
                 } else {
@@ -164,6 +170,7 @@ internal class GenerationViewModel(
                         message = context.message,
                         settings = context.settings,
                         attachmentsJson = context.attachmentsJson,
+                        featureFlags = context.featureFlags,
                         memoryContext = memoryContext
                     )
                 }
@@ -171,6 +178,9 @@ internal class GenerationViewModel(
                     event.accountId?.let { actualAccountId = it }
                     if (generationOwnership.isCurrent(runId) && event.text.isNotEmpty()) {
                         streamingText.value += event.text
+                    }
+                    if (generationOwnership.isCurrent(runId) && event.grounding != null) {
+                        streamingGrounding.value = (streamingGrounding.value ?: GeminiGroundingMetadata()).merge(event.grounding)
                     }
                 }
                 completed = true
@@ -247,6 +257,7 @@ internal class GenerationViewModel(
                 if (generationOwnership.isCurrent(runId)) {
                     if (completed) {
                         streamingText.value = ""
+                        streamingGrounding.value = null
                         retryContext.value = null
                         partialSaved.value = false
                         errorText.value = null
