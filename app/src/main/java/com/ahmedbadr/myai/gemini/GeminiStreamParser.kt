@@ -13,7 +13,8 @@ internal data class GeminiStreamChunk(
     val text: String,
     val finished: Boolean,
     val errorMessage: String? = null,
-    val usage: GeminiUsageMetadata? = null
+    val usage: GeminiUsageMetadata? = null,
+    val grounding: GeminiGroundingMetadata? = null
 )
 
 /** Parses one JSON data payload from Gemini's streamGenerateContent SSE response. */
@@ -63,11 +64,13 @@ internal object GeminiStreamParser {
                 }
             }
         }
+        val grounding = GeminiGroundingMetadata.extractFromCandidate(candidate)
         val finishReason = candidate?.optString("finishReason").orEmpty()
         return GeminiStreamChunk(
             text = text,
             finished = finishReason.isNotBlank() && finishReason != "FINISH_REASON_UNSPECIFIED",
-            usage = usage
+            usage = usage,
+            grounding = grounding
         )
     }
 }
