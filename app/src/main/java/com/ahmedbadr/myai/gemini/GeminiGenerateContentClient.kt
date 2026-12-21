@@ -324,6 +324,82 @@ class GeminiGenerateContentClient(
         }.toString()
     }
 
+
+    internal fun buildCountTokensRequestBody(
+        modelId: String,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
+    ): String {
+        require(MODEL_ID_PATTERN.matches(modelId)) { "Invalid Gemini model ID" }
+        val capability = ModelCapabilityRegistry.require(modelId)
+        require(capability.supportsCountTokens) { "The selected model does not support token counting." }
+        require(turns.isNotEmpty()) { "Conversation has no messages" }
+        val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
+        val effectiveFlags = ModelCapabilityRegistry.sanitizeFeatureFlags(modelId, featureFlags)
+
+        // Reuse the generateContent builder as the single source of truth for part validation
+        // and serialization. The throwaway key is never transmitted and is cleared immediately.
+        val validationKey = byteArrayOf(0)
+        val generated = try {
+            JSONObject(buildRequestBody(modelId, validationKey, turns, validatedSettings, effectiveFlags))
+        } finally {
+            validationKey.fill(0)
+        }
+        val contents = generated.getJSONArray("contents")
+        val tools = generated.optJSONArray("tools") ?: JSONArray()
+        val hasSystemInstruction = capability.supportsSystemInstruction &&
+            validatedSettings.systemInstruction.isNotBlank()
+        if (!hasSystemInstruction && tools.length() == 0) {
+            return JSONObject().put("contents", contents).toString()
+        }
+
+        return JSONObject().put("generateContentRequest", JSONObject().apply {
+            put("model", "models/$modelId")
+            put("contents", contents)
+            if (hasSystemInstruction) {
+                put("systemInstruction", JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", validatedSettings.systemInstruction))
+                ))
+            }
+            if (tools.length() > 0) put("tools", tools)
+        }).toString()
+    }
+
+    internal fun parseCountTokensResponse(responseText: String): Int {
+        val root = JSONObject(responseText)
+        require(root.has("totalTokens")) { "Gemini countTokens response is missing totalTokens." }
+        val totalTokens = root.getInt("totalTokens")
+        require(totalTokens >= 0) { "Gemini countTokens returned a negative token count." }
+        return totalTokens
+    }
+
+    suspend fun countTokens(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
+    ): Int = withContext(Dispatchers.IO) {
+        val requestBody = buildCountTokensRequestBody(modelId, turns, settings, featureFlags)
+        val connection = (URL("$BASE_URL/$modelId:countTokens").openConnection() as HttpURLConnection)
+        try {
+            configure(connection, apiKey)
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 20_000
+            connection.outputStream.use { output ->
+                output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
+            }
+            val status = connection.responseCode
+            val responseText = readResponseBody(connection, status)
+            if (status !in 200..299) throw apiException(connection, status, responseText)
+            parseCountTokensResponse(responseText)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun configure(connection: HttpURLConnection, apiKey: ByteArray) {
         connection.requestMethod = "POST"
         connection.connectTimeout = connectTimeoutMs
