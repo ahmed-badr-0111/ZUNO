@@ -18,7 +18,8 @@ class GeminiLinkDetectorAndYouTubeTest {
                 "https://youtu.be/$id. " +
                 "https://youtube.com/shorts/AbCdEfGhI12، " +
                 "https://m.youtube.com/live/ZyXwVuTsRqP) " +
-                "and https://example.com/article."
+                "and https://example.com/article.",
+            maxYouTube = 5
         )
 
         assertEquals(
@@ -29,6 +30,15 @@ class GeminiLinkDetectorAndYouTubeTest {
             ),
             detected.youtubeUrls
         )
+        assertEquals(
+            2,
+            detectLinksInText(
+                "https://youtu.be/$id " +
+                    "https://youtube.com/shorts/AbCdEfGhI12 " +
+                    "https://m.youtube.com/live/ZyXwVuTsRqP"
+            ).youtubeUrls.size
+        )
+
         assertEquals(listOf("https://example.com/article"), detected.webUrls)
         assertTrue(detected.hasYouTube)
         assertTrue(detected.hasWebLinks)
