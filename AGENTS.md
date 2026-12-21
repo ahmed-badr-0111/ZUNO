@@ -41,12 +41,13 @@
 - Tap-to-verify `:countTokens` uses `SmartApiPool` failover and zeroes API keys/inline buffers without incrementing generation RPD/TPM usage counters.
 - Chat composer supports image attachments plus capability-gated document attachments (text/code for all models, PDF for Gemini models with supportsPdf, and Office/OpenDocument files for models with supportsOfficeDocuments such as Hydrogen/Helium); audio uses dedicated tools, and video file upload is not implemented.
 - Web tools (`google_search` grounding on free-tier `gemini-2.5-flash-lite` and `url_context` on Gemini models) are strictly capability-gated via `ModelCapabilityRegistry.sanitizeFeatureFlags`; returned source URLs are restricted to `http`/`https` schemes and persisted in assistant `generationSettingsJson` with zero Room schema changes.
+- YouTube video URLs are capability-gated via `supportsYouTubeUrl`, capped at 2 per request, serialized as `fileData.fileUri` on the latest user turn only to protect free-tier TPM, and automatically included in `:countTokens` checks.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (59 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (60 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -100,6 +101,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `GeminiGroundingMetadata.kt` — Parses, sanitizes, merges, and persists Google Search grounding sources and URL context metadata on assistant messages.
 - `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.
 - `GeminiImageAttachmentStore.kt` — Stores and manages image attachments for requests.
+- `GeminiLinkDetector.kt` — Pure JVM detector and canonicalizer for YouTube video URLs and safe HTTP/HTTPS web links in chat drafts.
 - `GeminiImageContextSelector.kt` — Selects image context for chat requests.
 - `GeminiLiveTranscriptionClient.kt` — Gemini live-audio transcription WebSocket client.
 - `GeminiLiveVoiceClient.kt` — Gemini live voice WebSocket client.
