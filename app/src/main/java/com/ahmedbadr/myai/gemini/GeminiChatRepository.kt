@@ -79,6 +79,25 @@ class GeminiChatRepository(
             throw error
         }
     }
+    private fun attachYouTubeUrlsToLatestUserTurn(
+        turns: List<GeminiTurn>,
+        modelId: String,
+        featureFlags: ChatFeatureFlags
+    ): List<GeminiTurn> {
+        val effectiveFlags = ModelCapabilityRegistry.sanitizeFeatureFlags(modelId, featureFlags)
+        if (!effectiveFlags.youtubeUnderstandingEnabled) return turns
+        val lastUserIndex = turns.indexOfLast { it.role.equals("user", ignoreCase = true) }
+        if (lastUserIndex < 0) return turns
+        val detected = detectLinksInText(
+            turns[lastUserIndex].text,
+            maxYouTube = GeminiGenerateContentClient.MAX_YOUTUBE_URLS_PER_REQUEST
+        )
+        if (detected.youtubeUrls.isEmpty()) return turns
+        return turns.toMutableList().also { updated ->
+            updated[lastUserIndex] = updated[lastUserIndex].copy(youtubeUrls = detected.youtubeUrls)
+        }
+    }
+
     suspend fun sendMessage(
         conversationId: String,
         accountId: String,
@@ -125,7 +144,7 @@ class GeminiChatRepository(
                         modelId = modelId,
                         apiKey = apiKey,
                         turns = selectGeminiTextContext(
-                            turns = accountTurns,
+                            turns = attachYouTubeUrlsToLatestUserTurn(accountTurns, modelId, featureFlags),
                             maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
                             maxOutputTokens = settings.maxOutputTokens,
                             systemInstruction = settings.systemInstruction
@@ -285,7 +304,7 @@ class GeminiChatRepository(
             if (requestTurns.isEmpty()) return@withContext 0 to includesLargeFileEstimate
             val selectedTurns = try {
                 selectGeminiTextContext(
-                    turns = requestTurns,
+                    turns = attachYouTubeUrlsToLatestUserTurn(requestTurns, modelId, featureFlags),
                     maxInputTokens = capability.maxInputTokens,
                     maxOutputTokens = effectiveSettings.maxOutputTokens,
                     systemInstruction = effectiveSettings.systemInstruction
@@ -485,7 +504,7 @@ class GeminiChatRepository(
                     )
                     uploadedForAccount = uploaded
                     val requestHistory = selectGeminiTextContext(
-                        turns = accountTurns,
+                        turns = attachYouTubeUrlsToLatestUserTurn(accountTurns, modelId, featureFlags),
                         maxInputTokens = ModelCapabilityRegistry.require(modelId).maxInputTokens,
                         maxOutputTokens = settings.maxOutputTokens,
                         systemInstruction = settings.systemInstruction
