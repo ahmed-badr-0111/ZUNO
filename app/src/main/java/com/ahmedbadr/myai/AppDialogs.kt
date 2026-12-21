@@ -121,6 +121,8 @@ internal data class PrivacyNoticePreferenceState(
     fun onContinue(dontShowAgain: Boolean): PrivacyNoticePreferenceState =
         if (dontShowAgain) copy(suppressNotices = true) else this
 
+    fun restore(): PrivacyNoticePreferenceState = copy(suppressNotices = false)
+
     companion object {
         const val KEY = "suppress_privacy_notices"
     }
