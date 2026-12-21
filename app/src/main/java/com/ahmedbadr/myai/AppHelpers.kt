@@ -8,6 +8,9 @@ import android.provider.OpenableColumns
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiApiException
+import com.ahmedbadr.myai.gemini.ExplainedGeminiError
+import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
+import com.ahmedbadr.myai.gemini.GeminiOperation
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionException
 import com.ahmedbadr.myai.gemini.isInvalidApiKeyError
 import com.ahmedbadr.myai.gemini.isSafeGeminiFailover
@@ -163,27 +166,20 @@ internal suspend fun <T> runPooledApiRequestWithUsage(
     throw (lastError ?: IllegalStateException("No eligible API account is available."))
 }
 
-internal fun explainGeminiError(error: Exception): String {
-    val raw = error.message.orEmpty()
-    val normalized = raw.lowercase()
-    return when {
-        error is GeminiApiException && error.httpStatus == 429 ->
-            "Gemini usage limit or request-rate limit reached. Check this model's quota, then retry later."
-        error is GeminiApiException && error.httpStatus == 503 ->
-            "Gemini is temporarily overloaded. Your partial response is kept here; please retry shortly."
-        error is GeminiApiException && error.httpStatus in 500..599 ->
-            "Gemini is temporarily unavailable (HTTP ${error.httpStatus}). Your partial response is kept here; please retry."
-        error is GeminiApiException && error.httpStatus == 401 ->
-            "Gemini rejected the API key (HTTP 401). Check the API account in Settings."
-        error is GeminiApiException && error.httpStatus == 403 ->
-            "Gemini denied this request (HTTP 403). Check API access, model availability, and project restrictions."
-        "high demand" in normalized || "overloaded" in normalized ->
-            "Gemini is currently experiencing high demand. Your partial response is kept here; please retry shortly."
-        "unable to resolve host" in normalized || "timeout" in normalized || "network" in normalized ->
-            "Network connection problem. Your partial response is kept here; check your connection and retry."
-        else -> raw.ifBlank { "Unable to complete the Gemini response. Your partial response is kept here; please retry." }
-    }
-}
+internal fun explainGeminiError(
+    error: Exception,
+    hasPartialResponse: Boolean = false
+): String = GeminiErrorExplainer.explain(
+    error,
+    GeminiOperation.CHAT,
+    hasPartialResponse
+).message
+
+internal fun explainGeminiErrorDetails(
+    error: Throwable,
+    operation: GeminiOperation = GeminiOperation.CHAT,
+    hasPartialResponse: Boolean = false
+): ExplainedGeminiError = GeminiErrorExplainer.explain(error, operation, hasPartialResponse)
 
 
 internal fun Context.findActivity(): Activity? {

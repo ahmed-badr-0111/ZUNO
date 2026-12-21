@@ -46,10 +46,11 @@
 - Chat-to-Live Voice context handoff is user-controllable, bounded to 12 recent completed messages / 4,000 characters inside `setup.systemInstruction`, and never alters Live Voice audio capture/playback pipelines.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
+- User-facing Gemini REST, audio, TTS, token-check, and abnormal `finishReason` (`MAX_TOKENS`, `SAFETY`, `RECITATION`) explanations route through `GeminiErrorExplainer`; strict HTTP 400 failover logic in `GeminiApiErrorParser` remains unchanged.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (63 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (64 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -101,6 +102,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `GeminiAudioUnderstandingClient.kt` — Gemini audio-understanding requests.
 - `GeminiChatRepository.kt` — Chat orchestration, request execution, and response handling.
 - `GeminiDocumentAttachmentStore.kt` — Stores, validates, classifies, clones, and cleans up private PDF, Office, and text/code document attachments.
+- `GeminiErrorExplainer.kt` — Pure JVM unified error classifier, user-facing message builder, recovery action recommender, and abnormal finishReason explainer.
 - `GeminiFilesClient.kt` — Resumable Gemini Files API upload and remote cleanup client for large document attachments.
 - `GeminiGroundingMetadata.kt` — Parses, sanitizes, merges, and persists Google Search grounding sources and URL context metadata on assistant messages.
 - `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.

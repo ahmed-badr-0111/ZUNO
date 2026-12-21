@@ -73,6 +73,7 @@ import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.detectLinksInText
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.GeminiOperation
 import com.ahmedbadr.myai.gemini.estimatePreFlightTokens
 import com.ahmedbadr.myai.gemini.PreFlightTokenState
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
@@ -1740,18 +1741,10 @@ fun MyAiApp(
                                     transcriptionResult = transcript
                                     transcriptionFileName = file.name
                                     selectedAudioFile = null
-                                } catch (error: CancellationException) {
-                                    throw error
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (error: Exception) {
-                                    transcriptionError = when (error) {
-                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                            429 -> "Gemini transcription quota or rate limit reached. Check the Transcribe 1 quota, then try later."
-                                            503 -> "Gemini transcription is temporarily overloaded. Please try again later."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            else -> "Transcription failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to transcribe this audio file"
-                                    }
+                                    transcriptionError = explainGeminiErrorDetails(error, GeminiOperation.TRANSCRIPTION).message
                                 } finally {
                                     isTranscribing = false
                                 }
@@ -1795,19 +1788,10 @@ fun MyAiApp(
                                     audioAnalysisResult = result
                                     transcriptionFileName = file.name
                                     selectedAudioFile = null
-                                } catch (error: CancellationException) {
-                                    throw error
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (error: Exception) {
-                                    audioAnalysisError = when (error) {
-                                        is com.ahmedbadr.myai.gemini.GeminiTranscriptionException -> when (error.httpStatus) {
-                                            429 -> "Gemini 3.5 Flash-Lite quota or rate limit reached. Check the model quota, then try later."
-                                            403 -> "Google denied access to Gemini 3.5 Flash-Lite for this project (HTTP 403)."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            503 -> "Gemini is temporarily overloaded. Please try again later."
-                                            else -> "Audio analysis failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to analyze this audio file"
-                                    }
+                                    audioAnalysisError = explainGeminiErrorDetails(error, GeminiOperation.AUDIO_ANALYSIS).message
                                 } finally {
                                     isAnalyzingAudio = false
                                 }
@@ -1887,16 +1871,7 @@ fun MyAiApp(
                                 } catch (error: Exception) {
                                     ttsLoadingMessageId = null
                                     ttsPlayingMessageId = null
-                                    ttsError = when (error) {
-                                        is GeminiTtsException -> when (error.httpStatus) {
-                                            429 -> "Gemini TTS quota or rate limit reached. Check the TTS quota, then try later."
-                                            403 -> "Google denied TTS access for this project (HTTP 403). Check model and Free Tier eligibility."
-                                            401 -> "Google rejected the API key. Check the selected account in Settings."
-                                            503 -> "Gemini TTS is temporarily overloaded. Please try again later."
-                                            else -> "Speech generation failed (HTTP ${error.httpStatus}): ${error.message}"
-                                        }
-                                        else -> error.message ?: "Unable to generate speech for this reply"
-                                    }
+                                    ttsError = explainGeminiErrorDetails(error, GeminiOperation.TTS).message
                                 } finally {
                                     // Request keys are cleared by the Smart API Pool after each attempt.
                                 }
@@ -2588,7 +2563,7 @@ fun MyAiApp(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (error: Exception) {
-                                        val msg = explainGeminiError(error)
+                                        val msg = explainGeminiErrorDetails(error, GeminiOperation.TOKEN_COUNT).message
                                         tokenVerifyError = msg
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     } finally {
