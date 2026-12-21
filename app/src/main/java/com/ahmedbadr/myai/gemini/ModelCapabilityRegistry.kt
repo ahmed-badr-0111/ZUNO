@@ -70,7 +70,8 @@ data class SpecializedModelCatalogEntry(
 
 data class ChatFeatureFlags(
     val googleSearchEnabled: Boolean = false,
-    val urlContextEnabled: Boolean = false
+    val urlContextEnabled: Boolean = false,
+    val youtubeUnderstandingEnabled: Boolean = false
 )
 
 object ModelCapabilityRegistry {
@@ -186,7 +187,8 @@ object ModelCapabilityRegistry {
         val capability = find(modelId) ?: return ChatFeatureFlags()
         return ChatFeatureFlags(
             googleSearchEnabled = flags.googleSearchEnabled && capability.supportsGoogleSearchGrounding,
-            urlContextEnabled = flags.urlContextEnabled && capability.supportsUrlContext
+            urlContextEnabled = flags.urlContextEnabled && capability.supportsUrlContext,
+            youtubeUnderstandingEnabled = flags.youtubeUnderstandingEnabled && capability.supportsYouTubeUrl
         )
     }
 

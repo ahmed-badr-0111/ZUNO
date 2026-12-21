@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
@@ -406,8 +407,15 @@ internal fun ChatComposer(
     onToggleUrlContext: () -> Unit = {},
     tokenState: PreFlightTokenState? = null,
     canVerifyTokens: Boolean = false,
-    onVerifyTokens: () -> Unit = {}
+    onVerifyTokens: () -> Unit = {},
+    supportsYouTubeUrl: Boolean = false,
+    detectedYouTubeCount: Int = 0,
+    youtubeUnderstandingEnabled: Boolean = true,
+    onToggleYouTubeUnderstanding: () -> Unit = {},
+    detectedWebUrlCount: Int = 0
 ) {
+    val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
+    val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
     if (isEditing) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -430,7 +438,7 @@ internal fun ChatComposer(
             }
         }
     }
-    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null) {
+    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null || showYouTubeChip || showWebUrlSuggestionChip) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
@@ -471,6 +479,19 @@ internal fun ChatComposer(
                         Icon(Icons.Rounded.Close, contentDescription = "Disable URL Context", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
+            }
+            if (showYouTubeChip) {
+                YouTubeLinkChip(
+                    count = detectedYouTubeCount,
+                    enabled = youtubeUnderstandingEnabled,
+                    onToggle = onToggleYouTubeUnderstanding
+                )
+            }
+            if (showWebUrlSuggestionChip) {
+                WebLinkSuggestionChip(
+                    count = detectedWebUrlCount,
+                    onEnableUrlContext = onToggleUrlContext
+                )
             }
             tokenState?.let { state ->
                 TokenBudgetPill(state = state, canVerify = canVerifyTokens, onVerify = onVerifyTokens)
@@ -694,6 +715,61 @@ private fun TokenBudgetPill(
                     maxLines = 1
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun YouTubeLinkChip(count: Int, enabled: Boolean, onToggle: () -> Unit) {
+    val youtubeAccent = Color(0xFFEF4444)
+    val containerColor = if (enabled) youtubeAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val borderColor = if (enabled) youtubeAccent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val iconTint = if (enabled) youtubeAccent else MaterialTheme.colorScheme.onSurfaceVariant
+    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val label = when {
+        !enabled -> if (count == 1) "YouTube (link only)" else "YouTube ($count · link only)"
+        count == 1 -> "YouTube · ~300 tok/s"
+        else -> "YouTube ($count) · ~300 tok/s"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onToggle)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp), tint = iconTint)
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = textColor, maxLines = 1)
+            if (enabled) {
+                Icon(Icons.Rounded.Close, contentDescription = "Send YouTube link as plain text", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebLinkSuggestionChip(count: Int, onEnableUrlContext: () -> Unit) {
+    val label = if (count == 1) "Use URL Context" else "Use URL Context ($count)"
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onEnableUrlContext)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
         }
     }
 }
