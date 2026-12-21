@@ -222,6 +222,13 @@ fun MyAiApp(
                 ?: ModelCapabilityRegistry.chatModels.first().id
         )
     }
+    val restoreConversationModel: (String) -> Unit = { conversationId ->
+        conversations.orEmpty()
+            .firstOrNull { it.id == conversationId }
+            ?.selectedModelId
+            ?.takeIf { ModelCapabilityRegistry.find(it) != null }
+            ?.let { selectedModelId = it }
+    }
     var googleSearchEnabled by rememberSaveable { mutableStateOf(false) }
     var urlContextEnabled by rememberSaveable { mutableStateOf(false) }
     var youtubeAutoAnalyzeEnabled by rememberSaveable { mutableStateOf(true) }
@@ -1983,6 +1990,7 @@ fun MyAiApp(
                                 activeSearchMatchIndex = 0
                                 pendingJumpMessageId = null
                                 highlightedMessageId = null
+                                restoreConversationModel(id)
                                 selectedConversationId = id
                                 scope.launch { drawerState.close() }
                             },
@@ -2022,6 +2030,7 @@ fun MyAiApp(
                                 activeSearchMatchIndex = 0
                                 pendingJumpMessageId = msgId
                                 highlightedMessageId = msgId
+                                restoreConversationModel(convId)
                                 selectedConversationId = convId
                                 scope.launch { drawerState.close() }
                             }
@@ -2112,17 +2121,45 @@ fun MyAiApp(
                                         seed = persistedModelSettings.seed,
                                         presencePenalty = persistedModelSettings.presencePenalty,
                                         frequencyPenalty = persistedModelSettings.frequencyPenalty,
-                                        thinkingBudget = persistedModelSettings.thinkingBudget,
                                         includeThoughts = persistedModelSettings.includeThoughts
                                     )
+                                    val validated = ModelCapabilityRegistry.validate(selectedModelId, preservedSettings)
                                     localData.saveModelSettings(
                                         selectedModelId,
-                                        ModelSettingsCodec.encode(preservedSettings)
+                                        ModelSettingsCodec.encode(validated)
                                     )
                                     modelSettingsErrorText = null
+                                    Toast.makeText(context, "Model settings saved.", Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) {
                                     modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
                                         ?: "Unable to save model settings"
+                                }
+                            }
+                        },
+                        onResetModelSettings = {
+                            modelSettingsErrorText = null
+                            scope.launch {
+                                try {
+                                    localData.resetModelSettings(selectedModelId)
+                                    val defaults = ModelCapabilityRegistry.defaultSettings(selectedModelId)
+                                    thinkingLevel = defaults.thinkingLevel
+                                    maxOutputTokensText = defaults.maxOutputTokens.toString()
+                                    temperatureText = defaults.temperature?.toString().orEmpty()
+                                    topPText = defaults.topP?.toString().orEmpty()
+                                    topKText = defaults.topK?.toString().orEmpty()
+                                    systemInstructionText = defaults.systemInstruction
+                                    stopSequencesText = defaults.stopSequences.joinToString("\n")
+                                    seedText = defaults.seed?.toString().orEmpty()
+                                    presencePenaltyText = defaults.presencePenalty?.toString().orEmpty()
+                                    frequencyPenaltyText = defaults.frequencyPenalty?.toString().orEmpty()
+                                    thinkingBudgetText = defaults.thinkingBudget?.toString().orEmpty()
+                                    includeThoughts = defaults.includeThoughts
+                                    creativity = defaults.creativity
+                                    safetySettings = defaults.safetySettings
+                                    Toast.makeText(context, "Model settings reset to defaults.", Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) {
+                                    modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
+                                        ?: "Unable to reset model settings"
                                 }
                             }
                         },
@@ -2182,7 +2219,17 @@ fun MyAiApp(
                             selectedModelId = selectedModelId,
                             modelMenuExpanded = modelMenuExpanded,
                             onModelMenuExpandedChange = { modelMenuExpanded = it },
-                            onSelectModel = { selectedModelId = it; modelMenuExpanded = false },
+                            onSelectModel = { newModelId ->
+                                selectedModelId = newModelId
+                                modelMenuExpanded = false
+                                selectedConversationId?.let { activeConversationId ->
+                                    scope.launch {
+                                        runCatching {
+                                            localData.updateConversationModel(activeConversationId, newModelId)
+                                        }
+                                    }
+                                }
+                            },
                             accountStatus = if (selectedAccountId == null) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
                             hasAccount = selectedAccountId != null,

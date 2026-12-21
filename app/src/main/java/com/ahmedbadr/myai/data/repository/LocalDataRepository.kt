@@ -102,6 +102,10 @@ class LocalDataRepository(
         database.conversationDao().rename(conversationId, safeTitle, System.currentTimeMillis())
     }
 
+    suspend fun updateConversationModel(conversationId: String, selectedModelId: String) {
+        database.conversationDao().updateSelectedModel(conversationId, selectedModelId)
+    }
+
     /**
      * Gives default-titled conversations a local title from their first user message.
      * Existing user-defined titles are never overwritten.
@@ -274,6 +278,10 @@ class LocalDataRepository(
                 updatedAt = System.currentTimeMillis()
             )
         )
+    }
+
+    suspend fun resetModelSettings(modelId: String) {
+        database.modelSettingsDao().deleteForModel(modelId)
     }
 
     suspend fun deleteConversation(conversationId: String): List<MessageEntity> = database.withTransaction {
