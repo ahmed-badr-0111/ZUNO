@@ -27,6 +27,9 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.BorderStroke
@@ -54,6 +57,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
+import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
+import com.ahmedbadr.myai.gemini.GroundingSourceKind
 import com.ahmedbadr.myai.gemini.GeminiDocumentAttachmentStore
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +122,69 @@ internal fun ImageAttachmentThumbnail(
 }
 
 @Composable
+private fun GroundingSourcesSection(grounding: GeminiGroundingMetadata, onOpenUrl: (String) -> Unit) {
+    if (grounding.sources.isEmpty()) return
+    Column(
+        Modifier.padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                "Sources (${grounding.sources.size})",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (grounding.searchQueries.isNotEmpty()) {
+            Text(
+                grounding.searchQueries.take(2).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            grounding.sources.forEach { source ->
+                Surface(
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onOpenUrl(source.uri) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            if (source.kind == GroundingSourceKind.URL_CONTEXT) Icons.Rounded.Link else Icons.Rounded.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            source.title,
+                            modifier = Modifier.widthIn(max = 170.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MessageBubble(
     message: MessageEntity,
     imageStore: GeminiImageAttachmentStore,
@@ -133,9 +201,13 @@ internal fun MessageBubble(
     onStopSpeech: () -> Unit,
     compactUserMessages: Boolean = true,
     canFork: Boolean = false,
-    onFork: () -> Unit = {}
+    onFork: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {}
 ) {
     val isUser = message.role == "user"
+    val grounding = if (isUser) null else remember(message.generationSettingsJson) {
+        GeminiGroundingMetadata.decodeFromMessageMetadata(message.generationSettingsJson)
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
@@ -258,6 +330,9 @@ internal fun MessageBubble(
                         }
                     }
                 }
+                if (grounding != null && grounding.sources.isNotEmpty()) {
+                    GroundingSourcesSection(grounding = grounding, onOpenUrl = onOpenUrl)
+                }
             }
         }
         Row(
@@ -317,7 +392,13 @@ internal fun MessageBubble(
 }
 
 @Composable
-internal fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolean) {
+internal fun StreamingBubble(
+    text: String,
+    isStreaming: Boolean,
+    isSaved: Boolean,
+    grounding: GeminiGroundingMetadata? = null,
+    onOpenUrl: (String) -> Unit = {}
+) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
         Surface(
             modifier = Modifier.widthIn(max = 340.dp),
@@ -352,6 +433,9 @@ internal fun StreamingBubble(text: String, isStreaming: Boolean, isSaved: Boolea
                 }
                 if (text.isNotEmpty()) {
                     MarkdownMessage(text)
+                }
+                if (grounding != null && grounding.sources.isNotEmpty()) {
+                    GroundingSourcesSection(grounding, onOpenUrl)
                 }
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -76,6 +77,8 @@ import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.LiveVoiceSession
 import com.ahmedbadr.myai.gemini.VoiceStatus
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
+import com.ahmedbadr.myai.gemini.ChatFeatureFlags
+import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelSettingsCodec
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
@@ -180,6 +183,17 @@ fun MyAiApp() {
                 ?.takeIf { ModelCapabilityRegistry.find(it) != null }
                 ?: ModelCapabilityRegistry.chatModels.first().id
         )
+    }
+    var googleSearchEnabled by rememberSaveable { mutableStateOf(false) }
+    var urlContextEnabled by rememberSaveable { mutableStateOf(false) }
+    val effectiveFeatureFlags = remember(selectedModelId, googleSearchEnabled, urlContextEnabled) {
+        ModelCapabilityRegistry.sanitizeFeatureFlags(selectedModelId, ChatFeatureFlags(googleSearchEnabled = googleSearchEnabled, urlContextEnabled = urlContextEnabled))
+    }
+    val openSafeExternalUrl: (String) -> Unit = { rawUrl ->
+        GeminiGroundingMetadata.sanitizeHttpUrl(rawUrl)?.let { safeUrl ->
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))) }
+                .onFailure { Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show() }
+        }
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
@@ -1209,7 +1223,8 @@ fun MyAiApp() {
                     modelId = modelId,
                     message = message,
                     settings = settings,
-                    attachmentsJson = attachmentsJson
+                    attachmentsJson = attachmentsJson,
+                    featureFlags = effectiveFeatureFlags
                 )
                 if (editingId != null) {
                     try {
@@ -1520,7 +1535,8 @@ fun MyAiApp() {
                     modelId = modelId,
                     message = userMessage.content,
                     settings = settings,
-                    attachmentsJson = userMessage.attachmentsJson
+                    attachmentsJson = userMessage.attachmentsJson,
+                    featureFlags = effectiveFeatureFlags
                 )
                 retryContext = retry
                 errorText = null
@@ -1545,7 +1561,8 @@ fun MyAiApp() {
             modelId = modelId,
             message = userMessage.content,
             settings = ModelSettingsCodec.decode(modelId, userMessage.generationSettingsJson),
-            attachmentsJson = userMessage.attachmentsJson
+            attachmentsJson = userMessage.attachmentsJson,
+            featureFlags = effectiveFeatureFlags
         )
         retryContext = retry
         errorText = null
@@ -1831,12 +1848,19 @@ fun MyAiApp() {
                                     canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
                                         !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
                                         !isLiveVoiceConnecting,
-                                    onFork = { forkConversationAt(message.id) }
+                                    onFork = { forkConversationAt(message.id) },
+                                    onOpenUrl = openSafeExternalUrl
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {
                                 item(key = "streaming-response") {
-                                    StreamingBubble(text = streamingText, isStreaming = isSending, isSaved = partialSaved)
+                                    StreamingBubble(
+                                        text = streamingText,
+                                        isStreaming = isSending,
+                                        isSaved = partialSaved,
+                                        grounding = generationOwner.streamingGrounding.value,
+                                        onOpenUrl = openSafeExternalUrl
+                                    )
                                 }
                             }
                         }
@@ -2034,7 +2058,13 @@ fun MyAiApp() {
                                 else if (selectedImages.isNotEmpty()) {
                                     if (privacyNoticePreference.suppressNotices) confirmImagePrivacy() else showImagePrivacyDialog = true
                                 } else startSendingDraft()
-                            }
+                            },
+                            supportsGoogleSearch = selectedCapability.supportsGoogleSearchGrounding,
+                            supportsUrlContext = selectedCapability.supportsUrlContext,
+                            googleSearchEnabled = effectiveFeatureFlags.googleSearchEnabled,
+                            urlContextEnabled = effectiveFeatureFlags.urlContextEnabled,
+                            onToggleGoogleSearch = { googleSearchEnabled = !googleSearchEnabled },
+                            onToggleUrlContext = { urlContextEnabled = !urlContextEnabled }
                         )
                     }
                 }

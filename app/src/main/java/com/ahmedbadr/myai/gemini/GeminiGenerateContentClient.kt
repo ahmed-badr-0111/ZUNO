@@ -38,7 +38,8 @@ data class GeminiTurn(
 data class GeminiStreamEvent(
     val text: String = "",
     val usage: GeminiUsageMetadata? = null,
-    val accountId: String? = null
+    val accountId: String? = null,
+    val grounding: GeminiGroundingMetadata? = null
 )
 
 
@@ -73,9 +74,10 @@ class GeminiGenerateContentClient(
         turns: List<GeminiTurn>,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
         onRequestAccepted: (() -> Unit)? = null,
-        onTokenUsage: ((Int) -> Unit)? = null
+        onTokenUsage: ((Int) -> Unit)? = null,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): String = withContext(Dispatchers.IO) {
-        val requestBody = buildRequestBody(modelId, apiKey, turns, settings)
+        val requestBody = buildRequestBody(modelId, apiKey, turns, settings, featureFlags)
         val connection = (URL("$BASE_URL/$modelId:generateContent").openConnection() as HttpURLConnection)
         try {
             configure(connection, apiKey)
@@ -108,9 +110,10 @@ class GeminiGenerateContentClient(
         apiKey: ByteArray,
         turns: List<GeminiTurn>,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
-        onRequestAccepted: (() -> Unit)? = null
+        onRequestAccepted: (() -> Unit)? = null,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): Flow<GeminiStreamEvent> = callbackFlow {
-        val requestBody = withContext(Dispatchers.IO) { buildRequestBody(modelId, apiKey, turns, settings) }
+        val requestBody = withContext(Dispatchers.IO) { buildRequestBody(modelId, apiKey, turns, settings, featureFlags) }
         val connection = (URL("$BASE_URL/$modelId:streamGenerateContent?alt=sse")
             .openConnection() as HttpURLConnection)
 
@@ -144,8 +147,8 @@ class GeminiGenerateContentClient(
                     val chunk = GeminiStreamParser.parse(payload)
                     chunk.errorMessage?.let { throw IOException(it) }
                     if (chunk.text.isNotEmpty()) emittedText = true
-                    if (chunk.text.isNotEmpty() || chunk.usage != null) {
-                        send(GeminiStreamEvent(text = chunk.text, usage = chunk.usage))
+                    if (chunk.text.isNotEmpty() || chunk.usage != null || chunk.grounding != null) {
+                        send(GeminiStreamEvent(text = chunk.text, usage = chunk.usage, grounding = chunk.grounding))
                     }
                     if (chunk.finished) sawFinishReason = true
                 }
@@ -190,12 +193,14 @@ class GeminiGenerateContentClient(
         modelId: String,
         apiKey: ByteArray,
         turns: List<GeminiTurn>,
-        settings: ModelGenerationSettings
+        settings: ModelGenerationSettings,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): String {
         require(MODEL_ID_PATTERN.matches(modelId)) { "Invalid Gemini model ID" }
         require(apiKey.isNotEmpty()) { "API key is empty" }
         require(turns.isNotEmpty()) { "Conversation has no messages" }
         val capability = ModelCapabilityRegistry.require(modelId)
+        val effectiveFlags = ModelCapabilityRegistry.sanitizeFeatureFlags(modelId, featureFlags)
         val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
         val imageParts = turns.flatMap { it.images }
         val documentParts = turns.flatMap { it.documents }
@@ -280,6 +285,10 @@ class GeminiGenerateContentClient(
                     validatedSettings.safetySettings.forEach { put(JSONObject().put("category", it.category).put("threshold", it.threshold)) }
                 })
             }
+            val tools = JSONArray()
+            if (effectiveFlags.googleSearchEnabled) tools.put(JSONObject().put("google_search", JSONObject()))
+            if (effectiveFlags.urlContextEnabled) tools.put(JSONObject().put("url_context", JSONObject()))
+            if (tools.length() > 0) put("tools", tools)
             put("generationConfig", JSONObject().apply {
                 put("maxOutputTokens", validatedSettings.maxOutputTokens)
                 if (capability.supportsThinking) {
@@ -350,6 +359,12 @@ class GeminiGenerateContentClient(
             isDailyQuotaExceeded = parsed.isDailyQuotaExceeded
         )
     }
+
+    internal fun parseCompleteGrounding(responseText: String): GeminiGroundingMetadata? = runCatching {
+        GeminiGroundingMetadata.extractFromCandidate(
+            JSONObject(responseText).optJSONArray("candidates")?.optJSONObject(0)
+        )
+    }.getOrNull()
 
     internal fun parseCompleteResponse(responseText: String): String {
         val root = JSONObject(responseText)

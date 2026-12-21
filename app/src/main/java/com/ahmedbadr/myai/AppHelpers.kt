@@ -13,6 +13,7 @@ import com.ahmedbadr.myai.gemini.isInvalidApiKeyError
 import com.ahmedbadr.myai.gemini.isSafeGeminiFailover
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
+import com.ahmedbadr.myai.gemini.ChatFeatureFlags
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
@@ -48,7 +49,8 @@ internal data class RetryContext(
     val modelId: String,
     val message: String,
     val settings: ModelGenerationSettings,
-    val attachmentsJson: String? = null
+    val attachmentsJson: String? = null,
+    val featureFlags: ChatFeatureFlags = ChatFeatureFlags()
 )
 
 

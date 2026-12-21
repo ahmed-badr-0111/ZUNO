@@ -84,7 +84,8 @@ class GeminiChatRepository(
         accountId: String,
         modelId: String,
         message: String,
-        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId)
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): String = withContext(Dispatchers.IO) {
         val cleanMessage = message.trim()
         require(cleanMessage.isNotEmpty()) { "Message must not be empty" }
@@ -131,7 +132,8 @@ class GeminiChatRepository(
                         ),
                         settings = settings,
                         onRequestAccepted = { usageTracker.recordRequest(account.id, modelId) },
-                        onTokenUsage = { tokens -> usageTracker.recordTokenUsage(account.id, modelId, tokens) }
+                        onTokenUsage = { tokens -> usageTracker.recordTokenUsage(account.id, modelId, tokens) },
+                        featureFlags = featureFlags
                     )
                     apiPool?.recordSuccess(account.id, modelId)
                     break
@@ -175,7 +177,8 @@ class GeminiChatRepository(
         message: String,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
         attachmentsJson: String? = null,
-        memoryContext: String = ""
+        memoryContext: String = "",
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): Flow<GeminiStreamEvent> = flow {
         val cleanMessage = message.trim()
         require(cleanMessage.isNotEmpty() || !attachmentsJson.isNullOrBlank()) { "Message must contain text, an image, or a document" }
@@ -188,7 +191,7 @@ class GeminiChatRepository(
             attachmentsJson = attachmentsJson,
             generationSettingsJson = ModelSettingsCodec.encode(settings)
         )
-        emitAll(streamFromHistory(conversationId, accountId, modelId, settings, memoryContext = memoryContext))
+        emitAll(streamFromHistory(conversationId, accountId, modelId, settings, memoryContext = memoryContext, featureFlags = featureFlags))
     }.flowOnGenerationIo()
 
     /** Streams a new answer for an already-persisted user turn (edit/regenerate). */
@@ -197,14 +200,15 @@ class GeminiChatRepository(
         accountId: String,
         modelId: String,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
-        memoryContext: String = ""
+        memoryContext: String = "",
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): Flow<GeminiStreamEvent> = flow {
         val history = loadHistory(conversationId, modelId)
         try {
             require(history.turns.lastOrNull()?.role == "user") {
                 "The selected user message is not the latest turn after editing."
             }
-            emitAll(streamFromHistory(conversationId, accountId, modelId, settings, history, memoryContext))
+            emitAll(streamFromHistory(conversationId, accountId, modelId, settings, history, memoryContext, featureFlags))
         } finally {
             clearTurnBuffers(history.turns)
         }
@@ -219,7 +223,8 @@ class GeminiChatRepository(
         accountId: String,
         modelId: String,
         settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
-        memoryContext: String = ""
+        memoryContext: String = "",
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): Flow<GeminiStreamEvent> = flow {
         val history = loadHistory(conversationId, modelId)
         try {
@@ -255,7 +260,8 @@ class GeminiChatRepository(
         modelId: String,
         settings: ModelGenerationSettings,
         preparedHistory: LoadedHistory? = null,
-        memoryContext: String = ""
+        memoryContext: String = "",
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
     ): Flow<GeminiStreamEvent> = flow {
         val loaded = preparedHistory ?: loadHistory(conversationId, modelId)
         val loadedHistory = loaded.turns
@@ -279,6 +285,7 @@ class GeminiChatRepository(
 
             val answer = StringBuilder()
             var usage: GeminiUsageMetadata? = null
+            var mergedGrounding: GeminiGroundingMetadata? = null
             var usedAccountId: String? = null
             var lastError: Exception? = null
             for (account in candidates) {
@@ -309,11 +316,15 @@ class GeminiChatRepository(
                         apiKey = apiKey,
                         turns = requestHistory,
                         settings = settings,
-                        onRequestAccepted = { usageTracker.recordRequest(account.id, modelId) }
+                        onRequestAccepted = { usageTracker.recordRequest(account.id, modelId) },
+                        featureFlags = featureFlags
                     ).collect { event ->
                         responseStarted = true
                         if (event.text.isNotEmpty()) answer.append(event.text)
                         if (event.usage != null) usage = event.usage
+                        if (event.grounding != null) {
+                            mergedGrounding = (mergedGrounding ?: GeminiGroundingMetadata()).merge(event.grounding)
+                        }
                         emit(event.copy(accountId = account.id))
                     }
                     apiPool?.recordSuccess(account.id, modelId)
@@ -349,7 +360,8 @@ class GeminiChatRepository(
                 role = "model",
                 content = answer.toString(),
                 modelId = modelId,
-                status = "complete"
+                status = "complete",
+                generationSettingsJson = GeminiGroundingMetadata.encodeForMessageMetadata(mergedGrounding)
             )
         } finally {
             clearTurnBuffers(loadedHistory)
