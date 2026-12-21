@@ -233,7 +233,6 @@ class GeminiDocumentAttachmentStore(context: Context) {
         }
     }
     
-}
 
 internal fun cloneStoredDocumentFiles(
         directory: File, documents: List<StoredGeminiDocument>,
