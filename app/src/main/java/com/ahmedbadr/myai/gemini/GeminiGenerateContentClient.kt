@@ -33,7 +33,8 @@ data class GeminiTurn(
     val role: String,
     val text: String,
     val images: List<GeminiImagePart> = emptyList(),
-    val documents: List<GeminiDocumentPart> = emptyList()
+    val documents: List<GeminiDocumentPart> = emptyList(),
+    val youtubeUrls: List<String> = emptyList()
 )
 data class GeminiStreamEvent(
     val text: String = "",
@@ -202,6 +203,13 @@ class GeminiGenerateContentClient(
         val capability = ModelCapabilityRegistry.require(modelId)
         val effectiveFlags = ModelCapabilityRegistry.sanitizeFeatureFlags(modelId, featureFlags)
         val validatedSettings = ModelCapabilityRegistry.validate(modelId, settings)
+        val totalYouTubeUrls = turns.sumOf { it.youtubeUrls.size }
+        if (totalYouTubeUrls > 0) {
+            require(capability.supportsYouTubeUrl) { "YouTube video understanding is not supported by this model" }
+            require(totalYouTubeUrls <= MAX_YOUTUBE_URLS_PER_REQUEST) {
+                "Up to $MAX_YOUTUBE_URLS_PER_REQUEST YouTube links can be analyzed per request"
+            }
+        }
         val imageParts = turns.flatMap { it.images }
         val documentParts = turns.flatMap { it.documents }
         require(documentParts.size <= GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST) {
@@ -247,8 +255,8 @@ class GeminiGenerateContentClient(
                         "model", "assistant" -> "model"
                         else -> throw IllegalArgumentException("Unsupported conversation role")
                     }
-                    require(turn.text.isNotBlank() || turn.images.isNotEmpty() || turn.documents.isNotEmpty()) {
-                        "A conversation turn must contain text, an image, or a document."
+                    require(turn.text.isNotBlank() || turn.images.isNotEmpty() || turn.documents.isNotEmpty() || turn.youtubeUrls.isNotEmpty()) {
+                        "A conversation turn must contain text, an image, a document, or a YouTube URL."
                     }
                     put(JSONObject().apply {
                         put("role", role)
@@ -269,6 +277,11 @@ class GeminiGenerateContentClient(
                                         .put("mimeType", doc.mimeType)
                                         .put("fileUri", doc.fileUri)))
                                 }
+                            }
+                            turn.youtubeUrls.forEach { rawUrl ->
+                                val canonical = canonicalizeYouTubeUrl(rawUrl)
+                                    ?: throw IllegalArgumentException("Unsupported YouTube URL")
+                                put(JSONObject().put("fileData", JSONObject().put("fileUri", canonical)))
                             }
                         })
                     })
@@ -465,6 +478,7 @@ class GeminiGenerateContentClient(
     }
 
     internal companion object {
+        const val MAX_YOUTUBE_URLS_PER_REQUEST = 2
         const val MAX_IMAGES_PER_REQUEST = 4
         const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
         const val MAX_TOTAL_IMAGE_BYTES = 12 * 1024 * 1024
