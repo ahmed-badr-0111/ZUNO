@@ -64,6 +64,9 @@ import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
+import com.ahmedbadr.myai.data.repository.MessageSearchHit
+import com.ahmedbadr.myai.data.repository.findInChatMatchMessageIds
+import com.ahmedbadr.myai.data.repository.stepSearchMatchIndex
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
@@ -226,6 +229,34 @@ fun MyAiApp() {
     var conversationActionId by remember { mutableStateOf<String?>(null) }
     var exportConversationId by remember { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
+    var globalMessageSearchHits by remember { mutableStateOf<List<MessageSearchHit>>(emptyList()) }
+    var isSearchingGlobalMessages by remember { mutableStateOf(false) }
+    var inChatSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var inChatSearchQuery by rememberSaveable { mutableStateOf("") }
+    var activeSearchMatchIndex by remember { mutableStateOf(0) }
+    var pendingJumpMessageId by remember { mutableStateOf<String?>(null) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(conversationSearchQuery) {
+        if (conversationSearchQuery.isBlank()) {
+            globalMessageSearchHits = emptyList()
+            isSearchingGlobalMessages = false
+            return@LaunchedEffect
+        }
+        isSearchingGlobalMessages = true
+        try {
+            delay(180)
+            val hits = withContext(Dispatchers.IO) {
+                localData.searchMessages(conversationSearchQuery, limit = 50)
+            }
+            globalMessageSearchHits = hits
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            globalMessageSearchHits = emptyList()
+        } finally {
+            isSearchingGlobalMessages = false
+        }
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var renameConversationDraft by rememberSaveable { mutableStateOf("") }
     var accountMenuExpanded by remember { mutableStateOf(false) }
@@ -1133,6 +1164,33 @@ fun MyAiApp() {
     val messages by messagesFlow.collectAsState(initial = emptyList())
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
+    val inChatMatchIds = remember(messages, inChatSearchOpen, inChatSearchQuery) {
+        if (!inChatSearchOpen) emptyList() else findInChatMatchMessageIds(messages, inChatSearchQuery)
+    }
+    val inChatMatchIdSet = remember(inChatMatchIds) { inChatMatchIds.toSet() }
+    val safeActiveMatchIndex = if (inChatMatchIds.isEmpty()) -1 else activeSearchMatchIndex.coerceIn(0, inChatMatchIds.lastIndex)
+    val activeSearchMatchMessageId = if (safeActiveMatchIndex in inChatMatchIds.indices) inChatMatchIds[safeActiveMatchIndex] else null
+
+    LaunchedEffect(selectedConversationId, messages, pendingJumpMessageId) {
+        val targetMessageId = pendingJumpMessageId ?: return@LaunchedEffect
+        val targetIndex = messages.indexOfFirst { it.id == targetMessageId }
+        if (targetIndex >= 0) {
+            listState.animateScrollToItem(targetIndex)
+            pendingJumpMessageId = null
+        }
+    }
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(2600)
+            highlightedMessageId = null
+        }
+    }
+    LaunchedEffect(activeSearchMatchMessageId) {
+        if (activeSearchMatchMessageId != null) {
+            val targetIndex = messages.indexOfFirst { it.id == activeSearchMatchMessageId }
+            if (targetIndex >= 0) listState.animateScrollToItem(targetIndex)
+        }
+    }
 
     fun documentsToDeleteWhenDraftIsDiscarded(): List<StoredGeminiDocument> =
         selectedDocuments.filter { it.fileName !in editingOriginalDocumentNames }
@@ -1150,6 +1208,11 @@ fun MyAiApp() {
         editingOriginalDocumentNames = emptySet()
         generationOwner.clearRetryContext()
         errorText = null
+        inChatSearchOpen = false
+        inChatSearchQuery = ""
+        activeSearchMatchIndex = 0
+        pendingJumpMessageId = null
+        highlightedMessageId = null
         if (closeDrawer) scope.launch { drawerState.close() }
     }
 
@@ -1653,6 +1716,11 @@ fun MyAiApp() {
                                 editingOriginalDocumentNames = emptySet()
                                 generationOwner.clearRetryContext()
                                 errorText = null
+                                inChatSearchOpen = false
+                                inChatSearchQuery = ""
+                                activeSearchMatchIndex = 0
+                                pendingJumpMessageId = null
+                                highlightedMessageId = null
                                 selectedConversationId = id
                                 scope.launch { drawerState.close() }
                             },
@@ -1671,6 +1739,28 @@ fun MyAiApp() {
                             onDelete = { id ->
                                 conversationActionId = id
                                 showDeleteConversationDialog = true
+                                scope.launch { drawerState.close() }
+                            },
+                            messageSearchHits = globalMessageSearchHits,
+                            isSearchingMessages = isSearchingGlobalMessages,
+                            onSelectMessageHit = { convId, msgId ->
+                                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                                draft = ""
+                                selectedImages = emptyList()
+                                selectedDocuments = emptyList()
+                                editingMessageId = null
+                                editingOriginalImageNames = emptySet()
+                                editingOriginalDocumentNames = emptySet()
+                                generationOwner.clearRetryContext()
+                                errorText = null
+                                inChatSearchOpen = false
+                                inChatSearchQuery = ""
+                                activeSearchMatchIndex = 0
+                                pendingJumpMessageId = msgId
+                                highlightedMessageId = msgId
+                                selectedConversationId = convId
                                 scope.launch { drawerState.close() }
                             }
                         )
@@ -1820,8 +1910,32 @@ fun MyAiApp() {
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true },
                             showNewChatAction = selectedConversationId != null || messages.isNotEmpty(),
-                            onNewChat = { startNewChat(closeDrawer = false) }
+                            onNewChat = { startNewChat(closeDrawer = false) },
+                            showInChatSearchAction = messages.isNotEmpty(),
+                            inChatSearchActive = inChatSearchOpen,
+                            onToggleInChatSearch = {
+                                if (inChatSearchOpen) {
+                                    inChatSearchOpen = false
+                                    inChatSearchQuery = ""
+                                    activeSearchMatchIndex = 0
+                                } else {
+                                    inChatSearchOpen = true
+                                    highlightedMessageId = null
+                                }
+                            }
                         )
+
+                        if (inChatSearchOpen) {
+                            InChatSearchBar(
+                                query = inChatSearchQuery,
+                                onQueryChange = { inChatSearchQuery = it; activeSearchMatchIndex = 0 },
+                                matchCount = inChatMatchIds.size,
+                                activeMatchIndex = safeActiveMatchIndex.coerceAtLeast(0),
+                                onPrevious = { activeSearchMatchIndex = stepSearchMatchIndex(safeActiveMatchIndex, inChatMatchIds.size, -1) },
+                                onNext = { activeSearchMatchIndex = stepSearchMatchIndex(safeActiveMatchIndex, inChatMatchIds.size, 1) },
+                                onClose = { inChatSearchOpen = false; inChatSearchQuery = ""; activeSearchMatchIndex = 0 }
+                            )
+                        }
 
                         if (backupStatus != null) Text(backupStatus!!, style = MaterialTheme.typography.bodySmall)
 
@@ -1903,7 +2017,9 @@ fun MyAiApp() {
                                         !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
                                         !isLiveVoiceConnecting,
                                     onFork = { forkConversationAt(message.id) },
-                                    onOpenUrl = openSafeExternalUrl
+                                    onOpenUrl = openSafeExternalUrl,
+                                    isSearchMatch = message.id in inChatMatchIdSet,
+                                    isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {
@@ -1926,7 +2042,7 @@ fun MyAiApp() {
                                         delay(120)
                                         listState.scrollToItem(messages.size)
                                     }
-                            } else if (messages.isNotEmpty()) {
+                            } else if (messages.isNotEmpty() && pendingJumpMessageId == null && !inChatSearchOpen && highlightedMessageId == null) {
                                 listState.animateScrollToItem(messages.lastIndex)
                             }
                         }
