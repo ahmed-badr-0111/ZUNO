@@ -59,6 +59,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :messageId LIMIT 1")
     suspend fun getById(messageId: String): MessageEntity?
 
+    @Query("SELECT * FROM messages WHERE content LIKE :pattern ESCAPE '!' ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    suspend fun searchByContent(pattern: String, limit: Int = 50): List<MessageEntity>
+
     @Query("UPDATE messages SET content = :content, attachmentsJson = :attachmentsJson, generationSettingsJson = :generationSettingsJson WHERE id = :messageId")
     suspend fun updateContent(messageId: String, content: String, attachmentsJson: String?, generationSettingsJson: String?)
 

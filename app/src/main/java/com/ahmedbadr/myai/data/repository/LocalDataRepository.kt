@@ -24,6 +24,29 @@ class LocalDataRepository(
     fun observeMessages(conversationId: String): Flow<List<MessageEntity>> =
         database.messageDao().observeForConversation(conversationId)
 
+    suspend fun searchMessages(query: String, limit: Int = 50): List<MessageSearchHit> {
+        val trimmed = query.trim()
+        val pattern = buildSqlLikePattern(trimmed) ?: return emptyList()
+        val safeLimit = limit.coerceIn(1, 200)
+        val matchedMessages = database.messageDao().searchByContent(pattern, safeLimit)
+        if (matchedMessages.isEmpty()) return emptyList()
+
+        val titlesById = database.conversationDao().getAll().associate { it.id to it.title }
+        return matchedMessages
+            .filter { it.content.contains(trimmed, ignoreCase = true) }
+            .map { msg ->
+                MessageSearchHit(
+                    conversationId = msg.conversationId,
+                    conversationTitle = titlesById[msg.conversationId]?.ifBlank { "New conversation" }
+                        ?: "New conversation",
+                    messageId = msg.id,
+                    role = msg.role,
+                    snippet = buildSearchSnippet(msg.content, trimmed),
+                    createdAt = msg.createdAt
+                )
+            }
+    }
+
     fun observeModelSettings(modelId: String): Flow<ModelSettingsEntity?> =
         database.modelSettingsDao().observeForModel(modelId)
 

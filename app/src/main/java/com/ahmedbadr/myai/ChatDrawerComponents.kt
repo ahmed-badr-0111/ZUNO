@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
+import com.ahmedbadr.myai.data.repository.MessageSearchHit
 
 @Composable
 internal fun ChatHistoryDrawerContent(
@@ -61,7 +63,10 @@ internal fun ChatHistoryDrawerContent(
     onSelect: (String) -> Unit,
     onRename: (String) -> Unit,
     onExport: (String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    messageSearchHits: List<MessageSearchHit> = emptyList(),
+    isSearchingMessages: Boolean = false,
+    onSelectMessageHit: (conversationId: String, messageId: String) -> Unit = { _, _ -> }
 ) {
     val filtered = conversations.filter { it.title.contains(searchQuery.trim(), ignoreCase = true) }
     Column(
@@ -90,7 +95,7 @@ internal fun ChatHistoryDrawerContent(
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = zunoOutlinedTextFieldColors(),
-            placeholder = { Text("Search conversations") },
+            placeholder = { Text("Search chats & messages") },
             leadingIcon = {
                 Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
             },
@@ -108,13 +113,13 @@ internal fun ChatHistoryDrawerContent(
         ) {
             item {
                 Text(
-                    "Recent",
+                    if (searchQuery.isNotBlank()) "Conversations" else "Recent",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp, start = 4.dp)
                 )
             }
-            if (filtered.isEmpty()) {
+            if (filtered.isEmpty() && searchQuery.isBlank()) {
                 item {
                     Text(
                         "No conversations found",
@@ -122,7 +127,7 @@ internal fun ChatHistoryDrawerContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
+            } else if (filtered.isNotEmpty()) {
                 items(filtered, key = { it.id }) { conversation ->
                     ConversationDrawerRow(
                         conversation = conversation,
@@ -132,6 +137,29 @@ internal fun ChatHistoryDrawerContent(
                         onExport = { onExport(conversation.id) },
                         onDelete = { onDelete(conversation.id) }
                     )
+                }
+            }
+            if (searchQuery.trim().isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Messages", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        if (isSearchingMessages) CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp)
+                        else if (messageSearchHits.isNotEmpty()) Text("(" + messageSearchHits.size + ")", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(messageSearchHits, key = { "hit-" + it.messageId }) { hit ->
+                    Surface(onClick = { onSelectMessageHit(hit.conversationId, hit.messageId) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(hit.conversationTitle, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (hit.role == "user") "You" else "ZUNO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Text(hit.snippet, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (filtered.isEmpty() && messageSearchHits.isEmpty() && !isSearchingMessages) {
+                    item { Text("No matching chats or messages", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) }
                 }
             }
         }
