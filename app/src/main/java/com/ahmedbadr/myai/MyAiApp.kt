@@ -2515,7 +2515,7 @@ fun MyAiApp(
                             canAttachLiveVoiceContext = messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() },
                             liveVoiceAttachChatContext = liveVoiceAttachChatContext,
                             onToggleLiveVoiceAttachChatContext = { liveVoiceAttachChatContext = !liveVoiceAttachChatContext },
-                            showSharedPresets = showSharedPresets && !isSending && !isEditing,
+                            showSharedPresets = showSharedPresets && !isSending && editingMessageId == null,
                             onApplySharedPreset = { preset ->
                                 draft = applySharedPromptPreset(preset, draft)
                                 showSharedPresets = false
