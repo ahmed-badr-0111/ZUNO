@@ -80,6 +80,8 @@ import com.ahmedbadr.myai.gemini.GeminiTtsClient
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.GeminiLiveTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
+import com.ahmedbadr.myai.gemini.GeminiLiveVoiceContextBuilder
+import com.ahmedbadr.myai.gemini.LiveVoiceContextHandoff
 import com.ahmedbadr.myai.gemini.LiveVoiceSession
 import com.ahmedbadr.myai.gemini.VoiceStatus
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
@@ -316,6 +318,8 @@ fun MyAiApp() {
     var liveVoiceMuted by remember { mutableStateOf(false) }
     var liveVoiceSession by remember { mutableStateOf<LiveVoiceSession?>(null) }
     var liveVoiceConversationId by remember { mutableStateOf<String?>(null) }
+    var liveVoiceAttachChatContext by rememberSaveable { mutableStateOf(true) }
+    var liveVoiceAttachedContextCount by remember { mutableStateOf(0) }
     LaunchedEffect(localData) {
         runCatching { localData.unarchiveAllConversations() }
             .onFailure { errorText = it.message ?: "Unable to restore conversations." }
@@ -765,6 +769,7 @@ fun MyAiApp() {
     LaunchedEffect(shouldStartLiveVoiceSession) {
         if (shouldStartLiveVoiceSession) {
             shouldStartLiveVoiceSession = false
+            liveVoiceAttachedContextCount = 0
             val accountId = selectedAccountId
             if (accountId == null) {
                 liveVoiceError = "Select an API account in Settings before starting Live voice."
@@ -792,6 +797,15 @@ fun MyAiApp() {
                         ?: localData.createConversation(selectedModelId = selectedModelId).id
                     selectedConversationId = conversationId
                     liveVoiceConversationId = conversationId
+                    val handoff = if (liveVoiceAttachChatContext) {
+                        val storedMessages = withContext(Dispatchers.IO) {
+                            localData.observeMessages(conversationId).first()
+                        }
+                        GeminiLiveVoiceContextBuilder.buildHandoff(storedMessages)
+                    } else {
+                        LiveVoiceContextHandoff()
+                    }
+                    liveVoiceAttachedContextCount = handoff.includedMessageCount
                     val candidates = smartApiPool.candidates(accounts, GeminiLiveVoiceClient.MODEL_ID, accountId)
                     if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for Live voice.")
                     for ((index, sessionAccount) in candidates.withIndex()) {
@@ -937,9 +951,12 @@ fun MyAiApp() {
                                         liveVoiceInputInterim = ""
                                         liveVoiceAssistantPending = ""
                                         liveVoiceAssistantText = ""
+                                        liveVoiceAttachedContextCount = 0
                                         handshakeShouldRetryNext.complete(false)
                                     }
                                 }
+                                ,
+                                chatContext = handoff.contextText.takeIf { handoff.hasContext }
                             )
                             startedSession = true
                             liveVoiceSession = session
@@ -963,6 +980,7 @@ fun MyAiApp() {
                     isLiveVoiceConnecting = false
                     liveVoiceStatus = VoiceStatus.STOPPED
                     liveVoiceConversationId = null
+                    liveVoiceAttachedContextCount = 0
                 }
             }
         }
@@ -2239,7 +2257,9 @@ fun MyAiApp() {
                                 liveVoiceMuted = nextMuted
                             },
                             onEndCall = { liveVoiceSession?.stop() },
+                            attachedContextMessageCount = if (liveVoiceSession != null || isLiveVoiceConnecting) liveVoiceAttachedContextCount else 0,
                             onDismiss = {
+                                liveVoiceAttachedContextCount = 0
                                 liveVoiceInputText = ""
                                 liveVoiceInputInterim = ""
                                 liveVoiceAssistantText = ""
@@ -2294,6 +2314,9 @@ fun MyAiApp() {
                             canUseAudioToText = !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
                             onLiveTranscription = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true },
                             onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
+                            canAttachLiveVoiceContext = messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() },
+                            liveVoiceAttachChatContext = liveVoiceAttachChatContext,
+                            onToggleLiveVoiceAttachChatContext = { liveVoiceAttachChatContext = !liveVoiceAttachChatContext },
                             onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
                             onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
                             draft = draft,
@@ -2407,10 +2430,13 @@ fun MyAiApp() {
         )
     }
 
+    val willAttachContext = liveVoiceAttachChatContext &&
+        messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() }
+
     if (showLiveVoicePrivacyDialog) {
         PrivacyNoticeDialog(
             title = "Start live voice conversation?",
-            disclosure = "ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. Existing messages in this chat are not sent automatically; each Live voice call starts with a fresh Gemini context. The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.",
+            disclosure = "ZUNO will stream microphone audio to Google Gemini 3.8 Live and play Gemini's spoken replies. On the Free Tier, Google may use submitted content to improve its products. ZUNO does not save raw audio; only finalized speech transcripts are added to the selected chat. ${if (willAttachContext) "Up to 12 recent messages from this chat (capped at 4,000 characters) will be included in the initial setup so Gemini remembers your recent conversation. You can turn off Voice chat context in the + menu anytime." else "Voice chat context is off (or this chat has no saved messages yet); this Live voice call will start with a fresh Gemini context."} The microphone starts only after you confirm and grant permission. Mute stops microphone capture; you can end the call at any time. Direct API-key use is intended for this personal app; Google recommends ephemeral tokens for production client apps.",
             checked = dontShowPrivacyAgainChecked,
             onCheckedChange = { dontShowPrivacyAgainChecked = it },
             onDismiss = { showLiveVoicePrivacyDialog = false; dontShowPrivacyAgainChecked = false },
