@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -68,6 +70,7 @@ import com.ahmedbadr.myai.ui.MemoryManagerPanel
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.ApiPoolAccountStatus
+import com.ahmedbadr.myai.gemini.GeminiTtsClient
 
 @Composable
 internal fun ZunoSettingsCard(
@@ -194,7 +197,11 @@ internal fun SettingsScreen(
     quickSettingsTileSupportsOneTapAdd: Boolean = false,
     onQuickSettingsTileEnabledChange: (Boolean) -> Unit = {},
     onRequestAddQuickSettingsTile: () -> Unit = {},
-    onDismissModelSettingsError: (() -> Unit)? = null
+    onDismissModelSettingsError: (() -> Unit)? = null,
+    ttsVoice: String = GeminiTtsClient.DEFAULT_VOICE,
+    onTtsVoiceChange: (String) -> Unit = {},
+    privacyNoticesSuppressed: Boolean = false,
+    onRestorePrivacyNotices: () -> Unit = {}
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
@@ -426,6 +433,43 @@ internal fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        ZunoSettingsCard {
+            ZunoSectionHeader(
+                icon = Icons.Rounded.RecordVoiceOver,
+                title = "Voice & Privacy",
+                subtitle = "Read-aloud voice and privacy prompts"
+            )
+            SettingDropdown(
+                label = "Read-aloud voice (TTS)",
+                value = GeminiTtsClient.resolveVoice(ttsVoice),
+                options = GeminiTtsClient.VOICE_OPTIONS,
+                onSelect = onTtsVoiceChange
+            )
+            Text(
+                "Used when reading assistant replies aloud (${GeminiTtsClient.MODEL_ID}).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            Text(
+                text = if (privacyNoticesSuppressed) "Privacy notices are currently hidden because you selected \"Don't show privacy notices again\"." else "Privacy notices are active before audio, TTS, and live voice features.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (privacyNoticesSuppressed) {
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRestorePrivacyNotices,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Restore privacy notices")
                 }
             }
         }
