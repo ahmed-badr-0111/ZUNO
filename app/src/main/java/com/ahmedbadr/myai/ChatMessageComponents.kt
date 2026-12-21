@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
+import com.ahmedbadr.myai.gemini.GeminiDocumentAttachmentStore
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -165,6 +166,50 @@ internal fun MessageBubble(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         images.forEach { ImageAttachmentThumbnail(it, imageStore) }
+                    }
+                    val documents = remember(message.attachmentsJson) {
+                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
+                    }
+                    if (documents.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            documents.forEach { doc ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                doc.category.badgeLabel,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        Text(
+                                            doc.displayName,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            formatBytes(doc.sizeBytes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (message.content.isNotBlank()) {

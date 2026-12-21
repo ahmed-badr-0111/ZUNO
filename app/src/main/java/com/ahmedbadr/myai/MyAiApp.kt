@@ -84,6 +84,9 @@ import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.shouldFailoverLiveHandshake
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
+import com.ahmedbadr.myai.gemini.GeminiDocumentAttachmentStore
+import com.ahmedbadr.myai.gemini.DocumentAttachmentCategory
+import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.imagesToDeleteWhenDraftIsDiscarded
 import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
 import com.ahmedbadr.myai.gemini.imagesToDeleteAfterEditSave
@@ -115,8 +118,9 @@ fun MyAiApp() {
     val usageTracker = remember(context) { ModelUsageTracker(context) }
     val smartApiPool = remember(context) { SmartApiPool(context) }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
-    val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, smartApiPool) {
-        GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool)
+    val documentStore = remember(context) { GeminiDocumentAttachmentStore(context) }
+    val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, documentStore, smartApiPool) {
+        GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool, documentStore = documentStore)
     }
     val transcriptionClient = remember { GeminiTranscriptionClient() }
     val audioUnderstandingClient = remember { GeminiAudioUnderstandingClient() }
@@ -194,6 +198,7 @@ fun MyAiApp() {
     var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
     var editingMessageId by remember { mutableStateOf<String?>(null) }
     var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editingOriginalDocumentNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var addAccountDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var updateApiKeyDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
@@ -214,6 +219,7 @@ fun MyAiApp() {
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var selectedAudioFile by remember { mutableStateOf<AudioFileSelection?>(null) }
     var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
+    var selectedDocuments by remember { mutableStateOf<List<StoredGeminiDocument>>(emptyList()) }
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var showAudioPrivacyDialog by remember { mutableStateOf(false) }
     var isTranscribing by remember { mutableStateOf(false) }
@@ -451,6 +457,31 @@ fun MyAiApp() {
                     }
                 } catch (error: Exception) {
                     errorText = error.message ?: "Unable to add the selected images."
+                }
+            }
+        }
+    }
+    val documentPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    if (selectedDocuments.size >= GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST) {
+                        errorText = "You can attach up to 2 documents per message."
+                        return@launch
+                    }
+                    val saved = documentStore.saveFromUri(context, uri, ModelCapabilityRegistry.require(selectedModelId))
+                    val combinedBinaryBytes = (selectedDocuments + saved)
+                        .filter { it.category != DocumentAttachmentCategory.TEXT }
+                        .sumOf { it.sizeBytes }
+                    if (combinedBinaryBytes > GeminiDocumentAttachmentStore.MAX_TOTAL_DOCUMENT_BYTES) {
+                        documentStore.delete(listOf(saved))
+                        errorText = "Combined PDF and Office documents must not exceed 20 MB."
+                        return@launch
+                    }
+                    selectedDocuments = selectedDocuments + saved
+                    errorText = null
+                } catch (error: Exception) {
+                    errorText = error.message ?: "Unable to add the selected document."
                 }
             }
         }
@@ -1005,14 +1036,15 @@ fun MyAiApp() {
     LaunchedEffect(conversations != null) {
         if (conversations != null) {
             runCatching {
-                val referencedImageNames = localData.snapshotConversations()
-                    .flatMap { it.messages }
-                    .flatMap { message ->
-                        message.attachmentsJson?.let { json -> imageStore.decodeMetadata(json) }.orEmpty()
-                    }
-                    .map { it.fileName }
-                    .toSet()
+                val persistedMessages = localData.snapshotConversations().flatMap { it.messages }
+                val referencedImageNames = persistedMessages
+                    .flatMap { message -> message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty() }
+                    .map { it.fileName }.toSet()
                 imageStore.cleanupOrphanedImages(referencedImageNames)
+                val referencedDocNames = persistedMessages
+                    .flatMap { message -> message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty() }
+                    .map { it.fileName }.toSet()
+                documentStore.cleanupOrphanedDocuments(referencedDocNames)
             }
         }
     }
@@ -1034,14 +1066,20 @@ fun MyAiApp() {
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
+    fun documentsToDeleteWhenDraftIsDiscarded(): List<StoredGeminiDocument> =
+        selectedDocuments.filter { it.fileName !in editingOriginalDocumentNames }
+
     fun startNewChat(closeDrawer: Boolean = false) {
         val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-        scope.launch { imageStore.delete(discardedImages) }
+        val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+        scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
         selectedConversationId = null
         draft = ""
         selectedImages = emptyList()
+        selectedDocuments = emptyList()
         editingMessageId = null
         editingOriginalImageNames = emptySet()
+        editingOriginalDocumentNames = emptySet()
         generationOwner.clearRetryContext()
         errorText = null
         if (closeDrawer) scope.launch { drawerState.close() }
@@ -1051,6 +1089,7 @@ fun MyAiApp() {
         val conversationId = selectedConversationId ?: return
         scope.launch {
             val createdClonedImages = mutableListOf<StoredGeminiImage>()
+            val createdClonedDocuments = mutableListOf<StoredGeminiDocument>()
             val clonedAttachmentsByMessageId = mutableMapOf<String, String?>()
             try {
                 val (sourceConversation, split) = localData.getForkSource(conversationId, messageId)
@@ -1060,34 +1099,43 @@ fun MyAiApp() {
                         val originals = imageStore.decodeMetadata(attachmentsJson)
                         val cloned = imageStore.cloneImages(originals)
                         createdClonedImages += cloned
-                        clonedAttachmentsByMessageId[msg.id] = imageStore.encodeMetadata(cloned)
+                        val originalDocs = GeminiDocumentAttachmentStore.decodeDocumentMetadata(attachmentsJson)
+                        val clonedDocs = documentStore.cloneDocuments(originalDocs)
+                        createdClonedDocuments += clonedDocs
+                        clonedAttachmentsByMessageId[msg.id] =
+                            GeminiDocumentAttachmentStore.encodeCombinedMetadata(cloned, clonedDocs)
                     }
                 }
-                val clonedDraftImages = split.prefillUserMessage?.attachmentsJson
-                    ?.takeIf { it.isNotBlank() }
+                val draftAttachmentsJson = split.prefillUserMessage?.attachmentsJson
+                val clonedDraftImages = draftAttachmentsJson?.takeIf { it.isNotBlank() }
                     ?.let { attachmentsJson ->
-                        imageStore.cloneImages(imageStore.decodeMetadata(attachmentsJson)).also {
-                            createdClonedImages += it
-                        }
-                    }
-                    .orEmpty()
+                        imageStore.cloneImages(imageStore.decodeMetadata(attachmentsJson)).also { createdClonedImages += it }
+                    }.orEmpty()
+                val clonedDraftDocuments = draftAttachmentsJson?.takeIf { it.isNotBlank() }
+                    ?.let { attachmentsJson ->
+                        documentStore.cloneDocuments(GeminiDocumentAttachmentStore.decodeDocumentMetadata(attachmentsJson))
+                            .also { createdClonedDocuments += it }
+                    }.orEmpty()
 
                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(
                     selectedImages,
                     editingOriginalImageNames
                 )
+                val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                 if (split.persistedPrefix.isNotEmpty()) {
                     val forked = localData.createForkedConversation(
                         sourceConversation,
                         split.persistedPrefix,
                         clonedAttachmentsByMessageId
                     )
-                    runCatching { imageStore.delete(discardedImages) }
+                    runCatching { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                     selectedConversationId = forked.id
                     draft = split.prefillUserMessage?.content.orEmpty()
                     selectedImages = clonedDraftImages
+                    selectedDocuments = clonedDraftDocuments
                     editingMessageId = null
                     editingOriginalImageNames = emptySet()
+                    editingOriginalDocumentNames = emptySet()
                     generationOwner.clearRetryContext()
                     errorText = null
                     val toast = if (split.prefillUserMessage != null) {
@@ -1097,20 +1145,21 @@ fun MyAiApp() {
                     }
                     Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
                 } else {
-                    runCatching { imageStore.delete(discardedImages) }
+                    runCatching { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                     selectedConversationId = null
                     draft = split.prefillUserMessage?.content.orEmpty()
                     selectedImages = clonedDraftImages
+                    selectedDocuments = clonedDraftDocuments
                     editingMessageId = null
                     editingOriginalImageNames = emptySet()
+                    editingOriginalDocumentNames = emptySet()
                     generationOwner.clearRetryContext()
                     errorText = null
                     Toast.makeText(context, "New branch ready in composer", Toast.LENGTH_SHORT).show()
                 }
             } catch (error: Exception) {
-                if (createdClonedImages.isNotEmpty()) {
-                    runCatching { imageStore.delete(createdClonedImages) }
-                }
+                if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
+                if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
                 errorText = error.message?.takeIf { it.isNotBlank() }
                     ?: "Unable to branch conversation."
             }
@@ -1131,7 +1180,7 @@ fun MyAiApp() {
         val message = draft.trim()
         val accountId = selectedAccountId ?: return
         val editingId = editingMessageId
-        if (message.isBlank() && selectedImages.isEmpty()) return
+        if (message.isBlank() && selectedImages.isEmpty() && selectedDocuments.isEmpty()) return
         val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
         val modelId = if (editingId != null) {
             ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
@@ -1139,11 +1188,15 @@ fun MyAiApp() {
         val settings = if (modelId == selectedModelId) currentModelSettings
             ?: ModelCapabilityRegistry.defaultSettings(modelId)
             else ModelCapabilityRegistry.defaultSettings(modelId)
-        val attachmentsJson = selectedImages.takeIf { it.isNotEmpty() }?.let(imageStore::encodeMetadata)
+        val attachmentsJson = GeminiDocumentAttachmentStore.encodeCombinedMetadata(selectedImages, selectedDocuments)
         val imagesBeingSent = selectedImages.toList()
+        val documentsBeingSent = selectedDocuments.toList()
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
+        val retainedDocumentNames = documentsBeingSent.map { it.fileName }.toSet()
         draft = ""
         selectedImages = emptyList()
+        selectedDocuments = emptyList()
+        editingOriginalDocumentNames = emptySet()
         isPreparingSend = true
         generationOwner.launch {
             try {
@@ -1161,6 +1214,7 @@ fun MyAiApp() {
                 if (editingId != null) {
                     try {
                         val oldImages = sourceMessage?.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                        val oldDocuments = sourceMessage?.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
                         val removed = localData.replaceMessageAndDeleteFollowing(
                             editingId, message, attachmentsJson, ModelSettingsCodec.encode(settings)
                         )
@@ -1175,8 +1229,17 @@ fun MyAiApp() {
                             candidates = noLongerOwnedImages,
                             stillReferencedNames = stillReferencedNames
                         ))
+                        val stillReferencedDocumentNames = localData.observeMessages(conversationId).first()
+                            .flatMap { stored -> stored.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty() }
+                            .map { it.fileName }.toSet() + retainedDocumentNames
+                        val noLongerOwnedDocuments = removed.flatMap { stored ->
+                            stored.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
+                        } + oldDocuments
+                        documentStore.delete(noLongerOwnedDocuments.distinctBy { it.fileName }
+                            .filterNot { it.fileName in stillReferencedDocumentNames })
                         editingMessageId = null
                         editingOriginalImageNames = emptySet()
+                        editingOriginalDocumentNames = emptySet()
                         retryContext = retry
                         startStreaming(retry, retry = false, existingMessage = true)
                     } catch (cancelled: CancellationException) {
@@ -1184,6 +1247,10 @@ fun MyAiApp() {
                     } catch (error: Exception) {
                         draft = message
                         selectedImages = imagesBeingSent
+                        selectedDocuments = documentsBeingSent
+                        editingOriginalDocumentNames = sourceMessage?.attachmentsJson
+                            ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
+                            .orEmpty().map { it.fileName }.toSet()
                         errorText = error.message ?: "Unable to edit this message."
                     }
                 } else {
@@ -1197,6 +1264,10 @@ fun MyAiApp() {
 
             draft = message
                 selectedImages = imagesBeingSent
+                selectedDocuments = documentsBeingSent
+                editingOriginalDocumentNames = sourceMessage?.attachmentsJson
+                    ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
+                    .orEmpty().map { it.fileName }.toSet()
                 errorText = error.message ?: "Unable to send this message."
             } finally {
                 isPreparingSend = false
@@ -1436,6 +1507,13 @@ fun MyAiApp() {
                     stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                 }.filterNot { it.fileName in stillReferencedNames }
                 imageStore.delete(orphanedImages.distinctBy { it.fileName })
+                val stillReferencedDocumentNames = localData.observeMessages(userMessage.conversationId).first()
+                    .flatMap { stored -> stored.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty() }
+                    .map { it.fileName }.toSet()
+                val orphanedDocuments = removed.flatMap { stored ->
+                    stored.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
+                }.filterNot { it.fileName in stillReferencedDocumentNames }
+                documentStore.delete(orphanedDocuments.distinctBy { it.fileName })
                 val retry = RetryContext(
                     conversationId = userMessage.conversationId,
                     accountId = accountId,
@@ -1494,11 +1572,14 @@ fun MyAiApp() {
                             onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
                             onSelect = { id ->
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                scope.launch { imageStore.delete(discardedImages) }
+                                val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                 draft = ""
                                 selectedImages = emptyList()
+                                selectedDocuments = emptyList()
                                 editingMessageId = null
                                 editingOriginalImageNames = emptySet()
+                                editingOriginalDocumentNames = emptySet()
                                 generationOwner.clearRetryContext()
                                 errorText = null
                                 selectedConversationId = id
@@ -1715,12 +1796,16 @@ fun MyAiApp() {
                                     },
                                     onEdit = {
                                         val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                        scope.launch { imageStore.delete(discardedImages) }
+                                        val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                        scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                         val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                                        val originalDocuments = message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
                                         editingMessageId = message.id
                                         draft = message.content
                                         selectedImages = originalImages
+                                        selectedDocuments = originalDocuments
                                         editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
+                                        editingOriginalDocumentNames = originalDocuments.map { it.fileName }.toSet()
                                     },
                                     onRegenerate = { previousUserMessage?.let(::startRegenerating) },
                                     onShare = { sharedText ->
@@ -1788,6 +1873,16 @@ fun MyAiApp() {
                                     scope.launch { imageStore.delete(listOf(image)) }
                                 }
                                 selectedImages = selectedImages.filterIndexed { itemIndex, _ -> itemIndex != index }
+                            }
+                        )
+                        SelectedDocumentsPanel(
+                            selectedDocuments = selectedDocuments,
+                            capability = selectedCapability,
+                            onRemoveDocument = { index, removed ->
+                                selectedDocuments = selectedDocuments.filterIndexed { i, _ -> i != index }
+                                if (removed.fileName !in editingOriginalDocumentNames) {
+                                    scope.launch { documentStore.delete(listOf(removed)) }
+                                }
                             }
                         )
                         SelectedAudioPanel(
@@ -1894,11 +1989,14 @@ fun MyAiApp() {
                             isEditing = editingMessageId != null,
                             onCancelEdit = {
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                scope.launch { imageStore.delete(discardedImages) }
+                                val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                 editingMessageId = null
                                 editingOriginalImageNames = emptySet()
+                                editingOriginalDocumentNames = emptySet()
                                 draft = ""
                                 selectedImages = emptyList()
+                                selectedDocuments = emptyList()
                             },
                             toolsExpanded = composerToolsExpanded,
                             onToolsExpandedChange = { composerToolsExpanded = it },
@@ -1907,6 +2005,12 @@ fun MyAiApp() {
                             canStartLiveVoice = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
                             supportsImageInput = selectedCapability.inputTypes.contains("image"),
                             canAddImage = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
+                            supportsPdfInput = selectedCapability.supportsPdf,
+                            supportsOfficeInput = selectedCapability.supportsOfficeDocuments,
+                            canAddDocument = selectedAccountId != null && !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting && selectedDocuments.size < GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST,
+                            onAddPdf = { composerToolsExpanded = false; documentPickerLauncher.launch(arrayOf("application/pdf")) },
+                            onAddOfficeDocument = { composerToolsExpanded = false; documentPickerLauncher.launch(GeminiDocumentAttachmentStore.OFFICE_MIME_TYPES.toTypedArray()) },
+                            onAddTextDocument = { composerToolsExpanded = false; documentPickerLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "application/octet-stream")) },
                             canUseAudioToText = !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
                             onLiveTranscription = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true },
                             onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
@@ -1915,7 +2019,15 @@ fun MyAiApp() {
                             draft = draft,
                             onDraftChange = { draft = it },
                             canEditText = !isSending && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                            canSend = if (isSending) true else (draft.isNotBlank() || selectedImages.isNotEmpty()) && selectedAccountId != null && currentModelSettings != null && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canSend = if (isSending) true else {
+                                val allStagedDocumentsSupported = selectedDocuments.all {
+                                    GeminiDocumentAttachmentStore.isSupportedByCapability(it, selectedCapability)
+                                }
+                                (draft.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty()) &&
+                                    allStagedDocumentsSupported && selectedAccountId != null && currentModelSettings != null &&
+                                    !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting &&
+                                    liveVoiceSession == null && !isLiveVoiceConnecting
+                            },
                             isSending = isSending,
                             onSendOrStop = {
                                 if (isSending) generationOwner.cancelGeneration()
@@ -2032,7 +2144,13 @@ fun MyAiApp() {
                                         runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
                                     }.orEmpty()
                                 }.distinctBy { it.fileName }
+                                val documents = deletedMessages.flatMap { stored ->
+                                    stored.attachmentsJson?.let { json ->
+                                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                                    }.orEmpty()
+                                }.distinctBy { it.fileName }
                                 runCatching { imageStore.delete(images) }
+                                runCatching { documentStore.delete(documents) }
                             }
                         )
                         val remaining = localData.observeConversations().first()

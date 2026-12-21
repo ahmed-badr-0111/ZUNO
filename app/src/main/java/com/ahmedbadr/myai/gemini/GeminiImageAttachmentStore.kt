@@ -102,11 +102,14 @@ class GeminiImageAttachmentStore(context: Context) {
 
     fun decodeMetadata(json: String): List<StoredGeminiImage> {
         val array = JSONArray(json)
-        require(array.length() <= GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST) {
+        val imageItems = (0 until array.length()).mapNotNull { index ->
+            val item = array.getJSONObject(index)
+            if (item.optString("kind") == "document") null else item
+        }
+        require(imageItems.size <= GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST) {
             "A message contains too many image attachments."
         }
-        return (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
+        return imageItems.map { item ->
             val fileName = item.getString("fileName")
             require(fileName.matches(Regex("[0-9a-fA-F-]{36}\\.img"))) { "Invalid image attachment reference" }
             val mime = item.getString("mimeType")
