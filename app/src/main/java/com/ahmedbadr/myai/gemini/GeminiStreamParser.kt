@@ -14,7 +14,8 @@ internal data class GeminiStreamChunk(
     val finished: Boolean,
     val errorMessage: String? = null,
     val usage: GeminiUsageMetadata? = null,
-    val grounding: GeminiGroundingMetadata? = null
+    val grounding: GeminiGroundingMetadata? = null,
+    val finishReason: String? = null
 )
 
 /** Parses one JSON data payload from Gemini's streamGenerateContent SSE response. */
@@ -70,7 +71,8 @@ internal object GeminiStreamParser {
             text = text,
             finished = finishReason.isNotBlank() && finishReason != "FINISH_REASON_UNSPECIFIED",
             usage = usage,
-            grounding = grounding
+            grounding = grounding,
+            finishReason = finishReason.takeIf { it.isNotBlank() && it != "FINISH_REASON_UNSPECIFIED" }
         )
     }
 }
