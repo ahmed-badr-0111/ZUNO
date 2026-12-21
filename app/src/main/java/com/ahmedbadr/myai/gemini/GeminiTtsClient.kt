@@ -112,6 +112,20 @@ class GeminiTtsClient(
     companion object {
         const val MODEL_ID = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_VOICE = "Kore"
+        val VOICE_OPTIONS: List<Pair<String, String>> = listOf(
+            "Kore" to "Kore (Default · Firm)",
+            "Puck" to "Puck (Upbeat)",
+            "Charon" to "Charon (Informative)",
+            "Fenrir" to "Fenrir (Excitable)",
+            "Aoede" to "Aoede (Breezy)",
+            "Zephyr" to "Zephyr (Bright)",
+            "Leda" to "Leda (Youthful)",
+            "Orus" to "Orus (Firm)"
+        )
+        private val SUPPORTED_VOICE_IDS: Set<String> = VOICE_OPTIONS.map { it.first }.toSet()
+
+        fun resolveVoice(voice: String?): String =
+            voice?.trim()?.takeIf { it in SUPPORTED_VOICE_IDS } ?: DEFAULT_VOICE
         const val MAX_TEXT_CHARS = 6_000
         const val MAX_STYLE_CHARS = 240
 
