@@ -39,12 +39,13 @@
 - Never hardcode, print, or ask the user to paste raw signing keystores/passwords into chat. Keep signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`) out of untrusted/PR build paths when touching CI.
 - `SmartApiPool` is a local request scheduler, NOT a quota bypass.
 - Chat composer supports image attachments plus capability-gated document attachments (text/code for all models, PDF for Gemini models with supportsPdf, and Office/OpenDocument files for models with supportsOfficeDocuments such as Hydrogen/Helium); audio uses dedicated tools, and video file upload is not implemented.
+- Web tools (`google_search` grounding on free-tier `gemini-2.5-flash-lite` and `url_context` on Gemini models) are strictly capability-gated via `ModelCapabilityRegistry.sanitizeFeatureFlags`; returned source URLs are restricted to `http`/`https` schemes and persisted in assistant `generationSettingsJson` with zero Room schema changes.
 - Memory suggestions trigger a separate Gemini API request (not offline); pending suggestions require user approval before activation.
 - Do not add generic HTTP 400 failover. Any HTTP 400 retry must match the exact credential-invalid reason + Google service within the same error detail.
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (56 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (57 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -94,6 +95,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `GeminiChatRepository.kt` — Chat orchestration, request execution, and response handling.
 - `GeminiDocumentAttachmentStore.kt` — Stores, validates, classifies, clones, and cleans up private PDF, Office, and text/code document attachments.
 - `GeminiFilesClient.kt` — Resumable Gemini Files API upload and remote cleanup client for large document attachments.
+- `GeminiGroundingMetadata.kt` — Parses, sanitizes, merges, and persists Google Search grounding sources and URL context metadata on assistant messages.
 - `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.
 - `GeminiImageAttachmentStore.kt` — Stores and manages image attachments for requests.
 - `GeminiImageContextSelector.kt` — Selects image context for chat requests.
