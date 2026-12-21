@@ -181,8 +181,8 @@ fun MyAiApp(
         ))
     }
     var dontShowPrivacyAgainChecked by remember { mutableStateOf(false) }
-    val accounts by remember(localData) { localData.observeApiAccounts() }
-        .collectAsState(initial = emptyList())
+    val loadedAccounts by remember(localData) { localData.observeApiAccounts() }.collectAsState(initial = null)
+    val accounts = loadedAccounts.orEmpty()
     val memories by remember(localData) { localData.observeMemories() }
         .collectAsState(initial = emptyList())
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
@@ -212,7 +212,24 @@ fun MyAiApp(
 
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
-    var selectedAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedAccountId by remember(conversationPreferences) {
+        mutableStateOf(conversationPreferences.getString("selected_account_id", null))
+    }
+    LaunchedEffect(loadedAccounts) {
+        val currentAccounts = loadedAccounts ?: return@LaunchedEffect
+        if (selectedAccountId == null || currentAccounts.none { it.id == selectedAccountId }) {
+            selectedAccountId = currentAccounts.firstOrNull { it.isDefault }?.id
+                ?: currentAccounts.firstOrNull()?.id
+        }
+    }
+    LaunchedEffect(loadedAccounts, selectedAccountId) {
+        if (loadedAccounts == null) return@LaunchedEffect
+        if (selectedAccountId != null) {
+            conversationPreferences.edit().putString("selected_account_id", selectedAccountId).apply()
+        } else {
+            conversationPreferences.edit().remove("selected_account_id").apply()
+        }
+    }
     var smartApiPoolEnabled by remember(smartApiPool) { mutableStateOf(smartApiPool.isEnabled) }
     // Keep the last explicitly selected chat model across process death and app restarts.
     var selectedModelId by remember {
@@ -509,7 +526,12 @@ fun MyAiApp(
         }
     }
     var liveVoiceConversationId by remember { mutableStateOf<String?>(null) }
-    var liveVoiceAttachChatContext by rememberSaveable { mutableStateOf(true) }
+    var liveVoiceAttachChatContext by remember(conversationPreferences) {
+        mutableStateOf(conversationPreferences.getBoolean("live_voice_attach_chat_context", true))
+    }
+    var ttsVoice by remember(conversationPreferences) {
+        mutableStateOf(GeminiTtsClient.resolveVoice(conversationPreferences.getString("tts_voice", null)))
+    }
     var liveVoiceAttachedContextCount by remember { mutableStateOf(0) }
     LaunchedEffect(localData) {
         runCatching { localData.unarchiveAllConversations() }
@@ -1368,16 +1390,6 @@ fun MyAiApp(
             }
         }
     }
-    LaunchedEffect(accounts) {
-        if (selectedAccountId == null) {
-            selectedAccountId = accounts.firstOrNull { it.isDefault }?.id
-                ?: accounts.firstOrNull()?.id
-        } else if (accounts.none { it.id == selectedAccountId }) {
-            selectedAccountId = accounts.firstOrNull { it.isDefault }?.id
-                ?: accounts.firstOrNull()?.id
-        }
-    }
-
     val messagesFlow = remember(localData, selectedConversationId) {
         selectedConversationId?.let { localData.observeMessages(it) }
             ?: flowOf(emptyList<MessageEntity>())
@@ -1856,6 +1868,7 @@ fun MyAiApp(
                                         ttsClient.synthesize(
                                             apiKey = requestKey,
                                             text = message.content,
+                                            voice = ttsVoice,
                                             onRequestAccepted = onRequest,
                                             onTokenUsage = onTokenUsage
                                         )
@@ -2070,7 +2083,10 @@ fun MyAiApp(
                             smartApiPool.setEnabled(enabled)
                             smartApiPoolEnabled = enabled
                         },
-                        onAccountSelected = { selectedAccountId = it },
+                        onAccountSelected = {
+                            selectedAccountId = it
+                            conversationPreferences.edit().putString("selected_account_id", it).apply()
+                        },
                         onAddAccount = { addAccountDialogState = addAccountDialogState.open() },
                         onUpdateAccountKey = {
                             selectedAccountId?.let { accountId ->
@@ -2121,6 +2137,7 @@ fun MyAiApp(
                                         seed = persistedModelSettings.seed,
                                         presencePenalty = persistedModelSettings.presencePenalty,
                                         frequencyPenalty = persistedModelSettings.frequencyPenalty,
+                                        thinkingBudget = persistedModelSettings.thinkingBudget,
                                         includeThoughts = persistedModelSettings.includeThoughts
                                     )
                                     val validated = ModelCapabilityRegistry.validate(selectedModelId, preservedSettings)
@@ -2206,7 +2223,19 @@ fun MyAiApp(
                                 ).show()
                             }
                         },
-                        onRequestAddQuickSettingsTile = triggerRequestAddQuickSettingsTile
+                        onRequestAddQuickSettingsTile = triggerRequestAddQuickSettingsTile,
+                        ttsVoice = ttsVoice,
+                        onTtsVoiceChange = { chosen ->
+                            val resolved = GeminiTtsClient.resolveVoice(chosen)
+                            ttsVoice = resolved
+                            conversationPreferences.edit().putString("tts_voice", resolved).apply()
+                        },
+                        privacyNoticesSuppressed = privacyNoticePreference.suppressNotices,
+                        onRestorePrivacyNotices = {
+                            privacyNoticePreference = privacyNoticePreference.restore()
+                            conversationPreferences.edit().putBoolean(PrivacyNoticePreferenceState.KEY, false).apply()
+                            Toast.makeText(context, "Privacy notices restored.", Toast.LENGTH_SHORT).show()
+                        }
                     )
                 } else {
                     Column(
@@ -2589,7 +2618,11 @@ fun MyAiApp(
                             onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
                             canAttachLiveVoiceContext = messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() },
                             liveVoiceAttachChatContext = liveVoiceAttachChatContext,
-                            onToggleLiveVoiceAttachChatContext = { liveVoiceAttachChatContext = !liveVoiceAttachChatContext },
+                            onToggleLiveVoiceAttachChatContext = {
+                                val next = !liveVoiceAttachChatContext
+                                liveVoiceAttachChatContext = next
+                                conversationPreferences.edit().putBoolean("live_voice_attach_chat_context", next).apply()
+                            },
                             showSharedPresets = showSharedPresets && !isSending && editingMessageId == null,
                             onApplySharedPreset = { preset ->
                                 draft = applySharedPromptPreset(preset, draft)
