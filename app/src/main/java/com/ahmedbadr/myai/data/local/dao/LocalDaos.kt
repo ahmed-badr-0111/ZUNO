@@ -26,6 +26,9 @@ interface ConversationDao {
     @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :conversationId")
     suspend fun rename(conversationId: String, title: String, updatedAt: Long)
 
+    @Query("UPDATE conversations SET selectedModelId = :selectedModelId WHERE id = :conversationId")
+    suspend fun updateSelectedModel(conversationId: String, selectedModelId: String)
+
     @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :conversationId AND title = 'New conversation'")
     suspend fun renameIfDefault(conversationId: String, title: String, updatedAt: Long)
 
