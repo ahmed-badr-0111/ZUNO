@@ -186,6 +186,42 @@ class GeminiDocumentAttachmentStore(context: Context) {
                 }
             }
     
+    fun restoreBackupDocument(
+        fileName: String,
+        mimeType: String,
+        displayName: String,
+        category: DocumentAttachmentCategory,
+        bytes: ByteArray
+    ): StoredGeminiDocument {
+        require(fileName.matches(Regex("[0-9a-fA-F-]{36}\\.doc"))) { "Invalid backup document filename." }
+        val maxBytes = if (category == DocumentAttachmentCategory.TEXT) {
+            MAX_TEXT_DOCUMENT_BYTES
+        } else {
+            MAX_BINARY_DOCUMENT_BYTES
+        }
+        require(bytes.isNotEmpty() && bytes.size <= maxBytes) {
+            "Backup document is empty or exceeds the size limit."
+        }
+        when (category) {
+            DocumentAttachmentCategory.PDF -> require(mimeType in PDF_MIME_TYPES) { "Invalid backup PDF MIME type." }
+            DocumentAttachmentCategory.OFFICE -> require(mimeType in OFFICE_MIME_TYPES) { "Invalid backup Office MIME type." }
+            DocumentAttachmentCategory.TEXT -> {
+                require(mimeType.isNotBlank()) { "Backup text document MIME type is blank." }
+                decodeUtf8TextAttachment(bytes)
+            }
+        }
+        val target = File(directory, fileName)
+        require(target.parentFile?.canonicalFile == directory.canonicalFile) { "Invalid backup document path." }
+        require(!target.exists()) { "Backup document already exists in local storage." }
+        try {
+            target.writeBytes(bytes)
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+        return StoredGeminiDocument(target.name, mimeType, displayName.take(160), target.length(), category)
+    }
+
         fun resolveFile(document: StoredGeminiDocument): File {
             val file = File(directory, document.fileName)
             require(file.parentFile?.canonicalFile == directory.canonicalFile) { "Invalid document attachment path" }
