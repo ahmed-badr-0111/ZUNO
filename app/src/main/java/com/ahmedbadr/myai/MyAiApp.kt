@@ -1390,7 +1390,7 @@ fun MyAiApp(
             }
         }
     }
-unguarded account fallback    val messagesFlow = remember(localData, selectedConversationId) {
+    val messagesFlow = remember(localData, selectedConversationId) {
         selectedConversationId?.let { localData.observeMessages(it) }
             ?: flowOf(emptyList<MessageEntity>())
     }
