@@ -1,6 +1,16 @@
 package com.ahmedbadr.myai
 
 import androidx.compose.foundation.BorderStroke
+import com.ahmedbadr.myai.gemini.formatCompactTokenCount
+import com.ahmedbadr.myai.gemini.TokenBudgetSeverity
+import com.ahmedbadr.myai.gemini.PreFlightTokenState
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -393,7 +403,10 @@ internal fun ChatComposer(
     googleSearchEnabled: Boolean = false,
     urlContextEnabled: Boolean = false,
     onToggleGoogleSearch: () -> Unit = {},
-    onToggleUrlContext: () -> Unit = {}
+    onToggleUrlContext: () -> Unit = {},
+    tokenState: PreFlightTokenState? = null,
+    canVerifyTokens: Boolean = false,
+    onVerifyTokens: () -> Unit = {}
 ) {
     if (isEditing) {
         Surface(
@@ -417,9 +430,10 @@ internal fun ChatComposer(
             }
         }
     }
-    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled)) {
+    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (supportsGoogleSearch && googleSearchEnabled) {
@@ -457,6 +471,9 @@ internal fun ChatComposer(
                         Icon(Icons.Rounded.Close, contentDescription = "Disable URL Context", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
+            }
+            tokenState?.let { state ->
+                TokenBudgetPill(state = state, canVerify = canVerifyTokens, onVerify = onVerifyTokens)
             }
         }
     }
@@ -583,6 +600,99 @@ internal fun ChatComposer(
                         tint = sendContentColor
                     )
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun TokenBudgetPill(
+    state: PreFlightTokenState,
+    canVerify: Boolean,
+    onVerify: () -> Unit
+) {
+    val amberAccent = Color(0xFFFBBF24)
+    val accentColor = when {
+        state.errorMessage != null -> MaterialTheme.colorScheme.error
+        state.severity == TokenBudgetSeverity.CRITICAL -> MaterialTheme.colorScheme.error
+        state.severity == TokenBudgetSeverity.WARNING -> amberAccent
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val containerColor = when {
+        state.errorMessage != null || state.severity == TokenBudgetSeverity.CRITICAL ->
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+        state.severity == TokenBudgetSeverity.WARNING -> Color(0xFFF59E0B).copy(alpha = 0.14f)
+        state.isVerified -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = when {
+        state.errorMessage != null || state.severity == TokenBudgetSeverity.CRITICAL ->
+            MaterialTheme.colorScheme.error.copy(alpha = 0.65f)
+        state.severity == TokenBudgetSeverity.WARNING -> amberAccent.copy(alpha = 0.55f)
+        state.isVerified -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+    }
+    val prefix = if (state.isVerified && !state.includesLargeFileEstimate) "" else "~"
+    val cueText = when {
+        state.isVerifying -> "Checking"
+        state.errorMessage != null -> "Retry"
+        state.isVerified && state.includesLargeFileEstimate -> "Est+"
+        state.isVerified -> "Exact"
+        canVerify -> "Check"
+        else -> null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .clickable(enabled = canVerify && !state.isVerifying, onClick = onVerify)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            when {
+                state.isVerifying -> CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.6.dp,
+                    color = accentColor
+                )
+                state.errorMessage != null || state.severity == TokenBudgetSeverity.CRITICAL ->
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
+                state.isVerified ->
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
+                else ->
+                    Icon(Icons.Rounded.Speed, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
+            }
+            Text(
+                text = "$prefix${formatCompactTokenCount(state.tokenCount)} / ${formatCompactTokenCount(state.ceilingTokens)} ${state.ceilingLabel}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (state.severity == TokenBudgetSeverity.NORMAL && state.errorMessage == null)
+                    MaterialTheme.colorScheme.onSurface else accentColor,
+                maxLines = 1
+            )
+            Box(
+                Modifier.width(26.dp).height(4.dp).clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Box(
+                    Modifier.fillMaxHeight()
+                        .fillMaxWidth(state.usageRatio.coerceIn(0.06f, 1f))
+                        .clip(RoundedCornerShape(50))
+                        .background(accentColor)
+                )
+            }
+            if (cueText != null) {
+                Text(
+                    text = cueText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = accentColor,
+                    maxLines = 1
+                )
             }
         }
     }
