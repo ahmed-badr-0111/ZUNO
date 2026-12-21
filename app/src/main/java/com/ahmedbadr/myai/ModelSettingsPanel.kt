@@ -60,7 +60,7 @@ private val safetyThresholds = listOf(
 )
 
 @Composable
-private fun SettingDropdown(label: String, value: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+internal fun SettingDropdown(label: String, value: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     var expanded by remember(label) { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
