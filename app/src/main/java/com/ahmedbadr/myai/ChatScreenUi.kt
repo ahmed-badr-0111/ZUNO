@@ -3,6 +3,8 @@ package com.ahmedbadr.myai
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -300,7 +305,13 @@ internal fun ChatComposer(
     canAddDocument: Boolean = false,
     onAddPdf: () -> Unit = {},
     onAddOfficeDocument: () -> Unit = {},
-    onAddTextDocument: () -> Unit = {}
+    onAddTextDocument: () -> Unit = {},
+    supportsGoogleSearch: Boolean = false,
+    supportsUrlContext: Boolean = false,
+    googleSearchEnabled: Boolean = false,
+    urlContextEnabled: Boolean = false,
+    onToggleGoogleSearch: () -> Unit = {},
+    onToggleUrlContext: () -> Unit = {}
 ) {
     if (isEditing) {
         Surface(
@@ -321,6 +332,49 @@ internal fun ChatComposer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = onCancelEdit) { Text("Cancel") }
+            }
+        }
+    }
+    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (supportsGoogleSearch && googleSearchEnabled) {
+                Surface(
+                    modifier = Modifier.clickable(onClick = onToggleGoogleSearch),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Google Search", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Icon(Icons.Rounded.Close, contentDescription = "Disable Google Search", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+            if (supportsUrlContext && urlContextEnabled) {
+                Surface(
+                    modifier = Modifier.clickable(onClick = onToggleUrlContext),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("URL Context", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Icon(Icons.Rounded.Close, contentDescription = "Disable URL Context", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
             }
         }
     }
@@ -387,6 +441,20 @@ internal fun ChatComposer(
                         leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
                         enabled = canAddDocument,
                         onClick = onAddTextDocument
+                    )
+                    if (supportsGoogleSearch) DropdownMenuItem(
+                        text = { Text(if (googleSearchEnabled) "Google Search (On)" else "Google Search") },
+                        leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, tint = if (googleSearchEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
+                        trailingIcon = if (googleSearchEnabled) { { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) } } else null,
+                        enabled = canOpenTools,
+                        onClick = { onToolsExpandedChange(false); onToggleGoogleSearch() }
+                    )
+                    if (supportsUrlContext) DropdownMenuItem(
+                        text = { Text(if (urlContextEnabled) "URL Context (On)" else "URL Context") },
+                        leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null, tint = if (urlContextEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
+                        trailingIcon = if (urlContextEnabled) { { Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) } } else null,
+                        enabled = canOpenTools,
+                        onClick = { onToolsExpandedChange(false); onToggleUrlContext() }
                     )
                     DropdownMenuItem(
                         text = { Text("Audio to text") },
