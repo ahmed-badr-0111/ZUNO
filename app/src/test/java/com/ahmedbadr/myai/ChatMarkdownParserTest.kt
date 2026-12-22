@@ -147,4 +147,17 @@ class ChatMarkdownParserTest {
             parseInlineMarkdown("\\*literal\\* and \\_plain\\_")
         )
     }
+
+    @Test
+    fun detectsRtlForArabicItemsStartingWithInlineCodeOrEnglishIdentifiers() {
+        assertTrue(isRtlDominantText("`password`: ده الرقم اللي سيد عرفه بذكائه"))
+        assertTrue(isRtlDominantText("password: ده الرقم اللي سيد عرفه بذكائه"))
+        assertTrue(isRtlDominantText("https://example.com شرح سريع بالعربي"))
+    }
+
+    @Test
+    fun keepsEnglishDominantSentencesLtrWhenContainingArabicInlineCode() {
+        assertTrue(!isRtlDominantText("Use `مرحبا` as the default greeting"))
+        assertTrue(!isRtlDominantText("[site](https://example.com) Read the documentation carefully"))
+    }
 }
