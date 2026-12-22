@@ -2507,40 +2507,18 @@ fun MyAiApp(
                                     }
                                 }
                             }
-                            AnimatedVisibility(
+                            ChatJumpToBottomButton(
                                 visible = showJumpToBottom && !showWelcome,
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                                enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                                exit = fadeOut() + scaleOut(targetScale = 0.85f)
-                            ) {
-                                Surface(
-                                    onClick = {
-                                        autoFollowStreaming = true
-                                        bottomChatItemIndex?.let { idx ->
-                                            scope.launch {
-                                                scrollChatToBottom(listState, idx, animate = true)
-                                            }
+                                onClick = {
+                                    autoFollowStreaming = true
+                                    bottomChatItemIndex?.let { idx ->
+                                        scope.launch {
+                                            scrollChatToBottom(listState, idx, animate = true)
                                         }
-                                    },
-                                    shape = CircleShape,
-                                    color = Color(0xEE101B2B),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
-                                    ),
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Jump to latest message",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
                                     }
                                 }
-                            }
+                            )
                         }
                         LaunchedEffect(
                             showStreaming,
@@ -3137,6 +3115,41 @@ private suspend fun scrollChatToBottom(
             if (remainingPx > 0) {
                 if (animate) listState.animateScrollBy(remainingPx.toFloat())
                 else listState.scrollBy(remainingPx.toFloat())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatJumpToBottomButton(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn() + scaleIn(initialScale = 0.85f),
+        exit = fadeOut() + scaleOut(targetScale = 0.85f)
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = Color(0xEE101B2B),
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
+            ),
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Jump to latest message",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
