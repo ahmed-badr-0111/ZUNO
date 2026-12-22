@@ -683,7 +683,7 @@ internal fun StreamingBubble(
                 )
                 Box(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (isRtlDominantText(renderedText)) Alignment.End else Alignment.Start
+                    contentAlignment = if (isRtlDominantText(renderedText)) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Box(
                         modifier = Modifier.size(8.dp).clip(CircleShape)
