@@ -50,12 +50,13 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (65 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (66 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
 - `AppHelpers.kt` — Shared app helpers for audio metadata, API requests, errors, and context lookup.
-- `ChatCodeHighlighter.kt` — Lightweight zero-dependency O(N) syntax highlighter tokenizer for Markdown code blocks.\n- `ChatDrawerComponents.kt` — Chat-history drawer components.
+- `ChatCodeHighlighter.kt` — Lightweight zero-dependency O(N) syntax highlighter tokenizer for Markdown code blocks.\n- `ChatAttachmentOverlays.kt` — Full-screen pinch-to-zoom image lightbox and AMOLED document preview dialogs.
+- `ChatDrawerComponents.kt` — Chat-history drawer components.
 - `ChatMarkdownParser.kt` — Parses Markdown content into renderable chat blocks.
 - `ChatMarkdownRenderer.kt` — Renders parsed Markdown blocks in chat messages.
 - `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.

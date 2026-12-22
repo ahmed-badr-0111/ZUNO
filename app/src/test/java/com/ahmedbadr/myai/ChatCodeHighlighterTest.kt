@@ -117,4 +117,48 @@ class ChatCodeHighlighterTest {
         val oversized = "x".repeat(ChatCodeHighlighter.MAX_HIGHLIGHT_LENGTH + 1)
         assertTrue(tokens(oversized, "kotlin").isEmpty())
     }
+
+    @Test
+    fun isolateRtlRunsForLtrDisplayReturnsUnchangedForPureLtrCode() {
+        val code = "fun main() { val count = 3 }"
+        val originalTokens = ChatCodeHighlighter.tokenize(code, "kotlin")
+        val isolated = ChatCodeHighlighter.isolateRtlRunsForLtrDisplay(code, originalTokens)
+
+        assertEquals(code, isolated.text)
+        assertEquals(originalTokens, isolated.tokens)
+        assertTrue(!isolated.text.contains('\u2067'))
+        assertTrue(!isolated.text.contains('\u2069'))
+    }
+
+    @Test
+    fun isolateRtlRunsForLtrDisplayWrapsArabicRunsAndPreservesRemappedTokens() {
+        val code = "while محاولات < 3:\n    # تشغيل العملية\n    محاولات = 0"
+        val originalTokens = ChatCodeHighlighter.tokenize(code, "python")
+        val isolated = ChatCodeHighlighter.isolateRtlRunsForLtrDisplay(code, originalTokens)
+        val display = isolated.text
+
+        assertTrue(display.contains("while \u2067محاولات\u2069 < 3:"))
+        assertTrue(display.contains("# \u2067تشغيل العملية\u2069"))
+        assertTrue(display.contains("\u2067محاولات\u2069 = 0"))
+        assertTrue(!display.contains("\u2067while"))
+        assertTrue(!display.contains("\u2067 < 3:"))
+
+        var previousEnd = 0
+        isolated.tokens.forEach { span ->
+            assertTrue(span.start >= 0)
+            assertTrue(span.start < span.end)
+            assertTrue(span.end <= display.length)
+            assertTrue(span.start >= previousEnd)
+            previousEnd = span.end
+        }
+        assertTrue(isolated.tokens.any {
+            it.type == CodeTokenType.KEYWORD && display.substring(it.start, it.end) == "while"
+        })
+        assertEquals(2, isolated.tokens.count {
+            it.type == CodeTokenType.NUMBER && display.substring(it.start, it.end) in setOf("3", "0")
+        })
+        assertTrue(isolated.tokens.any {
+            it.type == CodeTokenType.COMMENT && display.substring(it.start, it.end).startsWith("#")
+        })
+    }
 }

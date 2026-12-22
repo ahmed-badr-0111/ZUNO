@@ -197,27 +197,40 @@ internal object ChatMarkdownParser {
 }
 
 internal fun isRtlDominantText(text: String): Boolean {
+    val withoutInlineCode = text.replace(Regex("`{1,2}[^\\n]*?`{1,2}"), " ")
+    val withoutMarkdownLinks = withoutInlineCode.replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+    val visibleText = withoutMarkdownLinks.replace(Regex("https?://\\S+"), " ")
+
+    var rtlCount = 0
+    var ltrCount = 0
+    var firstStrongRtl: Boolean? = null
     var offset = 0
-    while (offset < text.length) {
-        val codePoint = text.codePointAt(offset)
+    while (offset < visibleText.length) {
+        val codePoint = visibleText.codePointAt(offset)
         offset += Character.charCount(codePoint)
-        if (Character.isWhitespace(codePoint) || Character.isDigit(codePoint) ||
-            Character.getType(codePoint) in setOf(
-                Character.CONNECTOR_PUNCTUATION.toInt(), Character.DASH_PUNCTUATION.toInt(),
-                Character.START_PUNCTUATION.toInt(), Character.END_PUNCTUATION.toInt(),
-                Character.OTHER_PUNCTUATION.toInt(), Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
-                Character.FINAL_QUOTE_PUNCTUATION.toInt()
-            ) || codePoint.toChar() in charArrayOf('*', '_', '~', '#', '>', '[', ']', '(', ')', '`')
-        ) continue
-        return when (Character.getDirectionality(codePoint)) {
+        when (Character.getDirectionality(codePoint)) {
             Character.DIRECTIONALITY_RIGHT_TO_LEFT,
             Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
             Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
-            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> true
-            else -> false
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> {
+                rtlCount++
+                if (firstStrongRtl == null) firstStrongRtl = true
+            }
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> {
+                ltrCount++
+                if (firstStrongRtl == null) firstStrongRtl = false
+            }
         }
     }
-    return false
+
+    return when {
+        rtlCount == 0 && ltrCount == 0 -> false
+        rtlCount > ltrCount -> true
+        ltrCount > rtlCount -> false
+        else -> firstStrongRtl == true
+    }
 }
 
 internal enum class InlineMarkdownStyle { BOLD, ITALIC, BOLD_ITALIC, STRIKETHROUGH }

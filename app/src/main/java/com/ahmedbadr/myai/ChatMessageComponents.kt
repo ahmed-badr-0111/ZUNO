@@ -1,5 +1,41 @@
 package com.ahmedbadr.myai
 
+import kotlinx.coroutines.delay
+
+import com.ahmedbadr.myai.gemini.StoredGeminiDocument
+
+import androidx.compose.material.icons.rounded.Check
+
+import androidx.compose.material.icons.rounded.Image
+
+import androidx.compose.material.icons.rounded.BrokenImage
+
+import androidx.compose.ui.geometry.Offset
+
+import androidx.compose.ui.unit.LayoutDirection
+
+import androidx.compose.ui.platform.LocalLayoutDirection
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.runtime.CompositionLocalProvider
+
+import androidx.compose.runtime.LaunchedEffect
+
+import androidx.compose.foundation.text.selection.SelectionContainer
+
+import androidx.compose.foundation.text.selection.DisableSelection
+
+import androidx.compose.foundation.layout.height
+
+import androidx.compose.foundation.layout.fillMaxSize
+
+import androidx.compose.foundation.layout.Box
+
+import androidx.compose.foundation.background
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.graphics.BitmapFactory
@@ -75,21 +111,35 @@ internal fun shouldOfferCompactUserToggle(content: String, maxLines: Int = 8, lo
     else content.lines().size > maxLines || content.length > longCharThreshold
 }
 
+private sealed class ThumbnailState {
+    data object Loading : ThumbnailState()
+    data class Ready(val bitmap: android.graphics.Bitmap) : ThumbnailState()
+    data object Failed : ThumbnailState()
+}
+
 @Composable
 internal fun ImageAttachmentThumbnail(
     image: StoredGeminiImage,
     store: GeminiImageAttachmentStore,
     size: Dp = 104.dp,
-    cornerRadius: Dp = 12.dp
+    cornerRadius: Dp = 12.dp,
+    onClick: (() -> Unit)? = null
 ) {
     val targetSizePx = (size.value * LocalDensity.current.density).toInt().coerceAtLeast(1)
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, image.fileName, targetSizePx) {
+    val state by produceState<ThumbnailState>(
+        initialValue = ThumbnailState.Loading,
+        image.fileName,
+        targetSizePx
+    ) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = store.read(image)
-                try {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var bytes: ByteArray? = null
+            try {
+                bytes = store.read(image)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    ThumbnailState.Failed
+                } else {
                     val options = BitmapFactory.Options().apply {
                         inSampleSize = calculateThumbnailInSampleSize(
                             bounds.outWidth,
@@ -99,25 +149,45 @@ internal fun ImageAttachmentThumbnail(
                         )
                     }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                } finally {
-                    bytes.fill(0)
+                        ?.let(ThumbnailState::Ready) ?: ThumbnailState.Failed
                 }
-            }.getOrNull()
+            } catch (error: Exception) {
+                ThumbnailState.Failed
+            } finally {
+                bytes?.fill(0)
+            }
         }
     }
-    bitmap?.let {
-        val thumbnailShape = RoundedCornerShape(cornerRadius)
-        Image(
-            bitmap = it.asImageBitmap(),
-            contentDescription = image.displayName,
-            modifier = Modifier.size(size)
-                .clip(thumbnailShape)
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                    thumbnailShape
-                ),
-            contentScale = ContentScale.Crop
-        )
+    val thumbnailShape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = Modifier.size(size)
+            .clip(thumbnailShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                thumbnailShape
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        when (val current = state) {
+            ThumbnailState.Loading -> Icon(
+                Icons.Rounded.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+            )
+            is ThumbnailState.Ready -> Image(
+                bitmap = current.bitmap.asImageBitmap(),
+                contentDescription = image.displayName,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            ThumbnailState.Failed -> Icon(
+                Icons.Rounded.BrokenImage,
+                contentDescription = image.displayName,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+            )
+        }
     }
 }
 
@@ -204,121 +274,178 @@ internal fun MessageBubble(
     onFork: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     isSearchMatch: Boolean = false,
-    isActiveSearchMatch: Boolean = false
+    isActiveSearchMatch: Boolean = false,
+    documentStore: GeminiDocumentAttachmentStore? = null,
+    highlightQuery: String = ""
 ) {
     val isUser = message.role == "user"
     val grounding = if (isUser) null else remember(message.generationSettingsJson) {
         GeminiGroundingMetadata.decodeFromMessageMetadata(message.generationSettingsJson)
     }
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Surface(
-            modifier = Modifier.widthIn(max = if (isUser) 310.dp else 340.dp),
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer,
-            shape = if (isUser) RoundedCornerShape(
-                topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp
-            ) else RoundedCornerShape(
-                topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp
-            ),
-            border = when {
-                isActiveSearchMatch -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                isSearchMatch -> BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-                isUser -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-            }
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (!message.attachmentsJson.isNullOrBlank()) {
-                    val images = remember(message.attachmentsJson) {
-                        runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
+    var previewImage by remember { mutableStateOf<StoredGeminiImage?>(null) }
+    var previewDocument by remember { mutableStateOf<StoredGeminiDocument?>(null) }
+    val activeHighlightQuery = if (isSearchMatch || isActiveSearchMatch) highlightQuery else ""
+    var copiedMessage by remember(message.id, message.content) { mutableStateOf(false) }
+    LaunchedEffect(copiedMessage) {
+        if (copiedMessage) {
+            delay(1500)
+            copiedMessage = false
+        }
+    }
+
+    @Composable
+    fun MessageBody(modifier: Modifier) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!message.attachmentsJson.isNullOrBlank()) {
+                val images = remember(message.attachmentsJson) {
+                    runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
+                }
+                if (images.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        images.forEach { image ->
+                            ImageAttachmentThumbnail(
+                                image = image,
+                                store = imageStore,
+                                onClick = { previewImage = image }
+                            )
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        images.forEach { ImageAttachmentThumbnail(it, imageStore) }
-                    }
-                    val documents = remember(message.attachmentsJson) {
-                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
-                    }
-                    if (documents.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            documents.forEach { doc ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                }
+                val documents = remember(message.attachmentsJson) {
+                    runCatching {
+                        GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson)
+                    }.getOrDefault(emptyList())
+                }
+                if (documents.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        documents.forEach { doc ->
+                            Surface(
+                                modifier = if (documentStore != null) {
+                                    Modifier.clip(RoundedCornerShape(12.dp)).clickable { previewDocument = doc }
+                                } else Modifier,
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer
-                                        ) {
-                                            Text(
-                                                doc.category.badgeLabel,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
                                         Text(
-                                            doc.displayName,
-                                            modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            formatBytes(doc.sizeBytes),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            doc.category.badgeLabel,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
+                                    Text(
+                                        doc.displayName,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        formatBytes(doc.sizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
                 }
-                if (message.content.isNotBlank()) {
-                    if (!isUser || !compactUserMessages) {
-                        MarkdownMessage(message.content)
-                    } else {
-                        var isExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
-                        var hasVisualOverflow by remember(message.id, message.content) { mutableStateOf(false) }
-                        val canToggle = hasVisualOverflow || shouldOfferCompactUserToggle(message.content)
-                        if (!isExpanded) {
-                            Text(
-                                text = message.content,
-                                maxLines = 8,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                                onTextLayout = { result ->
-                                    if (result.hasVisualOverflow) hasVisualOverflow = true
+            }
+
+            if (message.content.isNotBlank()) {
+                if (!isUser || !compactUserMessages) {
+                    SelectionContainer {
+                        MarkdownMessage(
+                            markdown = message.content,
+                            textColor = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                            secondaryTextColor = if (isUser) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                            } else MaterialTheme.colorScheme.onSurfaceVariant,
+                            highlightQuery = activeHighlightQuery,
+                            onOpenUrl = onOpenUrl
+                        )
+                    }
+                } else {
+                    var isExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+                    var hasVisualOverflow by remember(message.id, message.content) { mutableStateOf(false) }
+                    val canToggle = hasVisualOverflow || shouldOfferCompactUserToggle(message.content)
+                    val isRtl = remember(message.content) { isRtlDominantText(message.content) }
+                    if (!isExpanded) {
+                        SelectionContainer {
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                            ) {
+                                Box {
+                                    Text(
+                                        text = message.content,
+                                        maxLines = 8,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr
+                                        ),
+                                        onTextLayout = { result ->
+                                            if (result.hasVisualOverflow) hasVisualOverflow = true
+                                        }
+                                    )
+                                    if (canToggle) {
+                                        Box(
+                                            Modifier.align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(24.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(
+                                                            Color.Transparent,
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
-                            )
-                        } else {
-                            MarkdownMessage(message.content)
+                            }
                         }
-                        if (canToggle) {
+                    } else {
+                        SelectionContainer {
+                            MarkdownMessage(
+                                markdown = message.content,
+                                textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                secondaryTextColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                highlightQuery = activeHighlightQuery,
+                                onOpenUrl = onOpenUrl
+                            )
+                        }
+                    }
+                    if (canToggle) {
+                        DisableSelection {
                             Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
+                                modifier = Modifier.clip(RoundedCornerShape(50))
                                     .clickable { isExpanded = !isExpanded }
                                     .padding(horizontal = 8.dp, vertical = 3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp
+                                        else Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.primary
@@ -333,21 +460,74 @@ internal fun MessageBubble(
                         }
                     }
                 }
-                if (grounding != null && grounding.sources.isNotEmpty()) {
+            }
+
+            if (grounding != null && grounding.sources.isNotEmpty()) {
+                DisableSelection {
                     GroundingSourcesSection(grounding = grounding, onOpenUrl = onOpenUrl)
                 }
             }
         }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        when {
+            isUser -> Surface(
+                modifier = Modifier.widthIn(max = 310.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp
+                ),
+                border = when {
+                    isActiveSearchMatch -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    isSearchMatch -> BorderStroke(
+                        1.25.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    )
+                    else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                }
+            ) {
+                MessageBody(Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+            isActiveSearchMatch || isSearchMatch -> Surface(
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primary.copy(
+                    alpha = if (isActiveSearchMatch) 0.11f else 0.06f
+                ),
+                border = BorderStroke(
+                    if (isActiveSearchMatch) 1.5.dp else 1.dp,
+                    MaterialTheme.colorScheme.primary.copy(
+                        alpha = if (isActiveSearchMatch) 0.85f else 0.45f
+                    )
+                )
+            ) {
+                MessageBody(Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+            else -> MessageBody(
+                Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+        }
+
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MessageActionIconButton(
-                imageVector = Icons.Filled.ContentCopy,
-                description = "Copy message",
+                imageVector = if (copiedMessage) Icons.Rounded.Check else Icons.Filled.ContentCopy,
+                description = if (copiedMessage) "Copied" else "Copy message",
                 enabled = message.content.isNotBlank(),
-                onClick = { onCopy(message.content) }
+                tintOverride = if (copiedMessage) Color(0xFF34D399) else null,
+                onClick = {
+                    onCopy(message.content)
+                    copiedMessage = true
+                }
             )
             if (isUser) {
                 MessageActionIconButton(
@@ -379,7 +559,8 @@ internal fun MessageBubble(
             )
             if (!isUser) {
                 MessageActionIconButton(
-                    imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop else Icons.Filled.VolumeUp,
+                    imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop
+                        else Icons.Filled.VolumeUp,
                     description = when {
                         isGeneratingSpeech -> "Stop speech generation"
                         isPlayingSpeech -> "Stop reading"
@@ -392,6 +573,23 @@ internal fun MessageBubble(
             }
         }
     }
+
+    previewImage?.let { image ->
+        ImageAttachmentLightboxDialog(
+            image = image,
+            imageStore = imageStore,
+            onDismiss = { previewImage = null }
+        )
+    }
+    previewDocument?.let { doc ->
+        documentStore?.let { store ->
+            DocumentAttachmentPreviewDialog(
+                document = doc,
+                documentStore = store,
+                onDismiss = { previewDocument = null }
+            )
+        }
+    }
 }
 
 @Composable
@@ -402,44 +600,37 @@ internal fun StreamingBubble(
     grounding: GeminiGroundingMetadata? = null,
     onOpenUrl: (String) -> Unit = {}
 ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-        Surface(
-            modifier = Modifier.widthIn(max = 340.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(
-                topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isStreaming) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.8.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Text(
-                        text = when {
-                            isStreaming -> "Gemini is responding..."
-                            isSaved -> "Partial response saved"
-                            else -> "Partial response (not saved)"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isStreaming) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (text.isNotEmpty()) {
-                    MarkdownMessage(text)
-                }
-                if (grounding != null && grounding.sources.isNotEmpty()) {
-                    GroundingSourcesSection(grounding, onOpenUrl)
-                }
+    Column(
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isStreaming) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.8.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = when {
+                    isStreaming -> "Gemini is responding..."
+                    isSaved -> "Partial response saved"
+                    else -> "Partial response (not saved)"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isStreaming) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (text.isNotEmpty()) {
+            MarkdownMessage(text, onOpenUrl = onOpenUrl)
+        }
+        if (grounding != null && grounding.sources.isNotEmpty()) {
+            DisableSelection {
+                GroundingSourcesSection(grounding, onOpenUrl)
             }
         }
     }
@@ -452,6 +643,7 @@ private fun MessageActionIconButton(
     description: String,
     enabled: Boolean = true,
     selected: Boolean = false,
+    tintOverride: Color? = null,
     onClick: () -> Unit
 ) {
     TooltipBox(
@@ -468,7 +660,7 @@ private fun MessageActionIconButton(
                 imageVector = imageVector,
                 contentDescription = description,
                 modifier = Modifier.size(17.dp),
-                tint = if (selected) MaterialTheme.colorScheme.primary
+                tint = tintOverride ?: if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.78f else 0.32f)
             )
         }

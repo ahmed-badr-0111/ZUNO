@@ -2397,7 +2397,9 @@ fun MyAiApp(
                                     onFork = { forkConversationAt(message.id) },
                                     onOpenUrl = openSafeExternalUrl,
                                     isSearchMatch = message.id in inChatMatchIdSet,
-                                    isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId
+                                    isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId,
+                                    documentStore = documentStore,
+                                    highlightQuery = if (inChatSearchOpen) inChatSearchQuery else ""
                                 )
                             }
                             if (streamingText.isNotEmpty() || isSending) {

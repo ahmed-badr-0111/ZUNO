@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -74,7 +75,7 @@ internal fun MarkdownMessage(
                     CompositionLocalProvider(LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                         Text(
                             text = rememberInlineMarkdown(block.text, highlightQuery, onOpenUrl),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp, textDirection = TextDirection.Content),
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp, textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr),
                             color = textColor
                         )
                     }
@@ -90,7 +91,7 @@ internal fun MarkdownMessage(
                     CompositionLocalProvider(LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                         Text(
                             text = rememberInlineMarkdown(block.text, highlightQuery, onOpenUrl),
-                            style = headingStyle.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content),
+                            style = headingStyle.copy(fontWeight = FontWeight.SemiBold, textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr),
                             color = textColor
                         )
                     }
@@ -113,7 +114,7 @@ internal fun MarkdownMessage(
                                 Text(
                                     text = rememberInlineMarkdown(item.text, highlightQuery, onOpenUrl),
                                     modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp, textDirection = TextDirection.Content),
+                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp, textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr),
                                     color = textColor
                                 )
                             }
@@ -175,7 +176,7 @@ private fun MarkdownQuoteBlock(
                 Text(
                     text = rememberInlineMarkdown(text, highlightQuery, onOpenUrl),
                     modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp, textDirection = TextDirection.Content),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp, textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr),
                     color = textColor
                 )
             }
@@ -202,8 +203,9 @@ private fun MarkdownCodeBlock(language: String, code: String, isClosed: Boolean)
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
         ) {
             Column {
-                Surface(color = Color(0xFF0E1828), modifier = Modifier.fillMaxWidth()) {
-                    Column {
+                DisableSelection {
+                    Surface(color = Color(0xFF0E1828), modifier = Modifier.fillMaxWidth()) {
+                        Column {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 11.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +245,8 @@ private fun MarkdownCodeBlock(language: String, code: String, isClosed: Boolean)
                                 )
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        }
                     }
                 }
                 Text(
@@ -260,10 +263,11 @@ private fun MarkdownCodeBlock(language: String, code: String, isClosed: Boolean)
 }
 
 private fun buildHighlightedCode(code: String, language: String): AnnotatedString {
-    val tokens = ChatCodeHighlighter.tokenize(code, language)
+    val rawTokens = ChatCodeHighlighter.tokenize(code, language)
+    val isolated = ChatCodeHighlighter.isolateRtlRunsForLtrDisplay(code, rawTokens)
     return buildAnnotatedString {
-        append(code)
-        tokens.forEach { token ->
+        append(isolated.text)
+        isolated.tokens.forEach { token ->
             val style = when (token.type) {
                 CodeTokenType.KEYWORD -> SpanStyle(color = Color(0xFF63B3FF), fontWeight = FontWeight.Medium)
                 CodeTokenType.STRING -> SpanStyle(color = Color(0xFF6EE7B7))
@@ -300,7 +304,8 @@ private fun MarkdownTable(
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row(
                 modifier = Modifier.height(IntrinsicSize.Min).background(Color(0xFF101B2B)),
-                            ) {
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 headers.forEachIndexed { colIndex, cellText ->
                     MarkdownTableCell(
                         cellText = cellText,
@@ -354,7 +359,7 @@ private fun MarkdownTableCell(
             Text(
                 text = rememberInlineMarkdown(cellText, highlightQuery, onOpenUrl),
                 style = (if (header) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall)
-                    .copy(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal, textDirection = TextDirection.Content),
+                    .copy(fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal, textDirection = if (cellRtl) TextDirection.Rtl else TextDirection.Ltr),
                 color = textColor
             )
         }
