@@ -3,7 +3,6 @@ package com.ahmedbadr.myai
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.drawBehind
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawRoundRect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -53,7 +52,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.layout.LayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 
 @Composable
@@ -300,8 +299,7 @@ private fun MarkdownTable(
         Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Row(
                 modifier = Modifier.height(IntrinsicSize.Min).background(Color(0xFF101B2B)),
-                verticalAlignment = Alignment.Stretch
-            ) {
+                            ) {
                 headers.forEachIndexed { colIndex, cellText ->
                     MarkdownTableCell(
                         cellText = cellText,
@@ -403,7 +401,7 @@ private fun rememberInlineMarkdown(
             appendNodes(parsedNodes)
             val query = highlightQuery.trim()
             if (query.isNotEmpty()) {
-                val content = toString()
+                val content = toAnnotatedString().text
                 var searchFrom = 0
                 while (searchFrom <= content.length - query.length) {
                     val start = content.indexOf(query, searchFrom, ignoreCase = true)
