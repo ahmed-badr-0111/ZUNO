@@ -242,4 +242,54 @@ class SmartApiPoolTest {
         assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(account.id, "chat-model").state)
     }
 
+    @Test
+    fun clearAllCooldownsResetsBlockedAccountsDeduplicatesIdsAndPreservesCounters() {
+        val fixture = Fixture()
+        val rateLimited = fixture.account("rate-limited")
+        val invalidKey = fixture.account("invalid-key")
+        val healthy = fixture.account("healthy")
+
+        fixture.pool.recordSuccess(rateLimited.id, "chat-model")
+        fixture.pool.recordSuccess(rateLimited.id, "chat-model")
+        fixture.pool.recordFailure(rateLimited.id, "chat-model", 429)
+        fixture.pool.recordSuccess(invalidKey.id, "chat-model")
+        fixture.pool.recordFailure(invalidKey.id, "chat-model", 401, isInvalidApiKey = true)
+
+        val rateLimitedBefore = fixture.pool.snapshot(rateLimited.id, "chat-model")
+        val invalidKeyBefore = fixture.pool.snapshot(invalidKey.id, "chat-model")
+
+        assertEquals(
+            2,
+            fixture.pool.clearAllCooldowns(
+                listOf(rateLimited.id, rateLimited.id, invalidKey.id, healthy.id)
+            )
+        )
+
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(rateLimited.id, "chat-model").state)
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(invalidKey.id, "chat-model").state)
+        assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(healthy.id, "chat-model").state)
+        val rateLimitedAfter = fixture.pool.snapshot(rateLimited.id, "chat-model")
+        val invalidKeyAfter = fixture.pool.snapshot(invalidKey.id, "chat-model")
+        assertEquals(rateLimitedBefore.successes, rateLimitedAfter.successes)
+        assertEquals(rateLimitedBefore.failures, rateLimitedAfter.failures)
+        assertEquals(invalidKeyBefore.successes, invalidKeyAfter.successes)
+        assertEquals(invalidKeyBefore.failures, invalidKeyAfter.failures)
+        assertEquals(2, rateLimitedAfter.successes)
+        assertEquals(1, rateLimitedAfter.failures)
+        assertEquals(1, invalidKeyAfter.successes)
+        assertEquals(1, invalidKeyAfter.failures)
+    }
+
+    @Test
+    fun clearAllCooldownsReturnsZeroWhenNoAccountsHaveBlocks() {
+        val fixture = Fixture()
+        val accounts = listOf(fixture.account("healthy-a"), fixture.account("healthy-b"))
+        accounts.forEach { fixture.pool.recordSuccess(it.id, "chat-model") }
+
+        assertEquals(0, fixture.pool.clearAllCooldowns(accounts.map { it.id }))
+        accounts.forEach {
+            assertEquals(ApiPoolAccountStatus.READY, fixture.pool.snapshot(it.id, "chat-model").state)
+        }
+    }
+
 }
