@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.setContent
@@ -11,8 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+internal class IncomingShareViewModel : ViewModel() {
+    var pendingSharePayload by mutableStateOf<IncomingSharePayload?>(null)
+}
+
 class MainActivity : ComponentActivity() {
-    private var pendingSharePayload by mutableStateOf<IncomingSharePayload?>(null)
+    private val shareViewModel: IncomingShareViewModel by lazy {
+        ViewModelProvider(this)[IncomingShareViewModel::class.java]
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,9 +34,11 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         setContent {
             MyAiApp(
-                incomingShare = pendingSharePayload,
+                incomingShare = shareViewModel.pendingSharePayload,
                 onConsumeIncomingShare = { consumedId ->
-                    if (pendingSharePayload?.id == consumedId) pendingSharePayload = null
+                    if (shareViewModel.pendingSharePayload?.id == consumedId) {
+                        shareViewModel.pendingSharePayload = null
+                    }
                 }
             )
         }
@@ -48,7 +58,7 @@ class MainActivity : ComponentActivity() {
         }
         val payload = extractIncomingShare(intent, contentResolver)
         if (payload != null) {
-            pendingSharePayload = payload
+            shareViewModel.pendingSharePayload = payload
             intent.action = Intent.ACTION_MAIN
         }
     }
