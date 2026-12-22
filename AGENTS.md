@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (66 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (67 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -61,6 +61,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ChatMarkdownRenderer.kt` — Renders parsed Markdown blocks in chat messages.
 - `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.
 - `ChatMessageComponents.kt` — Message bubbles, streaming UI, thumbnails, actions, and message-list helpers.
+- `ChatScrollPolicy.kt` — Pure JVM policy helpers for smart auto-scroll, welcome/streaming indexing, jump-to-bottom visibility, and streaming Markdown throttle cadence.
 - `ChatScreenUi.kt` — Chat screen chrome, status/welcome cards, retry actions, and composer.
 - `GenerationViewModel.kt` — Message-generation jobs, streaming lifecycle, cancellation, and partial-response handling.
 - `MainActivity.kt` — Android activity entry point and Compose host.

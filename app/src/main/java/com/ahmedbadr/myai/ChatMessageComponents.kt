@@ -1,5 +1,21 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.runtime.snapshotFlow
+
+import androidx.compose.runtime.rememberUpdatedState
+
+import androidx.compose.foundation.shape.CircleShape
+
+import androidx.compose.animation.core.tween
+
+import androidx.compose.animation.core.rememberInfiniteTransition
+
+import androidx.compose.animation.core.infiniteRepeatable
+
+import androidx.compose.animation.core.animateFloat
+
+import androidx.compose.animation.core.RepeatMode
+
 import kotlinx.coroutines.delay
 
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
@@ -600,6 +616,33 @@ internal fun StreamingBubble(
     grounding: GeminiGroundingMetadata? = null,
     onOpenUrl: (String) -> Unit = {}
 ) {
+    val latestText by rememberUpdatedState(text)
+    var renderedText by remember { mutableStateOf(text) }
+
+    LaunchedEffect(isStreaming) {
+        if (!isStreaming) {
+            renderedText = latestText
+            return@LaunchedEffect
+        }
+        var lastEmitAtMs = 0L
+        snapshotFlow { latestText }.collect { incoming ->
+            if (incoming.isEmpty()) {
+                renderedText = ""
+                lastEmitAtMs = 0L
+            } else {
+                val throttleMs = streamingMarkdownThrottleMillis(incoming.length)
+                val now = android.os.SystemClock.uptimeMillis()
+                val waitMs = throttleMs - (now - lastEmitAtMs)
+                if (waitMs > 0L) delay(waitMs)
+                renderedText = latestText
+                lastEmitAtMs = android.os.SystemClock.uptimeMillis()
+            }
+        }
+    }
+    LaunchedEffect(text, isStreaming) {
+        if (!isStreaming) renderedText = text
+    }
+
     Column(
         modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -625,8 +668,29 @@ internal fun StreamingBubble(
                     else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (text.isNotEmpty()) {
-            MarkdownMessage(text, onOpenUrl = onOpenUrl)
+        if (renderedText.isNotEmpty()) {
+            MarkdownMessage(renderedText, onOpenUrl = onOpenUrl)
+            if (isStreaming) {
+                val pulseTransition = rememberInfiniteTransition(label = "streaming-pulse")
+                val pulseAlpha by pulseTransition.animateFloat(
+                    initialValue = 0.28f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 650),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "streaming-pulse-alpha"
+                )
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = if (isRtlDominantText(renderedText)) Alignment.CenterEnd else Alignment.CenterStart
+                ) {
+                    Box(
+                        modifier = Modifier.size(8.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha))
+                    )
+                }
+            }
         }
         if (grounding != null && grounding.sources.isNotEmpty()) {
             DisableSelection {
