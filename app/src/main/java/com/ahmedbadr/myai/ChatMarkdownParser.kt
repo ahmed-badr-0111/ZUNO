@@ -203,10 +203,10 @@ internal fun isRtlDominantText(text: String): Boolean {
         offset += Character.charCount(codePoint)
         if (Character.isWhitespace(codePoint) || Character.isDigit(codePoint) ||
             Character.getType(codePoint) in setOf(
-                Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION,
-                Character.START_PUNCTUATION, Character.END_PUNCTUATION,
-                Character.OTHER_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION,
-                Character.FINAL_QUOTE_PUNCTUATION
+                Character.CONNECTOR_PUNCTUATION.toInt(), Character.DASH_PUNCTUATION.toInt(),
+                Character.START_PUNCTUATION.toInt(), Character.END_PUNCTUATION.toInt(),
+                Character.OTHER_PUNCTUATION.toInt(), Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+                Character.FINAL_QUOTE_PUNCTUATION.toInt()
             ) || codePoint.toChar() in charArrayOf('*', '_', '~', '#', '>', '[', ']', '(', ')', '`')
         ) continue
         return when (Character.getDirectionality(codePoint)) {
