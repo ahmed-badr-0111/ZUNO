@@ -234,6 +234,12 @@ class SmartApiPool internal constructor(
         }
     }
 
+    fun clearAllCooldowns(accountIds: Collection<String>): Int {
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            return accountIds.distinct().count { accountId -> clearCooldowns(accountId) }
+        }
+    }
+
     fun status(accountId: String, modelId: String): String =
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
             statusState(accountId, modelId).second
