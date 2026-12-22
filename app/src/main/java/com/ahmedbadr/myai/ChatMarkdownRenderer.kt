@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +44,8 @@ import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -318,7 +319,7 @@ private fun MarkdownTable(
                     modifier = Modifier.height(IntrinsicSize.Min).background(
                         if (rowIndex % 2 == 0) Color(0xFF080D16) else Color(0xFF0C1422)
                     ),
-                    verticalAlignment = Alignment.Stretch
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     headers.indices.forEach { colIndex ->
                         MarkdownTableCell(
