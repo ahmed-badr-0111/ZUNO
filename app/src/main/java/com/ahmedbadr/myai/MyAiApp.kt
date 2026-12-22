@@ -1,5 +1,45 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+
+import androidx.compose.ui.platform.LocalDensity
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.ui.Alignment
+
+import androidx.compose.runtime.derivedStateOf
+
+import androidx.compose.material3.Surface
+
+import androidx.compose.material3.Icon
+
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+
+import androidx.compose.material.icons.Icons
+
+import androidx.compose.foundation.shape.CircleShape
+
+import androidx.compose.foundation.layout.PaddingValues
+
+import androidx.compose.foundation.layout.Box
+
+import androidx.compose.foundation.gestures.scrollBy
+
+import androidx.compose.foundation.gestures.animateScrollBy
+
+import androidx.compose.foundation.BorderStroke
+
+import androidx.compose.animation.scaleOut
+
+import androidx.compose.animation.scaleIn
+
+import androidx.compose.animation.fadeOut
+
+import androidx.compose.animation.fadeIn
+
+import androidx.compose.animation.AnimatedVisibility
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.Manifest
@@ -2327,103 +2367,216 @@ fun MyAiApp(
                             InterruptedResponseCard(enabled = selectedAccountId != null && !isSending, onRetry = { retryInterruptedMessage(interrupted) })
                         }
 
+                        val showWelcome = shouldShowWelcomeEmptyState(
+                            messages.size, selectedConversationId, streamingText, isSending
+                        )
+                        val showStreaming = streamingText.isNotEmpty() || isSending
+                        val totalChatItems = chatTotalLazyItemCount(messages.size, showWelcome, showStreaming)
+                        val bottomChatItemIndex = resolveChatBottomItemIndex(
+                            messages.size, showWelcome, showStreaming
+                        )
+                        val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+                        var autoFollowStreaming by remember(selectedConversationId) {
+                            mutableStateOf(true)
+                        }
+                        val jumpOverflowThresholdPx = with(LocalDensity.current) { 56.dp.roundToPx() }
+                        val showJumpToBottom by remember(totalChatItems, jumpOverflowThresholdPx) {
+                            derivedStateOf {
+                                val info = listState.layoutInfo
+                                val lastVisible = info.visibleItemsInfo.lastOrNull()
+                                val overflowPx = if (lastVisible != null) {
+                                    (lastVisible.offset + lastVisible.size - info.viewportEndOffset +
+                                        info.afterContentPadding).coerceAtLeast(0)
+                                } else 0
+                                shouldShowJumpToBottomButton(
+                                    totalItemCount = totalChatItems,
+                                    canScrollForward = listState.canScrollForward,
+                                    lastVisibleItemIndex = lastVisible?.index,
+                                    lastItemOverflowPx = overflowPx,
+                                    minOverflowPx = jumpOverflowThresholdPx
+                                )
+                            }
+                        }
+                        LaunchedEffect(isSending) {
+                            if (isSending) autoFollowStreaming = true
+                        }
+                        LaunchedEffect(listState) {
+                            snapshotFlow {
+                                Triple(isUserDragging, listState.isScrollInProgress, showJumpToBottom)
+                            }.distinctUntilChanged().collect { (dragging, scrolling, awayFromBottom) ->
+                                if (dragging) {
+                                    autoFollowStreaming = false
+                                } else if (!scrolling && !awayFromBottom) {
+                                    autoFollowStreaming = true
+                                }
+                            }
+                        }
+
                         val previousUserMessages = remember(messages) {
                             previousUserMessagesByMessageId(messages)
                         }
-                        LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            state = listState,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (messages.isEmpty() && selectedConversationId == null && streamingText.isEmpty()) {
-                                item(key = "zuno-welcome") {
-                                    ChatWelcomeEmptyState(modifier = Modifier.fillParentMaxSize())
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                state = listState,
+                                contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (showWelcome) {
+                                    item(key = "zuno-welcome", contentType = "welcome") {
+                                        ChatWelcomeEmptyState(modifier = Modifier.fillParentMaxSize())
+                                    }
+                                }
+                                itemsIndexed(
+                                    messages,
+                                    key = { _, item -> item.id },
+                                    contentType = { _, item ->
+                                        if (item.role == "user") "user-message" else "assistant-message"
+                                    }
+                                ) { index, message ->
+                                    val previousUserMessage = previousUserMessages[message.id]
+                                    MessageBubble(
+                                        message = message,
+                                        imageStore = imageStore,
+                                        canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
+                                        isGeneratingSpeech = ttsLoadingMessageId == message.id,
+                                        isPlayingSpeech = ttsPlayingMessageId == message.id,
+                                        canEdit = message.role == "user" && !isSending && selectedAccountId != null &&
+                                            !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                                        canRegenerate = message.role != "user" && previousUserMessage != null &&
+                                            !isSending && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
+                                            liveVoiceSession == null && !isLiveVoiceConnecting,
+                                        onCopy = { copiedText ->
+                                            clipboardManager.setText(AnnotatedString(copiedText))
+                                            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onEdit = {
+                                            val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                            val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                            scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                                            val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
+                                            val originalDocuments = message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
+                                            editingMessageId = message.id
+                                            draft = message.content
+                                            selectedImages = originalImages
+                                            selectedDocuments = originalDocuments
+                                            editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
+                                            editingOriginalDocumentNames = originalDocuments.map { it.fileName }.toSet()
+                                        },
+                                        onRegenerate = { previousUserMessage?.let(::startRegenerating) },
+                                        onShare = { sharedText ->
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, sharedText)
+                                            }
+                                            context.startActivity(Intent.createChooser(sendIntent, "Share message"))
+                                        },
+                                        onReadAloud = {
+                                            pendingTtsMessage = message
+                                            ttsError = null
+                                            if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
+                                        },
+                                        onStopSpeech = {
+                                            ttsJob?.cancel()
+                                            ttsJob = null
+                                            ttsPlayer.stop()
+                                            ttsLoadingMessageId = null
+                                            ttsPlayingMessageId = null
+                                        },
+                                        compactUserMessages = compactUserMessages,
+                                        canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
+                                            !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
+                                            !isLiveVoiceConnecting,
+                                        onFork = { forkConversationAt(message.id) },
+                                        onOpenUrl = openSafeExternalUrl,
+                                        isSearchMatch = message.id in inChatMatchIdSet,
+                                        isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId,
+                                        documentStore = documentStore,
+                                        highlightQuery = if (inChatSearchOpen) inChatSearchQuery else ""
+                                    )
+                                }
+    
+                                }
+                                if (showStreaming) {
+                                    item(key = "streaming-response", contentType = "streaming-response") {
+                                        StreamingBubble(
+                                            text = streamingText,
+                                            isStreaming = isSending,
+                                            isSaved = partialSaved,
+                                            grounding = generationOwner.streamingGrounding.value,
+                                            onOpenUrl = openSafeExternalUrl
+                                        )
+                                    }
                                 }
                             }
-                            itemsIndexed(messages, key = { _, item -> item.id }) { index, message ->
-                                val previousUserMessage = previousUserMessages[message.id]
-                                MessageBubble(
-                                    message = message,
-                                    imageStore = imageStore,
-                                    canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
-                                    isGeneratingSpeech = ttsLoadingMessageId == message.id,
-                                    isPlayingSpeech = ttsPlayingMessageId == message.id,
-                                    canEdit = message.role == "user" && !isSending && selectedAccountId != null &&
-                                        !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    canRegenerate = message.role != "user" && previousUserMessage != null &&
-                                        !isSending && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
-                                        liveVoiceSession == null && !isLiveVoiceConnecting,
-                                    onCopy = { copiedText ->
-                                        clipboardManager.setText(AnnotatedString(copiedText))
-                                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onEdit = {
-                                        val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
-                                        val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
-                                        scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
-                                        val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
-                                        val originalDocuments = message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
-                                        editingMessageId = message.id
-                                        draft = message.content
-                                        selectedImages = originalImages
-                                        selectedDocuments = originalDocuments
-                                        editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
-                                        editingOriginalDocumentNames = originalDocuments.map { it.fileName }.toSet()
-                                    },
-                                    onRegenerate = { previousUserMessage?.let(::startRegenerating) },
-                                    onShare = { sharedText ->
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, sharedText)
+                            AnimatedVisibility(
+                                visible = showJumpToBottom && !showWelcome,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                                exit = fadeOut() + scaleOut(targetScale = 0.85f)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        autoFollowStreaming = true
+                                        bottomChatItemIndex?.let { idx ->
+                                            scope.launch {
+                                                scrollChatToBottom(listState, idx, animate = true)
+                                            }
                                         }
-                                        context.startActivity(Intent.createChooser(sendIntent, "Share message"))
                                     },
-                                    onReadAloud = {
-                                        pendingTtsMessage = message
-                                        ttsError = null
-                                        if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
-                                    },
-                                    onStopSpeech = {
-                                        ttsJob?.cancel()
-                                        ttsJob = null
-                                        ttsPlayer.stop()
-                                        ttsLoadingMessageId = null
-                                        ttsPlayingMessageId = null
-                                    },
-                                    compactUserMessages = compactUserMessages,
-                                    canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
-                                        !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
-                                        !isLiveVoiceConnecting,
-                                    onFork = { forkConversationAt(message.id) },
-                                    onOpenUrl = openSafeExternalUrl,
-                                    isSearchMatch = message.id in inChatMatchIdSet,
-                                    isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId,
-                                    documentStore = documentStore,
-                                    highlightQuery = if (inChatSearchOpen) inChatSearchQuery else ""
-                                )
-                            }
-                            if (streamingText.isNotEmpty() || isSending) {
-                                item(key = "streaming-response") {
-                                    StreamingBubble(
-                                        text = streamingText,
-                                        isStreaming = isSending,
-                                        isSaved = partialSaved,
-                                        grounding = generationOwner.streamingGrounding.value,
-                                        onOpenUrl = openSafeExternalUrl
-                                    )
+                                    shape = CircleShape,
+                                    color = Color(0xEE101B2B),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
+                                    ),
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Jump to latest message",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                        LaunchedEffect(messages.size, streamingText.isNotEmpty() || isSending) {
-                            if (streamingText.isNotEmpty() || isSending) {
+                        LaunchedEffect(
+                            showStreaming,
+                            autoFollowStreaming,
+                            inChatSearchOpen,
+                            pendingJumpMessageId != null,
+                            highlightedMessageId != null,
+                            bottomChatItemIndex
+                        ) {
+                            if (shouldAutoFollowStreaming(
+                                    isStreamingOrSending = showStreaming,
+                                    autoFollowEnabled = autoFollowStreaming,
+                                    inChatSearchOpen = inChatSearchOpen,
+                                    hasPendingJump = pendingJumpMessageId != null,
+                                    hasHighlightedMessage = highlightedMessageId != null
+                                ) && bottomChatItemIndex != null
+                            ) {
                                 snapshotFlow { streamingText.length }
                                     .distinctUntilChanged()
                                     .collect {
-                                        delay(120)
-                                        listState.scrollToItem(messages.size)
+                                        delay(80)
+                                        if (autoFollowStreaming && !isUserDragging) {
+                                            scrollChatToBottom(listState, bottomChatItemIndex, animate = false)
+                                        }
                                     }
-                            } else if (messages.isNotEmpty() && pendingJumpMessageId == null && !inChatSearchOpen && highlightedMessageId == null) {
-                                listState.animateScrollToItem(messages.lastIndex)
+                            }
+                        }
+                        LaunchedEffect(selectedConversationId, messages.size, showStreaming) {
+                            if (!showStreaming && messages.isNotEmpty() && autoFollowStreaming &&
+                                pendingJumpMessageId == null && !inChatSearchOpen && highlightedMessageId == null
+                            ) {
+                                bottomChatItemIndex?.let {
+                                    scrollChatToBottom(listState, it, animate = true)
+                                }
                             }
                         }
 
@@ -2954,6 +3107,39 @@ fun MyAiApp(
             }
         )
     }
+        }
+    }
+}
+
+private suspend fun scrollChatToBottom(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    bottomIndex: Int,
+    animate: Boolean
+) {
+    val info = listState.layoutInfo
+    val lastVisible = info.visibleItemsInfo.lastOrNull()
+    if (lastVisible != null && lastVisible.index == bottomIndex) {
+        val remainingPx = (
+            lastVisible.offset + lastVisible.size - info.viewportEndOffset + info.afterContentPadding
+        ).coerceAtLeast(0)
+        if (remainingPx > 0) {
+            if (animate) listState.animateScrollBy(remainingPx.toFloat())
+            else listState.scrollBy(remainingPx.toFloat())
+        }
+    } else {
+        if (animate) listState.animateScrollToItem(bottomIndex)
+        else listState.scrollToItem(bottomIndex)
+        val updatedInfo = listState.layoutInfo
+        val updatedLast = updatedInfo.visibleItemsInfo.lastOrNull()
+        if (updatedLast != null && updatedLast.index == bottomIndex) {
+            val remainingPx = (
+                updatedLast.offset + updatedLast.size - updatedInfo.viewportEndOffset +
+                    updatedInfo.afterContentPadding
+            ).coerceAtLeast(0)
+            if (remainingPx > 0) {
+                if (animate) listState.animateScrollBy(remainingPx.toFloat())
+                else listState.scrollBy(remainingPx.toFloat())
+            }
         }
     }
 }
