@@ -94,4 +94,127 @@ class PoolHealthUiStateTest {
         assertTrue(summary.hasTokenUsageData)
         assertFalse(aggregatePoolUsage(snapshots.drop(1)).hasTokenUsageData)
     }
+    private fun account(
+        id: String,
+        severity: PoolAccountSeverity,
+        hasActiveCooldown: Boolean = false
+    ) = PoolAccountHealthUi(
+        accountId = id,
+        accountLabel = "Account $id",
+        projectLabel = "Project $id",
+        isDefault = false,
+        hasActiveCooldown = hasActiveCooldown,
+        rows = emptyList(),
+        severity = severity
+    )
+
+    private fun row(
+        state: ApiPoolAccountStatus,
+        blockedUntil: Long = 0L
+    ) = PoolModelHealthRow(
+        modelLabel = "Model",
+        modelId = "model",
+        health = ApiPoolAccountSnapshot(
+            status = "status",
+            successes = 0,
+            failures = 0,
+            lastHttpStatus = 0,
+            blockedUntil = blockedUntil,
+            state = state
+        ),
+        usage = ModelUsageSnapshot(
+            requestsLastMinute = 0,
+            requestsToday = 0,
+            tokensLastMinute = 0L,
+            tokensToday = 0L,
+            hasTokenUsageData = false
+        )
+    )
+
+    @Test
+    fun classifyPoolAccountSeverityPrioritizesErrorOverCooldownAndReady() {
+        assertEquals(
+            PoolAccountSeverity.ERROR,
+            classifyPoolAccountSeverity(
+                listOf(row(ApiPoolAccountStatus.READY), row(ApiPoolAccountStatus.RATE_LIMITED),
+                    row(ApiPoolAccountStatus.INVALID_KEY)),
+                1_000L
+            )
+        )
+        assertEquals(
+            PoolAccountSeverity.ERROR,
+            classifyPoolAccountSeverity(
+                listOf(row(ApiPoolAccountStatus.COOLING_DOWN), row(ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED)),
+                1_000L
+            )
+        )
+        assertEquals(
+            PoolAccountSeverity.COOLDOWN,
+            classifyPoolAccountSeverity(
+                listOf(row(ApiPoolAccountStatus.READY), row(ApiPoolAccountStatus.COOLING_DOWN)),
+                1_000L
+            )
+        )
+        assertEquals(
+            PoolAccountSeverity.READY,
+            classifyPoolAccountSeverity(listOf(row(ApiPoolAccountStatus.READY)), 1_000L)
+        )
+    }
+
+    @Test
+    fun classifyPoolAccountSeverityTreatsFutureBlockedUntilAsCooldown() {
+        assertEquals(
+            PoolAccountSeverity.COOLDOWN,
+            classifyPoolAccountSeverity(listOf(row(ApiPoolAccountStatus.READY, 1_001L)), 1_000L)
+        )
+        assertEquals(
+            PoolAccountSeverity.READY,
+            classifyPoolAccountSeverity(listOf(row(ApiPoolAccountStatus.READY, 1_000L)), 1_000L)
+        )
+        assertEquals(
+            PoolAccountSeverity.READY,
+            classifyPoolAccountSeverity(listOf(row(ApiPoolAccountStatus.READY, 999L)), 1_000L)
+        )
+    }
+
+    @Test
+    fun summarizePoolHealthCountsTotalReadyCooldownErrorAndResettableAccounts() {
+        val accounts = listOf(
+            account("ready", PoolAccountSeverity.READY),
+            account("rate-limited", PoolAccountSeverity.COOLDOWN, hasActiveCooldown = true),
+            account("invalid-key", PoolAccountSeverity.ERROR, hasActiveCooldown = true),
+            account("daily-quota", PoolAccountSeverity.ERROR, hasActiveCooldown = true)
+        )
+
+        assertEquals(
+            PoolHealthOverview(
+                totalAccounts = 4,
+                readyAccounts = 1,
+                cooldownAccounts = 1,
+                errorAccounts = 2,
+                resettableAccounts = 3
+            ),
+            summarizePoolHealth(accounts)
+        )
+    }
+
+    @Test
+    fun filterPoolHealthAccountsSeparatesAllIssuesOnlyAndReadyOnly() {
+        val ready = account("ready", PoolAccountSeverity.READY)
+        val readyWithCooldownFlag = account("ready-flagged", PoolAccountSeverity.READY, hasActiveCooldown = true)
+        val cooldown = account("cooldown", PoolAccountSeverity.COOLDOWN, hasActiveCooldown = true)
+        val error = account("error", PoolAccountSeverity.ERROR, hasActiveCooldown = true)
+        val accounts = listOf(ready, readyWithCooldownFlag, cooldown, error)
+
+        assertEquals(accounts, filterPoolHealthAccounts(accounts, PoolHealthFilter.ALL))
+        assertEquals(
+            listOf(readyWithCooldownFlag, cooldown, error),
+            filterPoolHealthAccounts(accounts, PoolHealthFilter.ISSUES_ONLY)
+        )
+        assertEquals(
+            listOf(ready),
+            filterPoolHealthAccounts(accounts, PoolHealthFilter.READY_ONLY)
+        )
+    }
+
 }
