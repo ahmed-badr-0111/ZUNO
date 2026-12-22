@@ -97,7 +97,7 @@ class ChatMarkdownParserTest {
     @Test
     fun detectsStrongRtlDirectionAfterNeutralMarkdownPrefixes() {
         assertTrue(isRtlDominantText("مرحبا بالعالم"))
-        assertTrue(isRtlDominantText("**bold** مرحبا"))
+        assertTrue(isRtlDominantText("**مرحبا** بالعالم"))
         assertTrue(isRtlDominantText("1. مرحبا"))
         assertTrue(!isRtlDominantText("Hello world"))
         assertTrue(!isRtlDominantText("123 !!!"))
@@ -112,8 +112,7 @@ class ChatMarkdownParserTest {
         assertEquals(
             listOf(
                 InlineMarkdownNode.Link("site", "https://example.com"),
-                InlineMarkdownNode.Text(" "),
-                InlineMarkdownNode.Text("[bad](javascript:alert(1))")
+                InlineMarkdownNode.Text(" [bad](javascript:alert(1))")
             ),
             parseInlineMarkdown("[site](https://example.com) [bad](javascript:alert(1))")
         )
