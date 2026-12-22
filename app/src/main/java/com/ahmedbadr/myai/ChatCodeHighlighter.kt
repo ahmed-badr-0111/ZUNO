@@ -86,7 +86,7 @@ internal object ChatCodeHighlighter {
                 val delimiter = if (triple) code.substring(i, i + 3) else quote.toString()
                 i += delimiter.length
                 while (i < n) {
-                    if (code[i] == '\\\\') {
+                    if (code[i] == '\\') {
                         i = (i + 2).coerceAtMost(n)
                     } else if (code.startsWith(delimiter, i)) {
                         i += delimiter.length
@@ -120,7 +120,7 @@ internal object ChatCodeHighlighter {
                                 val q = code[i++]
                                 val valueStart = i - 1
                                 while (i < n && code[i] != q) {
-                                    if (code[i] == '\\\\' && i + 1 < n) i += 2 else i++
+                                    if (code[i] == '\\' && i + 1 < n) i += 2 else i++
                                 }
                                 if (i < n) i++
                                 emit(valueStart, i, CodeTokenType.STRING)
