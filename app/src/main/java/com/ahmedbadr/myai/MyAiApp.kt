@@ -2495,8 +2495,6 @@ fun MyAiApp(
                                         highlightQuery = if (inChatSearchOpen) inChatSearchQuery else ""
                                     )
                                 }
-    
-                                }
                                 if (showStreaming) {
                                     item(key = "streaming-response", contentType = "streaming-response") {
                                         StreamingBubble(
