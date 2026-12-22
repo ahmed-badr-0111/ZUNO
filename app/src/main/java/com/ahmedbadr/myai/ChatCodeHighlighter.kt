@@ -4,8 +4,84 @@ internal enum class CodeTokenType { KEYWORD, STRING, COMMENT, NUMBER, TYPE_OR_AN
 
 internal data class CodeTokenSpan(val start: Int, val end: Int, val type: CodeTokenType)
 
+internal data class IsolatedCodeDisplay(val text: String, val tokens: List<CodeTokenSpan>)
+
 internal object ChatCodeHighlighter {
     const val MAX_HIGHLIGHT_LENGTH = 24_000
+
+    fun isolateRtlRunsForLtrDisplay(
+        code: String,
+        tokens: List<CodeTokenSpan>
+    ): IsolatedCodeDisplay {
+        fun isStrongRtl(codePoint: Int): Boolean =
+            Character.getDirectionality(codePoint) == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+                Character.getDirectionality(codePoint) == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+
+        var scan = 0
+        var hasRtl = false
+        while (scan < code.length) {
+            val cp = code.codePointAt(scan)
+            if (isStrongRtl(cp)) {
+                hasRtl = true
+                break
+            }
+            scan += Character.charCount(cp)
+        }
+        if (code.isEmpty() || !hasRtl) return IsolatedCodeDisplay(code, tokens)
+
+        val sb = StringBuilder(code.length + 16)
+        val indexMap = IntArray(code.length + 1)
+        fun isCombiningMark(cp: Int) = Character.getType(cp) == Character.NON_SPACING_MARK.toInt()
+        fun isRunSeparator(c: Char) = c == ' ' || c == '_'
+        fun canContinueRun(cp: Int) = isStrongRtl(cp) || isCombiningMark(cp)
+
+        var offset = 0
+        while (offset < code.length) {
+            val cp = code.codePointAt(offset)
+            val charCount = Character.charCount(cp)
+            if (!isStrongRtl(cp)) {
+                for (i in 0 until charCount) indexMap[offset + i] = sb.length + i
+                sb.append(code, offset, offset + charCount)
+                offset += charCount
+                indexMap[offset] = sb.length
+                continue
+            }
+
+            val runStart = offset
+            var runEnd = offset + charCount
+            while (runEnd < code.length) {
+                val next = code.codePointAt(runEnd)
+                if (next == '\n'.code || next == '\r'.code) break
+                if (canContinueRun(next)) {
+                    runEnd += Character.charCount(next)
+                    continue
+                }
+                if (next <= Char.MAX_VALUE.code && isRunSeparator(next.toChar())) {
+                    var lookAhead = runEnd
+                    while (lookAhead < code.length && isRunSeparator(code[lookAhead])) lookAhead++
+                    if (lookAhead < code.length && isStrongRtl(code.codePointAt(lookAhead))) {
+                        runEnd = lookAhead
+                        continue
+                    }
+                }
+                break
+            }
+
+            sb.append('\u2067')
+            for (i in runStart until runEnd) {
+                indexMap[i] = sb.length + (i - runStart)
+            }
+            sb.append(code, runStart, runEnd)
+            indexMap[runEnd] = sb.length
+            sb.append('\u2069')
+            offset = runEnd
+        }
+        indexMap[code.length] = sb.length
+        val remapped = tokens.map { token ->
+            CodeTokenSpan(indexMap[token.start], indexMap[token.end], token.type)
+        }
+        return IsolatedCodeDisplay(sb.toString(), remapped)
+    }
 
     private enum class Profile {
         KOTLIN_JAVA, PYTHON, JS_TS, JSON, SQL, BASH, XML_HTML, GENERIC
