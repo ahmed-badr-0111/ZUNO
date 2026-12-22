@@ -34,7 +34,7 @@ class ChatScrollPolicyTest {
     @Test
     fun negativeMessageCountIsClampedWhenCalculatingTotalItems() {
         assertEquals(2, chatTotalLazyItemCount(-3, showWelcome = true, showStreaming = true))
-        assertEquals(1, resolveChatBottomItemIndex(-3, showWelcome = true, showStreaming = false))
+        assertEquals(0, resolveChatBottomItemIndex(-3, showWelcome = true, showStreaming = false))
     }
 
     @Test
