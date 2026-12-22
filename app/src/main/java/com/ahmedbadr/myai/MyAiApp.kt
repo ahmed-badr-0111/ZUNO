@@ -149,6 +149,7 @@ import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
@@ -252,22 +253,36 @@ fun MyAiApp(
 
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
     var selectedConversationId by generationOwner.selectedConversationId
-    var selectedAccountId by remember(conversationPreferences) {
+    var persistedSelectedAccountId by remember(conversationPreferences) {
         mutableStateOf(conversationPreferences.getString("selected_account_id", null))
     }
-    LaunchedEffect(loadedAccounts) {
-        val currentAccounts = loadedAccounts ?: return@LaunchedEffect
-        if (selectedAccountId == null || currentAccounts.none { it.id == selectedAccountId }) {
-            selectedAccountId = currentAccounts.firstOrNull { it.isDefault }?.id
-                ?: currentAccounts.firstOrNull()?.id
-        }
+    var selectedAccountId by remember(conversationPreferences) {
+        mutableStateOf(persistedSelectedAccountId)
     }
-    LaunchedEffect(loadedAccounts, selectedAccountId) {
-        if (loadedAccounts == null) return@LaunchedEffect
-        if (selectedAccountId != null) {
-            conversationPreferences.edit().putString("selected_account_id", selectedAccountId).apply()
-        } else {
-            conversationPreferences.edit().remove("selected_account_id").apply()
+    val accountHydration = resolveAccountHydrationUiState(
+        persistedAccountId = persistedSelectedAccountId,
+        loadedAccountIds = loadedAccounts?.map { it.id },
+        defaultAccountId = loadedAccounts?.firstOrNull { it.isDefault }?.id,
+        currentSelectedAccountId = selectedAccountId
+    )
+    LaunchedEffect(
+        accountHydration.isHydrated,
+        accountHydration.effectiveSelectedAccountId,
+        accountHydration.shouldPersistSelectedAccountId
+    ) {
+        if (!accountHydration.isHydrated) return@LaunchedEffect
+        if (selectedAccountId != accountHydration.effectiveSelectedAccountId) {
+            selectedAccountId = accountHydration.effectiveSelectedAccountId
+        }
+        if (accountHydration.shouldPersistSelectedAccountId) {
+            if (accountHydration.effectiveSelectedAccountId != null) {
+                conversationPreferences.edit()
+                    .putString("selected_account_id", accountHydration.effectiveSelectedAccountId)
+                    .apply()
+            } else {
+                conversationPreferences.edit().remove("selected_account_id").apply()
+            }
+            persistedSelectedAccountId = accountHydration.effectiveSelectedAccountId
         }
     }
     var smartApiPoolEnabled by remember(smartApiPool) { mutableStateOf(smartApiPool.isEnabled) }
@@ -323,9 +338,9 @@ fun MyAiApp(
     val generationErrorIsWarning by generationOwner.errorIsWarning
     var errorText by remember { mutableStateOf<String?>(null) }
     var modelSettingsErrorText by remember { mutableStateOf<String?>(null) }
-    var editingMessageId by remember { mutableStateOf<String?>(null) }
-    var editingOriginalImageNames by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var editingOriginalDocumentNames by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editingMessageId by generationOwner.editingMessageId
+    var editingOriginalImageNames by generationOwner.editingOriginalImageNames
+    var editingOriginalDocumentNames by generationOwner.editingOriginalDocumentNames
     var addAccountDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var updateApiKeyDialogState by remember { mutableStateOf(SettingsDialogState()) }
     var apiKeyUpdateAccountId by remember { mutableStateOf<String?>(null) }
@@ -344,6 +359,28 @@ fun MyAiApp(
     var inChatSearchOpen by rememberSaveable { mutableStateOf(false) }
     var inChatSearchQuery by rememberSaveable { mutableStateOf("") }
     var activeSearchMatchIndex by remember { mutableStateOf(0) }
+    var savedDraftWasEditing by rememberSaveable { mutableStateOf(false) }
+    var hasReconciledProcessDeath by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val reconciliation = resolveProcessDeathReconciliation(
+            selectedConversationId = selectedConversationId,
+            editingMessageId = editingMessageId,
+            savedDraftWasEditing = savedDraftWasEditing,
+            inChatSearchOpen = inChatSearchOpen,
+            inChatSearchQuery = inChatSearchQuery
+        )
+        if (reconciliation.shouldClearDraft) draft = ""
+        if (reconciliation.shouldResetInChatSearch) {
+            inChatSearchOpen = false
+            inChatSearchQuery = ""
+            activeSearchMatchIndex = 0
+        }
+        savedDraftWasEditing = editingMessageId != null
+        hasReconciledProcessDeath = true
+    }
+    LaunchedEffect(hasReconciledProcessDeath, editingMessageId) {
+        if (hasReconciledProcessDeath) savedDraftWasEditing = editingMessageId != null
+    }
     var pendingJumpMessageId by remember { mutableStateOf<String?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(conversationSearchQuery) {
@@ -373,8 +410,8 @@ fun MyAiApp(
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var selectedAudioFile by remember { mutableStateOf<AudioFileSelection?>(null) }
-    var selectedImages by remember { mutableStateOf<List<StoredGeminiImage>>(emptyList()) }
-    var selectedDocuments by remember { mutableStateOf<List<StoredGeminiDocument>>(emptyList()) }
+    var selectedImages by generationOwner.selectedImages
+    var selectedDocuments by generationOwner.selectedDocuments
     var showImagePrivacyDialog by remember { mutableStateOf(false) }
     var showAudioPrivacyDialog by remember { mutableStateOf(false) }
     var isTranscribing by remember { mutableStateOf(false) }
@@ -414,7 +451,7 @@ fun MyAiApp(
     var liveVoiceMuted by remember { mutableStateOf(false) }
     var liveVoiceSession by remember { mutableStateOf<LiveVoiceSession?>(null) }
 
-    var showSharedPresets by remember { mutableStateOf(false) }
+    var showSharedPresets by generationOwner.showSharedPresets
     LaunchedEffect(draft, selectedImages, selectedDocuments) {
         if (draft.isBlank() && selectedImages.isEmpty() && selectedDocuments.isEmpty()) {
             showSharedPresets = false
@@ -422,27 +459,32 @@ fun MyAiApp(
     }
     LaunchedEffect(incomingShare?.id) {
         val payload = incomingShare ?: return@LaunchedEffect
+        var wasCancelled = false
+        val importedImages = mutableListOf<StoredGeminiImage>()
+        val importedDocuments = mutableListOf<StoredGeminiDocument>()
+        var stagedAudio: AudioFileSelection? = null
         try {
             showSettings = false
-            if (isSending || isTranscribing || isAnalyzingAudio ||
-                liveSession != null || liveVoiceSession != null
-            ) {
+            val blockReason = incomingShareBlockReason(
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isTranscribing = isTranscribing,
+                isAnalyzingAudio = isAnalyzingAudio,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                isEditingMessage = editingMessageId != null
+            )
+            if (blockReason != null) {
                 Toast.makeText(
                     context,
-                    "Finish or stop the current task before sharing into ZUNO.",
+                    incomingShareBlockMessage(blockReason),
                     Toast.LENGTH_SHORT
                 ).show()
                 return@LaunchedEffect
             }
 
             val warnings = mutableListOf<String>()
-            var stagedForChat = false
-
-            if (payload.text.isNotBlank()) {
-                draft = if (draft.isBlank()) payload.text else "$draft\n\n${payload.text}"
-                stagedForChat = true
-            }
-
+            var stagedForChat = payload.text.isNotBlank()
             val imageItems = payload.items.filter {
                 classifySharedMimeType(it.mimeType) == ShareMediaKind.IMAGE
             }
@@ -468,34 +510,28 @@ fun MyAiApp(
                     if (imageItems.size > remainingSlots.coerceAtLeast(0)) {
                         warnings += "You can attach up to four images in one message."
                     }
-                    if (remainingSlots > 0) {
-                        val imported = mutableListOf<StoredGeminiImage>()
+                    imageItems.take(remainingSlots.coerceAtLeast(0)).forEach { item ->
                         try {
-                            imageItems.take(remainingSlots).forEach { item ->
-                                imported += imageStore.saveFromUri(context, item.uri)
-                            }
-                            require(
-                                (selectedImages + imported).sumOf { it.sizeBytes } <=
-                                    GeminiGenerateContentClient.MAX_TOTAL_IMAGE_BYTES
-                            ) { "The combined images must not exceed 12 MB." }
-                            if (imported.isNotEmpty()) {
-                                selectedImages = selectedImages + imported
-                                stagedForChat = true
-                            }
+                            importedImages += imageStore.saveFromUri(context, item.uri)
                         } catch (cancelled: CancellationException) {
-                            imageStore.delete(imported)
                             throw cancelled
                         } catch (error: Exception) {
-                            imageStore.delete(imported)
                             warnings += error.message ?: "Unable to add the shared images."
                         }
+                    }
+                    if ((selectedImages + importedImages).sumOf { it.sizeBytes } >
+                        GeminiGenerateContentClient.MAX_TOTAL_IMAGE_BYTES
+                    ) {
+                        imageStore.delete(importedImages)
+                        importedImages.clear()
+                        warnings += "The combined images must not exceed 12 MB."
                     }
                 }
             }
 
             if (documentItems.isNotEmpty()) {
                 for (item in documentItems) {
-                    if (selectedDocuments.size >=
+                    if (selectedDocuments.size + importedDocuments.size >=
                         GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST
                     ) {
                         warnings += "You can attach up to 2 documents per message."
@@ -507,7 +543,8 @@ fun MyAiApp(
                             item.uri,
                             ModelCapabilityRegistry.require(selectedModelId)
                         )
-                        val combinedBinaryBytes = (selectedDocuments + saved)
+                        val candidateDocuments = selectedDocuments + importedDocuments + saved
+                        val combinedBinaryBytes = candidateDocuments
                             .filter { it.category != DocumentAttachmentCategory.TEXT }
                             .sumOf { it.sizeBytes }
                         if (combinedBinaryBytes >
@@ -516,8 +553,7 @@ fun MyAiApp(
                             documentStore.delete(listOf(saved))
                             warnings += "Combined PDF and Office documents must not exceed 20 MB."
                         } else {
-                            selectedDocuments = selectedDocuments + saved
-                            stagedForChat = true
+                            importedDocuments += saved
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -528,9 +564,9 @@ fun MyAiApp(
             }
 
             if (audioItems.isNotEmpty()) {
-                val metadata = runCatching {
+                val metadata = withContext(Dispatchers.IO) {
                     readAudioMetadata(context, audioItems.first().uri)
-                }.getOrNull()
+                }
                 when {
                     metadata == null -> warnings +=
                         "Unable to read this audio file's name, type, or size. Choose another file."
@@ -539,30 +575,48 @@ fun MyAiApp(
                         warnings += "Audio file must be larger than 0 bytes and no larger than 2 GB."
                     !metadata.mimeType.startsWith("audio/") ->
                         warnings += "This file is not recognized as audio. Choose an audio file."
-                    else -> {
-                        selectedAudioFile = metadata
-                        transcriptionError = null
-                        transcriptionResult = null
-                    }
+                    else -> stagedAudio = metadata
                 }
                 if (audioItems.size > 1) {
                     warnings += "Only the first shared audio file was staged."
                 }
             }
 
+            if (payload.text.isNotBlank()) {
+                draft = if (draft.isBlank()) payload.text else "$draft\n\n${payload.text}"
+            }
+            if (importedImages.isNotEmpty()) selectedImages = selectedImages + importedImages
+            if (importedDocuments.isNotEmpty()) selectedDocuments = selectedDocuments + importedDocuments
+            if (stagedAudio != null) {
+                selectedAudioFile = stagedAudio
+                transcriptionError = null
+                transcriptionResult = null
+            }
+            if (payload.text.isNotBlank() || importedImages.isNotEmpty() || importedDocuments.isNotEmpty()) {
+                stagedForChat = true
+            }
             if (stagedForChat) showSharedPresets = true
             if (warnings.isNotEmpty()) {
                 errorText = warnings.first()
                 Toast.makeText(context, warnings.first(), Toast.LENGTH_SHORT).show()
-            } else if (stagedForChat || audioItems.isNotEmpty()) {
+            } else if (stagedForChat || stagedAudio != null) {
                 errorText = null
             }
         } catch (cancelled: CancellationException) {
+            wasCancelled = true
+            withContext(NonCancellable) {
+                runCatching {
+                    if (importedImages.isNotEmpty()) imageStore.delete(importedImages)
+                }
+                runCatching {
+                    if (importedDocuments.isNotEmpty()) documentStore.delete(importedDocuments)
+                }
+            }
             throw cancelled
         } catch (error: Exception) {
             errorText = error.message ?: "Unable to import shared content."
         } finally {
-            onConsumeIncomingShare(payload.id)
+            if (shouldConsumeIncomingShare(wasCancelled)) onConsumeIncomingShare(payload.id)
         }
     }
     var liveVoiceConversationId by remember { mutableStateOf<String?>(null) }
@@ -1417,16 +1471,18 @@ fun MyAiApp(
 
     LaunchedEffect(conversations != null) {
         if (conversations != null) {
-            runCatching {
-                val persistedMessages = localData.snapshotConversations().flatMap { it.messages }
-                val referencedImageNames = persistedMessages
-                    .flatMap { message -> message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty() }
-                    .map { it.fileName }.toSet()
-                imageStore.cleanupOrphanedImages(referencedImageNames)
-                val referencedDocNames = persistedMessages
-                    .flatMap { message -> message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty() }
-                    .map { it.fileName }.toSet()
-                documentStore.cleanupOrphanedDocuments(referencedDocNames)
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val persistedMessages = localData.snapshotConversations().flatMap { it.messages }
+                    val referencedImageNames = persistedMessages
+                        .flatMap { message -> message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty() }
+                        .map { it.fileName }.toSet()
+                    imageStore.cleanupOrphanedImages(referencedImageNames)
+                    val referencedDocNames = persistedMessages
+                        .flatMap { message -> message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty() }
+                        .map { it.fileName }.toSet()
+                    documentStore.cleanupOrphanedDocuments(referencedDocNames)
+                }
             }
         }
     }
@@ -2313,9 +2369,9 @@ fun MyAiApp(
                                     }
                                 }
                             },
-                            accountStatus = if (selectedAccountId == null) "No API account configured" else "Ready to chat",
+                            accountStatus = if (accountHydration.shouldShowNoApiKeyWarning) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
-                            hasAccount = selectedAccountId != null,
+                            hasAccount = accountHydration.effectiveSelectedAccountId != null,
                             controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -2324,6 +2380,7 @@ fun MyAiApp(
                             onNewChat = { startNewChat(closeDrawer = false) },
                             showInChatSearchAction = messages.isNotEmpty(),
                             inChatSearchActive = inChatSearchOpen,
+                            showNoAccountWarning = accountHydration.shouldShowNoApiKeyWarning,
                             onToggleInChatSearch = {
                                 if (inChatSearchOpen) {
                                     inChatSearchOpen = false
@@ -2357,7 +2414,7 @@ fun MyAiApp(
                             )
                         }
 
-                        if (accounts.isEmpty()) {
+                        if (accountHydration.shouldShowNoAccountPrompt) {
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
                         if (!isSending && !isPreparingSend && interruptedUserMessage != null &&
