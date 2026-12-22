@@ -16,6 +16,8 @@ import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.SmartApiPool
+import com.ahmedbadr.myai.gemini.StoredGeminiDocument
+import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +106,12 @@ internal class GenerationViewModel(
     val errorRecoveryAction = mutableStateOf(ErrorRecoveryAction.NONE)
     val errorIsWarning = mutableStateOf(false)
     val memoryStatus = mutableStateOf<String?>(null)
+    val editingMessageId = mutableStateOf<String?>(null)
+    val editingOriginalImageNames = mutableStateOf<Set<String>>(emptySet())
+    val editingOriginalDocumentNames = mutableStateOf<Set<String>>(emptySet())
+    val selectedImages = mutableStateOf<List<StoredGeminiImage>>(emptyList())
+    val selectedDocuments = mutableStateOf<List<StoredGeminiDocument>>(emptyList())
+    val showSharedPresets = mutableStateOf(false)
 
     private var activeJob: Job? = null
     private val generationOwnership = GenerationRunOwnership()

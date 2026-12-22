@@ -96,13 +96,14 @@ internal fun ChatTopBar(
     onNewChat: () -> Unit = {},
     showInChatSearchAction: Boolean = false,
     inChatSearchActive: Boolean = false,
-    onToggleInChatSearch: () -> Unit = {}
+    onToggleInChatSearch: () -> Unit = {},
+    showNoAccountWarning: Boolean = !hasAccount
 ) {
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
     val statusColor = when {
         isStreaming -> MaterialTheme.colorScheme.primary
-        hasAccount -> MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.error
+        showNoAccountWarning -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondary
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -140,7 +141,7 @@ internal fun ChatTopBar(
                 Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
                 when {
                     isStreaming -> Text("Streaming...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    !hasAccount -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    showNoAccountWarning -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
             }
             Box {
