@@ -1,4 +1,8 @@
 package com.ahmedbadr.myai.gemini
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 import java.io.BufferedReader
 import java.io.IOException
@@ -406,6 +410,9 @@ class GeminiGenerateContentClient(
     ): Int = withContext(Dispatchers.IO) {
         val requestBody = buildCountTokensRequestBody(modelId, turns, settings, featureFlags)
         val connection = (URL("$BASE_URL/$modelId:countTokens").openConnection() as HttpURLConnection)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
         try {
             configure(connection, apiKey)
             connection.connectTimeout = 15_000
@@ -417,7 +424,11 @@ class GeminiGenerateContentClient(
             val responseText = readResponseBody(connection, status)
             if (status !in 200..299) throw apiException(connection, status, responseText)
             parseCountTokensResponse(responseText)
+        } catch (error: IOException) {
+            coroutineContext.ensureActive()
+            throw error
         } finally {
+            cancelHandle?.dispose()
             connection.disconnect()
         }
     }
