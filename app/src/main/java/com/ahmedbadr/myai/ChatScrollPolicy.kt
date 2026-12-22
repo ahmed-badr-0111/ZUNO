@@ -1,0 +1,86 @@
+package com.ahmedbadr.myai
+
+/**
+ * Returns whether the idle, unselected, empty-chat welcome state should be visible.
+ *
+ * Sending the first message suppresses the welcome item immediately, before the
+ * first streaming token arrives, so it cannot overlap the streaming item.
+ */
+internal fun shouldShowWelcomeEmptyState(
+    messageCount: Int,
+    selectedConversationId: String?,
+    streamingText: String,
+    isSending: Boolean
+): Boolean {
+    return messageCount == 0 &&
+        selectedConversationId == null &&
+        streamingText.isEmpty() &&
+        !isSending
+}
+
+/** Returns the total number of items represented by the chat LazyColumn. */
+internal fun chatTotalLazyItemCount(
+    messageCount: Int,
+    showWelcome: Boolean,
+    showStreaming: Boolean
+): Int {
+    return (if (showWelcome) 1 else 0) +
+        messageCount.coerceAtLeast(0) +
+        (if (showStreaming) 1 else 0)
+}
+
+/** Resolves the index of the final chat item, or null when the list is empty. */
+internal fun resolveChatBottomItemIndex(
+    messageCount: Int,
+    showWelcome: Boolean,
+    showStreaming: Boolean
+): Int? {
+    val total = chatTotalLazyItemCount(messageCount, showWelcome, showStreaming)
+    return if (total > 0) total - 1 else null
+}
+
+/** Determines whether streaming should keep following the chat's bottom edge. */
+internal fun shouldAutoFollowStreaming(
+    isStreamingOrSending: Boolean,
+    autoFollowEnabled: Boolean,
+    inChatSearchOpen: Boolean,
+    hasPendingJump: Boolean,
+    hasHighlightedMessage: Boolean
+): Boolean {
+    return isStreamingOrSending &&
+        autoFollowEnabled &&
+        !inChatSearchOpen &&
+        !hasPendingJump &&
+        !hasHighlightedMessage
+}
+
+/**
+ * Determines whether the floating jump-to-bottom affordance should be visible.
+ *
+ * Overflow is considered only when the final item is the last visible item. This
+ * also supports long final replies while avoiding flicker from tiny overflows.
+ */
+internal fun shouldShowJumpToBottomButton(
+    totalItemCount: Int,
+    canScrollForward: Boolean,
+    lastVisibleItemIndex: Int?,
+    lastItemOverflowPx: Int = 0,
+    minOverflowPx: Int = 140
+): Boolean {
+    if (totalItemCount <= 0 || !canScrollForward || lastVisibleItemIndex == null) {
+        return false
+    }
+    if (lastVisibleItemIndex < totalItemCount - 1) {
+        return true
+    }
+    return lastItemOverflowPx >= minOverflowPx.coerceAtLeast(0)
+}
+
+/** Returns the adaptive Markdown render throttle for the current streaming length. */
+internal fun streamingMarkdownThrottleMillis(textLength: Int): Long {
+    return when {
+        textLength < 400 -> 0L
+        textLength <= 2_000 -> 60L
+        else -> 110L
+    }
+}
