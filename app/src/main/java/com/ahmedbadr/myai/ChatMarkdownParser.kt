@@ -1,19 +1,27 @@
 package com.ahmedbadr.myai
 
+data class MarkdownListItem(
+    val text: String,
+    val indentLevel: Int = 0,
+    val markerNumber: Int? = null
+)
+
 sealed interface MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock
     data class Heading(val level: Int, val text: String) : MarkdownBlock
-    data class Code(val language: String, val text: String) : MarkdownBlock
-    data class BulletList(val ordered: Boolean, val items: List<String>) : MarkdownBlock
+    data class Code(val language: String, val text: String, val isClosed: Boolean = true) : MarkdownBlock
+    data class BulletList(
+        val ordered: Boolean,
+        val items: List<String>,
+        val structuredItems: List<MarkdownListItem> = items.mapIndexed { idx, text ->
+            MarkdownListItem(text, 0, if (ordered) idx + 1 else null)
+        }
+    ) : MarkdownBlock
     data class Quote(val text: String) : MarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
     data object Divider : MarkdownBlock
 }
 
-/**
- * Small, dependency-free Markdown block parser for chat messages.
- * Supports fenced code, headings, paragraphs, lists, block quotes, dividers and pipe tables.
- */
 internal object ChatMarkdownParser {
     fun parse(markdown: String): List<MarkdownBlock> {
         if (markdown.isBlank()) return emptyList()
@@ -28,7 +36,7 @@ internal object ChatMarkdownParser {
 
         fun isListLine(line: String) = LIST_PATTERN.containsMatchIn(line)
         fun isBlockStart(line: String): Boolean =
-            line.startsWith("```") ||
+            fenceOpening(line) != null ||
                 HEADING_PATTERN.containsMatchIn(line) ||
                 line.startsWith(">") ||
                 isListLine(line) ||
@@ -42,16 +50,24 @@ internal object ChatMarkdownParser {
                 continue
             }
 
-            if (line.startsWith("```")) {
-                val language = line.removePrefix("```").trim().takeWhile { !it.isWhitespace() }
+            val openingFence = fenceOpening(line)
+            if (openingFence != null) {
+                val language = openingFence.info.trim().takeWhile { !it.isWhitespace() }
                 index++
                 val code = mutableListOf<String>()
-                while (index < lines.size && !lines[index].trimStart().startsWith("```")) {
-                    code += lines[index]
+                var closed = false
+                while (index < lines.size) {
+                    val candidate = lines[index]
+                    val closing = fenceClosing(candidate, openingFence.character, openingFence.length)
+                    if (closing) {
+                        closed = true
+                        index++
+                        break
+                    }
+                    code += candidate
                     index++
                 }
-                if (index < lines.size) index++
-                blocks += MarkdownBlock.Code(language, code.joinToString("\n"))
+                blocks += MarkdownBlock.Code(language, code.joinToString("\n"), closed)
                 continue
             }
 
@@ -91,13 +107,20 @@ internal object ChatMarkdownParser {
             }
 
             if (isListLine(line)) {
-                val ordered = ORDERED_LIST_PATTERN.containsMatchIn(line)
-                val items = mutableListOf<String>()
+                val first = parseListLine(line)!!
+                val topLevelOrdered = first.indentLevel == 0 && first.markerNumber != null
+                val structured = mutableListOf<MarkdownListItem>()
                 while (index < lines.size && isListLine(lines[index])) {
-                    items += LIST_PATTERN.find(lines[index])!!.groupValues[1].trim()
+                    val item = parseListLine(lines[index])!!
+                    if (item.indentLevel == 0 && (item.markerNumber != null) != topLevelOrdered) break
+                    structured += item
                     index++
                 }
-                blocks += MarkdownBlock.BulletList(ordered, items)
+                blocks += MarkdownBlock.BulletList(
+                    ordered = topLevelOrdered,
+                    items = structured.map { it.text },
+                    structuredItems = structured
+                )
                 continue
             }
 
@@ -109,7 +132,6 @@ internal object ChatMarkdownParser {
             if (paragraph.isNotEmpty()) {
                 blocks += MarkdownBlock.Paragraph(paragraph.joinToString(" "))
             } else {
-                // Avoid stalling on an unrecognized special-looking line.
                 blocks += MarkdownBlock.Paragraph(lines[index].trim())
                 index++
             }
@@ -117,10 +139,184 @@ internal object ChatMarkdownParser {
         return blocks
     }
 
-    private fun splitTableRow(line: String): List<String> =
-        line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    private data class Fence(val character: Char, val length: Int, val info: String)
+
+    private fun fenceOpening(line: String): Fence? {
+        val trimmed = line.dropWhile { it == ' ' }
+        if (line.length - trimmed.length > 3 || trimmed.isEmpty()) return null
+        val character = trimmed.first()
+        if (character != '`' && character != '~') return null
+        val length = trimmed.takeWhile { it == character }.length
+        if (length < 3) return null
+        return Fence(character, length, trimmed.drop(length))
+    }
+
+    private fun fenceClosing(line: String, character: Char, minimumLength: Int): Boolean {
+        val trimmed = line.dropWhile { it == ' ' }
+        if (line.length - trimmed.length > 3 || trimmed.isEmpty()) return false
+        val length = trimmed.takeWhile { it == character }.length
+        return length >= minimumLength && trimmed.drop(length).isBlank()
+    }
+
+    private fun parseListLine(line: String): MarkdownListItem? {
+        val match = LIST_PATTERN.matchEntire(line) ?: return null
+        val prefix = match.groupValues[1]
+        val leadingSpaces = line.takeWhile { it == ' ' || it == '\t' }.sumOf { if (it == '\t') 2 else 1 }
+        val marker = ORDERED_MARKER_PATTERN.find(line)?.groupValues?.get(1)?.toIntOrNull()
+        return MarkdownListItem(match.groupValues[2].trim(), (leadingSpaces / 2).coerceAtMost(3), marker)
+    }
+
+    private fun splitTableRow(line: String): List<String> {
+        val source = line.trim().removePrefix("|").let { if (it.endsWith("|") && !it.endsWith("\\|")) it.dropLast(1) else it }
+        val cells = mutableListOf<String>()
+        val cell = StringBuilder()
+        var escaped = false
+        for (character in source) {
+            when {
+                escaped -> {
+                    if (character == '|') cell.append('|') else cell.append('\\').append(character)
+                    escaped = false
+                }
+                character == '\\' -> escaped = true
+                character == '|' -> {
+                    cells += cell.toString().trim()
+                    cell.setLength(0)
+                }
+                else -> cell.append(character)
+            }
+        }
+        if (escaped) cell.append('\\')
+        cells += cell.toString().trim()
+        return cells
+    }
 
     private val HEADING_PATTERN = Regex("^(#{1,6})\\s+(.+)$")
+    private val ORDERED_MARKER_PATTERN = Regex("^\\s*(\\d+)[.)]\\s+")
     private val ORDERED_LIST_PATTERN = Regex("^\\s*\\d+[.)]\\s+")
-    private val LIST_PATTERN = Regex("^\\s*(?:[-*+]\\s+|\\d+[.)]\\s+)(.+)$")
+    private val LIST_PATTERN = Regex("^([ \\t]*(?:[-*+]\\s+|\\d+[.)]\\s+))(.+)$")
+}
+
+internal fun isRtlDominantText(text: String): Boolean {
+    var offset = 0
+    while (offset < text.length) {
+        val codePoint = text.codePointAt(offset)
+        offset += Character.charCount(codePoint)
+        if (Character.isWhitespace(codePoint) || Character.isDigit(codePoint) ||
+            Character.getType(codePoint) in setOf(
+                Character.CONNECTOR_PUNCTUATION.toInt(), Character.DASH_PUNCTUATION.toInt(),
+                Character.START_PUNCTUATION.toInt(), Character.END_PUNCTUATION.toInt(),
+                Character.OTHER_PUNCTUATION.toInt(), Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+                Character.FINAL_QUOTE_PUNCTUATION.toInt()
+            ) || codePoint.toChar() in charArrayOf('*', '_', '~', '#', '>', '[', ']', '(', ')', '`')
+        ) continue
+        return when (Character.getDirectionality(codePoint)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> true
+            else -> false
+        }
+    }
+    return false
+}
+
+internal enum class InlineMarkdownStyle { BOLD, ITALIC, BOLD_ITALIC, STRIKETHROUGH }
+
+internal sealed interface InlineMarkdownNode {
+    data class Text(val text: String) : InlineMarkdownNode
+    data class Code(val text: String) : InlineMarkdownNode
+    data class Link(val label: String, val url: String) : InlineMarkdownNode
+    data class Styled(val style: InlineMarkdownStyle, val children: List<InlineMarkdownNode>) : InlineMarkdownNode
+}
+
+internal fun isSafeMarkdownLinkUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (!(trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true))) return false
+    val authority = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+    return authority.isNotBlank() && !authority.startsWith("@") && authority.any { !it.isWhitespace() }
+}
+
+internal fun parseInlineMarkdown(source: String): List<InlineMarkdownNode> = parseInline(source, 0)
+
+private fun parseInline(source: String, depth: Int): List<InlineMarkdownNode> {
+    val nodes = mutableListOf<InlineMarkdownNode>()
+    val text = StringBuilder()
+    fun flush() {
+        if (text.isNotEmpty()) {
+            val value = text.toString()
+            if (nodes.lastOrNull() is InlineMarkdownNode.Text) {
+                val previous = nodes.removeAt(nodes.lastIndex) as InlineMarkdownNode.Text
+                nodes += InlineMarkdownNode.Text(previous.text + value)
+            } else nodes += InlineMarkdownNode.Text(value)
+            text.setLength(0)
+        }
+    }
+    fun escaped(character: Char) = character in charArrayOf('\\', '*', '_', '`', '~', '[', ']', '(', ')', '|')
+    var index = 0
+    while (index < source.length) {
+        val current = source[index]
+        if (current == '\\' && index + 1 < source.length && escaped(source[index + 1])) {
+            text.append(source[index + 1])
+            index += 2
+            continue
+        }
+
+        if (current == '`') {
+            val delimiterLength = if (index + 1 < source.length && source[index + 1] == '`') 2 else 1
+            val delimiter = "`".repeat(delimiterLength)
+            val end = source.indexOf(delimiter, index + delimiterLength)
+            if (end >= 0) {
+                flush()
+                nodes += InlineMarkdownNode.Code(source.substring(index + delimiterLength, end))
+                index = end + delimiterLength
+                continue
+            }
+        }
+
+        if (current == '[') {
+            val labelEnd = source.indexOf(']', index + 1)
+            if (labelEnd > index && labelEnd + 1 < source.length && source[labelEnd + 1] == '(') {
+                val urlEnd = source.indexOf(')', labelEnd + 2)
+                if (urlEnd > labelEnd) {
+                    val url = source.substring(labelEnd + 2, urlEnd).trim()
+                    if (isSafeMarkdownLinkUrl(url)) {
+                        flush()
+                        nodes += InlineMarkdownNode.Link(source.substring(index + 1, labelEnd), url)
+                        index = urlEnd + 1
+                        continue
+                    }
+                }
+            }
+        }
+
+        if (depth < 4) {
+            val delimiters = listOf(
+                "***" to InlineMarkdownStyle.BOLD_ITALIC,
+                "**" to InlineMarkdownStyle.BOLD,
+                "~~" to InlineMarkdownStyle.STRIKETHROUGH,
+                "*" to InlineMarkdownStyle.ITALIC,
+                "_" to InlineMarkdownStyle.ITALIC
+            )
+            var matched = false
+            for ((delimiter, style) in delimiters) {
+                if (!source.startsWith(delimiter, index)) continue
+                if (delimiter == "_" && index > 0 && source[index - 1].isLetterOrDigit()) continue
+                val end = source.indexOf(delimiter, index + delimiter.length)
+                if (end <= index + delimiter.length) continue
+                if (delimiter == "_" && end + 1 < source.length && source[end + 1].isLetterOrDigit()) continue
+                val inner = source.substring(index + delimiter.length, end)
+                flush()
+                nodes += InlineMarkdownNode.Styled(style, parseInline(inner, depth + 1))
+                index = end + delimiter.length
+                matched = true
+                break
+            }
+            if (matched) continue
+        }
+
+        text.append(current)
+        index++
+    }
+    flush()
+    return nodes
 }

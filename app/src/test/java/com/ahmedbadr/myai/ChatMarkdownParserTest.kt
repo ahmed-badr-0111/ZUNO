@@ -49,4 +49,102 @@ class ChatMarkdownParserTest {
     fun emptyInputProducesNoBlocks() {
         assertTrue(ChatMarkdownParser.parse("  \n").isEmpty())
     }
+
+    @Test
+    fun parsesNestedListsPreservingIndentAndOriginalNumbers() {
+        val blocks = ChatMarkdownParser.parse("- parent\n  - child\n    3. nested three\n4. top four")
+            .filterIsInstance<MarkdownBlock.BulletList>()
+        assertEquals(listOf("parent", "child", "nested three"), blocks[0].items)
+        assertEquals(
+            listOf(
+                MarkdownListItem("parent", 0, null),
+                MarkdownListItem("child", 1, null),
+                MarkdownListItem("nested three", 2, 3)
+            ),
+            blocks[0].structuredItems
+        )
+        assertEquals(listOf(MarkdownListItem("top four", 0, 4)), blocks[1].structuredItems)
+        assertTrue(blocks[1].ordered)
+    }
+
+    @Test
+    fun splitsMixedTopLevelListTypes() {
+        val blocks = ChatMarkdownParser.parse("- first\n2. second\n- third")
+            .filterIsInstance<MarkdownBlock.BulletList>()
+        assertEquals(3, blocks.size)
+        assertTrue(!blocks[0].ordered)
+        assertTrue(blocks[1].ordered)
+        assertTrue(!blocks[2].ordered)
+    }
+
+    @Test
+    fun escapedPipesStayInsideTableCells() {
+        val table = ChatMarkdownParser.parse("| Name | Value |\n| --- | --- |\n| A\\|B | C |")
+            .filterIsInstance<MarkdownBlock.Table>().single()
+        assertEquals(listOf("A|B", "C"), table.rows.single())
+    }
+
+    @Test
+    fun distinguishesClosedAndUnclosedCodeFencesAndSupportsTildes() {
+        val blocks = ChatMarkdownParser.parse("```kotlin\nval x = 1\n```\n\n~~~text\nopen")
+            .filterIsInstance<MarkdownBlock.Code>()
+        assertTrue(blocks[0].isClosed)
+        assertEquals("kotlin", blocks[0].language)
+        assertTrue(!blocks[1].isClosed)
+        assertEquals("text", blocks[1].language)
+    }
+
+    @Test
+    fun detectsStrongRtlDirectionAfterNeutralMarkdownPrefixes() {
+        assertTrue(isRtlDominantText("مرحبا بالعالم"))
+        assertTrue(isRtlDominantText("**مرحبا** بالعالم"))
+        assertTrue(isRtlDominantText("1. مرحبا"))
+        assertTrue(!isRtlDominantText("Hello world"))
+        assertTrue(!isRtlDominantText("123 !!!"))
+    }
+
+    @Test
+    fun inlineParserProtectsSnakeCaseAndValidatesLinks() {
+        assertEquals(
+            listOf(InlineMarkdownNode.Text("selected_account_id")),
+            parseInlineMarkdown("selected_account_id")
+        )
+        assertEquals(
+            listOf(
+                InlineMarkdownNode.Link("site", "https://example.com"),
+                InlineMarkdownNode.Text(" [bad](javascript:alert(1))")
+            ),
+            parseInlineMarkdown("[site](https://example.com) [bad](javascript:alert(1))")
+        )
+    }
+
+    @Test
+    fun inlineParserSupportsNestedStylesAndCode() {
+        assertEquals(
+            listOf(
+                InlineMarkdownNode.Styled(
+                    InlineMarkdownStyle.BOLD_ITALIC,
+                    listOf(InlineMarkdownNode.Text("bold italic"))
+                )
+            ),
+            parseInlineMarkdown("***bold italic***")
+        )
+        assertEquals(
+            listOf(
+                InlineMarkdownNode.Styled(
+                    InlineMarkdownStyle.BOLD,
+                    listOf(InlineMarkdownNode.Code("x * y"))
+                )
+            ),
+            parseInlineMarkdown("**`x * y`**")
+        )
+    }
+
+    @Test
+    fun inlineParserUnescapesMarkdownPunctuation() {
+        assertEquals(
+            listOf(InlineMarkdownNode.Text("*literal* and _plain_")),
+            parseInlineMarkdown("\\*literal\\* and \\_plain\\_")
+        )
+    }
 }
