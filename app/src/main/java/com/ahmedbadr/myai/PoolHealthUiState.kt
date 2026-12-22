@@ -20,13 +20,28 @@ internal data class PoolModelHealthRow(
     val usage: ModelUsageSnapshot
 )
 
+internal const val POOL_HEALTH_AUTO_COLLAPSE_THRESHOLD = 3
+
+internal enum class PoolAccountSeverity { READY, COOLDOWN, ERROR }
+
+internal enum class PoolHealthFilter { ALL, ISSUES_ONLY, READY_ONLY }
+
+internal data class PoolHealthOverview(
+    val totalAccounts: Int,
+    val readyAccounts: Int,
+    val cooldownAccounts: Int,
+    val errorAccounts: Int,
+    val resettableAccounts: Int
+)
+
 internal data class PoolAccountHealthUi(
     val accountId: String,
     val accountLabel: String,
     val projectLabel: String,
     val isDefault: Boolean,
     val hasActiveCooldown: Boolean,
-    val rows: List<PoolModelHealthRow>
+    val rows: List<PoolModelHealthRow>,
+    val severity: PoolAccountSeverity = PoolAccountSeverity.READY
 )
 
 internal data class PoolAggregateUsageSummary(
@@ -99,6 +114,43 @@ internal fun aggregatePoolUsage(
     hasTokenUsageData = snapshots.any { it.second.hasTokenUsageData }
 )
 
+internal fun classifyPoolAccountSeverity(
+    rows: List<PoolModelHealthRow>,
+    nowMillis: Long
+): PoolAccountSeverity = when {
+    rows.any {
+        it.health.state == ApiPoolAccountStatus.INVALID_KEY ||
+            it.health.state == ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED
+    } -> PoolAccountSeverity.ERROR
+    rows.any {
+        it.health.state == ApiPoolAccountStatus.RATE_LIMITED ||
+            it.health.state == ApiPoolAccountStatus.COOLING_DOWN ||
+            it.health.blockedUntil > nowMillis
+    } -> PoolAccountSeverity.COOLDOWN
+    else -> PoolAccountSeverity.READY
+}
+
+internal fun summarizePoolHealth(
+    accounts: List<PoolAccountHealthUi>
+): PoolHealthOverview = PoolHealthOverview(
+    totalAccounts = accounts.size,
+    readyAccounts = accounts.count { it.severity == PoolAccountSeverity.READY },
+    cooldownAccounts = accounts.count { it.severity == PoolAccountSeverity.COOLDOWN },
+    errorAccounts = accounts.count { it.severity == PoolAccountSeverity.ERROR },
+    resettableAccounts = accounts.count { it.hasActiveCooldown }
+)
+
+internal fun filterPoolHealthAccounts(
+    accounts: List<PoolAccountHealthUi>,
+    filter: PoolHealthFilter
+): List<PoolAccountHealthUi> = when (filter) {
+    PoolHealthFilter.ALL -> accounts
+    PoolHealthFilter.ISSUES_ONLY ->
+        accounts.filter { it.severity != PoolAccountSeverity.READY || it.hasActiveCooldown }
+    PoolHealthFilter.READY_ONLY ->
+        accounts.filter { it.severity == PoolAccountSeverity.READY && !it.hasActiveCooldown }
+}
+
 internal fun buildPoolHealthUi(
     accounts: List<ApiAccountEntity>,
     monitoredModels: List<PoolMonitoredModel>,
@@ -122,6 +174,7 @@ internal fun buildPoolHealthUi(
         hasActiveCooldown = rows.any {
             it.health.state != ApiPoolAccountStatus.READY || it.health.blockedUntil > nowMillis
         },
-        rows = rows
+        rows = rows,
+        severity = classifyPoolAccountSeverity(rows, nowMillis)
     )
 }

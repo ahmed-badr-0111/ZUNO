@@ -3,6 +3,10 @@ package com.ahmedbadr.myai
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
@@ -202,7 +206,8 @@ internal fun SettingsScreen(
     ttsVoice: String = GeminiTtsClient.DEFAULT_VOICE,
     onTtsVoiceChange: (String) -> Unit = {},
     privacyNoticesSuppressed: Boolean = false,
-    onRestorePrivacyNotices: () -> Unit = {}
+    onRestorePrivacyNotices: () -> Unit = {},
+    onResetAllAccountCooldowns: (() -> Unit)? = null
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
@@ -388,48 +393,189 @@ internal fun SettingsScreen(
         )
 
         if (smartApiPoolEnabled && poolHealthAccounts.isNotEmpty()) {
+            val overview = remember(poolHealthAccounts) { summarizePoolHealth(poolHealthAccounts) }
+            val isLargePool = poolHealthAccounts.size > POOL_HEALTH_AUTO_COLLAPSE_THRESHOLD
+            var accountsSectionExpanded by remember(isLargePool) { mutableStateOf(!isLargePool) }
+            var selectedFilter by remember { mutableStateOf(PoolHealthFilter.ALL) }
+            var expandedAccountIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            val visibleAccounts = remember(poolHealthAccounts, selectedFilter) {
+                filterPoolHealthAccounts(poolHealthAccounts, selectedFilter)
+            }
+
             ZunoSettingsCard {
                 ZunoSectionHeader(
                     icon = Icons.Rounded.MonitorHeart,
                     title = "API Pool Health",
                     subtitle = "Tracked separately per account and model."
                 )
-                poolHealthAccounts.forEach { account ->
-                    Surface(
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PoolSummaryPill("Total", overview.totalAccounts, MaterialTheme.colorScheme.primary)
+                    PoolSummaryPill("Ready", overview.readyAccounts, Color(0xFF34D399))
+                    PoolSummaryPill("Cooldown", overview.cooldownAccounts, Color(0xFFFBBF24))
+                    PoolSummaryPill("Error", overview.errorAccounts, MaterialTheme.colorScheme.error)
+                }
+                if (overview.resettableAccounts > 0 && onResetAllAccountCooldowns != null) {
+                    OutlinedButton(
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = !isBusy,
+                        onClick = onResetAllAccountCooldowns,
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("${account.accountLabel} · ${account.projectLabel}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                                if (account.hasActiveCooldown) TextButton(enabled = !isBusy, onClick = { onResetAccountCooldowns(account.accountId) }) { Text("Reset cooldowns") }
-                            }
-                            account.rows.forEachIndexed { index, row ->
-                                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                                val statusText = formatPoolStatusLabel(row.health, poolHealthNowMillis)
-                                val statusColor = when (row.health.state) {
-                                    ApiPoolAccountStatus.READY -> Color(0xFF34D399)
-                                    ApiPoolAccountStatus.RATE_LIMITED, ApiPoolAccountStatus.COOLING_DOWN -> Color(0xFFFBBF24)
-                                    ApiPoolAccountStatus.INVALID_KEY, ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED -> MaterialTheme.colorScheme.error
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(row.modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                                        Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f)) {
-                                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
-                                                Text(statusText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = statusColor)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reset all cooldowns (${overview.resettableAccounts})")
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        accountsSectionExpanded = !accountsSectionExpanded
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (accountsSectionExpanded) "Hide account details (${overview.totalAccounts})"
+                            else "Show account details (${overview.totalAccounts})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Icon(
+                            if (accountsSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (accountsSectionExpanded) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PoolFilterChip("All (${overview.totalAccounts})", selectedFilter == PoolHealthFilter.ALL) {
+                            selectedFilter = PoolHealthFilter.ALL
+                        }
+                        PoolFilterChip(
+                            "Issues (${overview.cooldownAccounts + overview.errorAccounts})",
+                            selectedFilter == PoolHealthFilter.ISSUES_ONLY
+                        ) { selectedFilter = PoolHealthFilter.ISSUES_ONLY }
+                        PoolFilterChip("Ready (${overview.readyAccounts})", selectedFilter == PoolHealthFilter.READY_ONLY) {
+                            selectedFilter = PoolHealthFilter.READY_ONLY
+                        }
+                    }
+                    if (visibleAccounts.isEmpty()) {
+                        Text(
+                            "No accounts match this filter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    visibleAccounts.forEach { account ->
+                        val accountAccentColor = when (account.severity) {
+                            PoolAccountSeverity.READY -> Color(0xFF34D399)
+                            PoolAccountSeverity.COOLDOWN -> Color(0xFFFBBF24)
+                            PoolAccountSeverity.ERROR -> MaterialTheme.colorScheme.error
+                        }
+                        val accountSeverityLabel = when (account.severity) {
+                            PoolAccountSeverity.READY -> "Ready"
+                            PoolAccountSeverity.COOLDOWN -> "Cooldown"
+                            PoolAccountSeverity.ERROR -> "Error"
+                        }
+                        val showModelRows = !isLargePool || account.accountId in expandedAccountIds
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().then(
+                                        if (isLargePool) Modifier.clickable {
+                                            expandedAccountIds = if (account.accountId in expandedAccountIds) {
+                                                expandedAccountIds - account.accountId
+                                            } else {
+                                                expandedAccountIds + account.accountId
                                             }
+                                        } else Modifier
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier.size(8.dp).clip(CircleShape).background(accountAccentColor)
+                                    )
+                                    Text(
+                                        "${account.accountLabel} · ${account.projectLabel}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (!showModelRows) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = accountAccentColor.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                accountSeverityLabel,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accountAccentColor
+                                            )
                                         }
                                     }
-                                    val lastHttpSuffix = if (row.health.state == ApiPoolAccountStatus.READY && row.health.lastHttpStatus > 0 && row.health.lastHttpStatus != 200) " · Last HTTP ${row.health.lastHttpStatus}" else ""
-                                    Text(
-                                        "Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · Fail: ${row.health.failures}$lastHttpSuffix",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    if (account.hasActiveCooldown) {
+                                        TextButton(
+                                            enabled = !isBusy,
+                                            onClick = { onResetAccountCooldowns(account.accountId) }
+                                        ) { Text("Reset cooldowns") }
+                                    }
+                                    if (isLargePool) {
+                                        Icon(
+                                            if (showModelRows) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = if (showModelRows) "Hide model details" else "Show model details",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (showModelRows) {
+                                    account.rows.forEachIndexed { index, row ->
+                                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                        val statusText = formatPoolStatusLabel(row.health, poolHealthNowMillis)
+                                        val statusColor = when (row.health.state) {
+                                            ApiPoolAccountStatus.READY -> Color(0xFF34D399)
+                                            ApiPoolAccountStatus.RATE_LIMITED, ApiPoolAccountStatus.COOLING_DOWN -> Color(0xFFFBBF24)
+                                            ApiPoolAccountStatus.INVALID_KEY, ApiPoolAccountStatus.DAILY_QUOTA_EXCEEDED -> MaterialTheme.colorScheme.error
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(row.modelLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                                Surface(shape = RoundedCornerShape(50), color = statusColor.copy(alpha = 0.14f)) {
+                                                    Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                                                        Text(statusText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = statusColor)
+                                                    }
+                                                }
+                                            }
+                                            val lastHttpSuffix = if (row.health.state == ApiPoolAccountStatus.READY && row.health.lastHttpStatus > 0 && row.health.lastHttpStatus != 200) " · Last HTTP ${row.health.lastHttpStatus}" else ""
+                                            Text(
+                                                "Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · Fail: ${row.health.failures}$lastHttpSuffix",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -665,3 +811,43 @@ internal data class SettingsDialogState(
 
     fun succeeded(): SettingsDialogState = copy(isVisible = false, errorMessage = null)
 }
+
+@Composable
+private fun PoolSummaryPill(label: String, count: Int, accentColor: Color) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = accentColor.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = accentColor, fontWeight = FontWeight.Medium)
+            Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = accentColor, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PoolFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+

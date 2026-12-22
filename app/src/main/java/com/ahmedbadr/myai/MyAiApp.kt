@@ -2077,6 +2077,20 @@ fun MyAiApp(
                                 poolHealthRefreshTrigger++
                             }
                         },
+                        onResetAllAccountCooldowns = {
+                            scope.launch {
+                                val resetCount = withContext(Dispatchers.IO) {
+                                    smartApiPool.clearAllCooldowns(accounts.map { it.id })
+                                }
+                                poolHealthRefreshTrigger++
+                                val message = if (resetCount > 0) {
+                                    "Reset cooldowns for $resetCount account${if (resetCount == 1) "" else "s"}."
+                                } else {
+                                    "No active cooldowns to reset."
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         modelSettingsErrorText = modelSettingsErrorText,
                         onDismissModelSettingsError = { modelSettingsErrorText = null },
                         onSmartApiPoolEnabledChange = { enabled ->
