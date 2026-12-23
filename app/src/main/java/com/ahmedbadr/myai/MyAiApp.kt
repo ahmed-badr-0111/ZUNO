@@ -2653,7 +2653,7 @@ fun MyAiApp(
 
     fun retryInterruptedMessage(userMessage: MessageEntity) {
         val accountId = selectedAccountId ?: return
-        if (isSending || selectedConversationId != userMessage.conversationId) return
+        if (isSending || isSwarmRunning || selectedConversationId != userMessage.conversationId) return
         val modelId = userMessage.modelId
             ?.takeIf { ModelCapabilityRegistry.find(it) != null }
             ?: selectedModelId
@@ -3054,11 +3054,16 @@ fun MyAiApp(
                         if (accountHydration.shouldShowNoAccountPrompt) {
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
-                        if (!isSending && !isPreparingSend && interruptedUserMessage != null &&
+                        if (!isSending && !isPreparingSend && !isSwarmRunning &&
+                            pendingSwarmPartial?.conversationId != selectedConversationId &&
+                            interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
                         ) {
                             val interrupted = interruptedUserMessage
-                            InterruptedResponseCard(enabled = selectedAccountId != null && !isSending, onRetry = { retryInterruptedMessage(interrupted) })
+                            InterruptedResponseCard(
+                                enabled = selectedAccountId != null && !isSending && !isSwarmRunning,
+                                onRetry = { retryInterruptedMessage(interrupted) }
+                            )
                         }
 
                         val showWelcome = shouldShowWelcomeEmptyState(

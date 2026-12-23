@@ -128,7 +128,11 @@ internal fun SwarmLiveRadarCard(
                                 }
                             }
                             if (state.isRunning &&
-                                lane.role != SwarmAgentRole.JUDGE &&
+                                lane.role in setOf(
+                                    SwarmAgentRole.WEB_SEARCHER,
+                                    SwarmAgentRole.VERIFIER,
+                                    SwarmAgentRole.CRITIC
+                                ) &&
                                 lane.status in setOf(SwarmLaneStatus.RUNNING, SwarmLaneStatus.QUEUED)
                             ) {
                                 TextButton(onClick = { onSkipLane(lane.laneId) }) { Text("Skip") }
@@ -169,6 +173,13 @@ internal fun SwarmPartialFindingsBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val previewText = partialMarkdown
+        .lineSequence()
+        .map { it.trim().trimStart('#', '-', '*').trim() }
+        .filter { it.isNotBlank() && !it.equals("Partial findings", ignoreCase = true) }
+        .take(2)
+        .joinToString(" · ")
+        .ifBlank { partialMarkdown.trim() }
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = Color(0xFF080808),
@@ -179,7 +190,7 @@ internal fun SwarmPartialFindingsBanner(
             Text("Swarm stopped early · Partial findings ready",
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                partialMarkdown.trim(),
+                previewText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
