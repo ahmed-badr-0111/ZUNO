@@ -143,7 +143,10 @@ class SwarmBlackBoxAndPromptTest {
             assertTrue(dir.resolve("trace_conv-1__msg-1.json").exists())
             assertTrue(freshTmp.exists())
             assertFalse(staleTmp.exists())
-            assertEquals(1, store.deleteTracesForConversation("deleted-conversation"))
+            assertEquals(0, store.deleteTracesForConversation("deleted-conversation"))
+            val toDelete = first.copy(runId = "to-delete", conversationId = "conv-to-delete")
+            assertTrue(store.saveTrace(toDelete))
+            assertEquals(1, store.deleteTracesForConversation("conv-to-delete"))
             assertEquals(1, store.loadTracesForConversation("conv-1").size)
         } finally {
             dir.deleteRecursively()

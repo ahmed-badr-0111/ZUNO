@@ -26,6 +26,7 @@ import com.ahmedbadr.myai.gemini.isInvalidApiKeyError
 import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import com.ahmedbadr.myai.gemini.isSafeGeminiFailover
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -482,52 +484,43 @@ internal class ZunoSwarmEngine(
             tasks.mapIndexed { index, task ->
                 async {
                     val laneId = task.id
-                    activeLaneJobs[laneId] = currentCoroutineContext().job
-                    try {
-                        if (laneId in skippedLaneIds) {
-                            updateLane(SwarmLaneTrace(
-                                laneId, waveIndex, role, task.title, model.id, "",
-                                SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"
-                            ))
-                            return@async SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
-                        }
+                    var laneResult: SwarmWorkerResult? = null
+                    val workerJob = launch(start = CoroutineStart.LAZY) {
                         if (concurrency > 1 && staggerDelayMillis > 0L && index > 0) {
                             delay(minOf(index, concurrency) * staggerDelayMillis)
                         }
-                        if (laneId in skippedLaneIds) {
-                            updateLane(SwarmLaneTrace(
-                                laneId, waveIndex, role, task.title, model.id, "",
-                                SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"
-                            ))
-                            return@async SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
-                        }
                         semaphore.withPermit {
-                            if (laneId in skippedLaneIds) {
-                                updateLane(SwarmLaneTrace(
-                                    laneId, waveIndex, role, task.title, model.id, "",
-                                    SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"
-                                ))
-                                SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
-                            } else {
-                                runPooledWorkerLane(
+                            if (laneId !in skippedLaneIds) {
+                                laneResult = runPooledWorkerLane(
                                     request, laneId, waveIndex, role, task.title, model,
                                     task.prompt, wantJson, featureFlags(task),
                                     effectiveSafetySettings, chatSystemInstruction
                                 )
                             }
                         }
-                    } catch (cancelled: CancellationException) {
-                        if (laneId in skippedLaneIds && parentRunJob.isActive) {
-                            val old = currentLane(laneId)
-                            updateLane((old ?: SwarmLaneTrace(
-                                laneId, waveIndex, role, task.title, model.id, "", SwarmLaneStatus.SKIPPED
-                            )).copy(status = SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"))
-                            SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
-                        } else {
-                            throw cancelled
-                        }
+                    }
+                    activeLaneJobs[laneId] = workerJob
+                    if (laneId in skippedLaneIds) {
+                        workerJob.cancel(CancellationException("Lane skipped by user"))
+                    } else {
+                        workerJob.start()
+                    }
+                    try {
+                        workerJob.join()
                     } finally {
                         activeLaneJobs.remove(laneId)
+                    }
+                    if (!parentRunJob.isActive) {
+                        currentCoroutineContext().ensureActive()
+                    }
+                    if (laneId in skippedLaneIds) {
+                        val old = currentLane(laneId)
+                        updateLane((old ?: SwarmLaneTrace(
+                            laneId, waveIndex, role, task.title, model.id, "", SwarmLaneStatus.SKIPPED
+                        )).copy(status = SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"))
+                        SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
+                    } else {
+                        laneResult ?: SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED)
                     }
                 }
             }.awaitAll()
@@ -778,8 +771,11 @@ internal class ZunoSwarmEngine(
                     }
 
                     updateState { it.copy(phase = SwarmExecutionPhase.RESEARCHING, statusLabel = "Researching in parallel") }
+                    val workerTasks = tasks.map {
+                        it.copy(prompt = buildDeepResearchWorkerPrompt(request.query, it))
+                    }
                     val searchResults = runLaneWave(
-                        request, tasks, concurrency, 2, SwarmAgentRole.WEB_SEARCHER, searchModel,
+                        request, workerTasks, concurrency, 2, SwarmAgentRole.WEB_SEARCHER, searchModel,
                         featureFlags = { 
                             ChatFeatureFlags(
                                 googleSearchEnabled = searchModel.supportsGoogleSearch,
@@ -824,10 +820,20 @@ internal class ZunoSwarmEngine(
                             skippedFollowUpWave = true
                         } else {
                             updateState { it.copy(phase = SwarmExecutionPhase.VERIFYING, statusLabel = "Verifying open questions") }
+                            val verifierTasks = followUps.map {
+                                it.copy(prompt = buildDeepResearchVerifierPrompt(
+                                    request.query, it, gapAnalysis.summaryOfGaps
+                                ))
+                            }
                             val verifierResults = runLaneWave(
-                                request, followUps, minOf(concurrency, 2), 4,
-                                SwarmAgentRole.VERIFIER, workerModel,
-                                featureFlags = { ChatFeatureFlags() },
+                                request, verifierTasks, minOf(concurrency, 2), 4,
+                                SwarmAgentRole.VERIFIER, searchModel,
+                                featureFlags = {
+                                    ChatFeatureFlags(
+                                        googleSearchEnabled = searchModel.supportsGoogleSearch,
+                                        urlContextEnabled = searchModel.supportsUrlContext
+                                    )
+                                },
                                 effectiveSafetySettings = effectiveSafetySettings,
                                 chatSystemInstruction = request.chatSystemInstruction
                             )

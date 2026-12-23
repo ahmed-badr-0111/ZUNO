@@ -89,10 +89,9 @@ internal fun buildPartialFindingsMarkdown(
     val completed = lanes.filter {
         it.status == SwarmLaneStatus.COMPLETED && it.outputText.isNotBlank()
     }
-    val substantive = completed.filterNot {
+    val usable = completed.filterNot {
         it.role == SwarmAgentRole.PLANNER || it.role == SwarmAgentRole.GAP_DETECTOR
     }
-    val usable = substantive.ifEmpty { completed }
     if (usable.isEmpty() && sourceMarkdown.isBlank()) return ""
 
     return buildString {

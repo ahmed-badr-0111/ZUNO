@@ -57,7 +57,7 @@ class ZunoSwarmEngineTest {
             assertTrue(outcome.skippedFollowUpWave)
             assertFalse(outcome.trace.lanes.any { it.role == SwarmAgentRole.VERIFIER })
             assertEquals(listOf("A", "B", "C"), chunks.toList())
-            assertEquals(listOf(350), gateway.tokenRecords.map { it.third })
+            assertEquals(listOf(350), gateway.tokenRecords.filter { it.second == judgeId }.map { it.third })
             assertTrue(outcome.trace.verifiedSources.isNotEmpty())
             assertEquals(outcome.trace.verifiedSources.map { it.url }.distinct().size, outcome.trace.verifiedSources.size)
             assertNotNull(outcome.groundingMetadata)
@@ -260,8 +260,11 @@ private class FakeSwarmGateway : SwarmRuntimeGateway {
     @Volatile var behavior: suspend (SwarmGatewayCall) -> GeminiGenerateDetailedResult? = { null }
     private val callIndex = java.util.concurrent.atomic.AtomicInteger()
 
-    override suspend fun readApiKey(accountId: String): ByteArray =
-        ByteArray(32) { (it + 1).toByte() }.also(issuedKeyBuffers::add)
+    override suspend fun readApiKey(accountId: String): ByteArray {
+        val accountNumber = accountId.substringAfterLast("-").toIntOrNull() ?: 1
+        return ByteArray(32) { idx -> if (idx == 0) accountNumber.toByte() else (idx + 1).toByte() }
+            .also(issuedKeyBuffers::add)
+    }
 
     override fun usageSnapshots(accountIds: List<String>, modelId: String): Map<String, ModelUsageSnapshot> =
         accountIds.associateWith { ModelUsageSnapshot(0, 0, 0L, 0L, false) }
@@ -279,8 +282,13 @@ private class FakeSwarmGateway : SwarmRuntimeGateway {
         val accountId = "account-" + apiKey.first().toInt()
         val call = SwarmGatewayCall(modelId, accountId, featureFlags, responseMimeType, settings, prompt)
         calls += call
+        val override = behavior(call)
+        if (override != null) {
+            onRequestAccepted?.invoke()
+            override.totalTokens?.let { if (it > 0) onTokenUsage?.invoke(it) }
+            return override
+        }
         onRequestAccepted?.invoke()
-        behavior(call)?.let { return it }
         val text = when {
             prompt.contains("Create exactly") ->
                 """{"angles":[{"title":"Architecture","prompt":"Inspect architecture"},{"title":"Operations","prompt":"Inspect operations"}]}"""
