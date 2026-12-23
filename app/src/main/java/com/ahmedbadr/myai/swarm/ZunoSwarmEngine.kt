@@ -138,7 +138,17 @@ internal data class SwarmRequestFailure(
     val isDailyQuotaExceeded: Boolean
 )
 
-internal class ZunoSwarmEngine(
+internal private fun formatLaneAccountLabel(account: ApiAccountEntity): String {
+    val acc = account.accountLabel.trim()
+    val proj = account.projectLabel.trim()
+    return if (proj.isNotBlank() && !proj.equals(acc, ignoreCase = true)) {
+        if (acc.isBlank()) proj else "$acc · $proj"
+    } else {
+        acc
+    }
+}
+
+class ZunoSwarmEngine(
     private val pool: SmartApiPool,
     private val gateway: SwarmRuntimeGateway,
     private val blackBoxStore: SwarmBlackBoxStore? = null,
@@ -362,7 +372,7 @@ internal class ZunoSwarmEngine(
                         continue@leaseLoop
                     }
                     try {
-                        lane = lane.copy(accountLabel = acquired.account.accountLabel, status = SwarmLaneStatus.RUNNING)
+                        lane = lane.copy(accountLabel = formatLaneAccountLabel(acquired.account), status = SwarmLaneStatus.RUNNING)
                         updateLane(lane)
                         while (true) {
                             try {
@@ -531,13 +541,14 @@ internal class ZunoSwarmEngine(
         request: SwarmRunRequest,
         model: SwarmModelDescriptor,
         prompt: String,
+        waveIndex: Int,
         effectiveSafetySettings: List<ModelSafetySetting>,
         onJudgeTextChunk: ((String) -> Unit)?
     ): Pair<String, GeminiGroundingMetadata?> {
         val laneId = "judge"
         val started = clock()
         var lane = SwarmLaneTrace(
-            laneId, 5, SwarmAgentRole.JUDGE, "Final Judge", model.id, "", SwarmLaneStatus.QUEUED
+            laneId, waveIndex, SwarmAgentRole.JUDGE, "Final Judge", model.id, "", SwarmLaneStatus.QUEUED
         )
         updateLane(lane)
         if (!tryReserveCallSlot(reservedCalls, request.config.maxCallsPerRun, reserveTailForJudge = 0)) {
@@ -581,7 +592,7 @@ internal class ZunoSwarmEngine(
                         continue@leaseLoop
                     }
                     try {
-                        lane = lane.copy(accountLabel = acquired.account.accountLabel)
+                        lane = lane.copy(accountLabel = formatLaneAccountLabel(acquired.account))
                         updateLane(lane)
                         val text = StringBuilder()
                         var maxTokensReported = 0
@@ -728,8 +739,14 @@ internal class ZunoSwarmEngine(
                 tpmLimit = ModelCapabilityRegistry.find(searchModel.id)?.tokensPerMinute
             )
             val contextBrief = buildPlannerContextBrief(request.recentChatTurns)
+            val plannedLaneCount = when (request.config.recipe) {
+                SwarmRecipe.WAR_ROOM -> 3
+                SwarmRecipe.DEEP_RESEARCH -> computeAutoAngleCount(
+                    readyKeysCount, request.config.preset, request.config.maxCallsPerRun
+                )
+            }
             val concurrency = computeAdaptiveConcurrency(
-                readyKeysCount, DEFAULT_MOBILE_MAX_CONCURRENCY, request.config.manualConcurrencyCap
+                readyKeysCount, plannedLaneCount, request.config.manualConcurrencyCap
             )
             updateState {
                 it.copy(
@@ -910,7 +927,12 @@ internal class ZunoSwarmEngine(
                 )
             }
             val (finalText, judgeGrounding) = runPooledStreamingJudge(
-                request, judgeModel, judgePrompt, effectiveSafetySettings, onJudgeTextChunk
+                request = request,
+                model = judgeModel,
+                prompt = judgePrompt,
+                waveIndex = if (request.config.recipe == SwarmRecipe.WAR_ROOM) 3 else 5,
+                effectiveSafetySettings = effectiveSafetySettings,
+                onJudgeTextChunk = onJudgeTextChunk
             )
             val finalSources = deduplicateAndNumberSources(groundingSnapshot() + judgeGrounding?.sources.orEmpty().map {
                 SwarmGroundingSource(it.title, it.uri, extractDomain(it.uri).ifBlank { null })
