@@ -23,7 +23,6 @@ import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.gemini.GroundingSource
 import com.ahmedbadr.myai.gemini.GroundingSourceKind
 import com.ahmedbadr.myai.swarm.DefaultSwarmRuntimeGateway
-import com.ahmedbadr.myai.swarm.PendingSwarmPartial
 import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
@@ -127,6 +126,15 @@ internal data class BranchCompactionSheetState(
     val summaryDraft: String = "",
     val errorMessage: String? = null,
     val isCreatingBranch: Boolean = false
+)
+
+internal data class PendingSwarmPartial(
+    val conversationId: String,
+    val query: String,
+    val judgeModelId: String,
+    val markdown: String,
+    val trace: SwarmRunTrace,
+    val groundingMetadata: GeminiGroundingMetadata?
 )
 
 internal class GenerationViewModel(
@@ -818,15 +826,6 @@ internal class GenerationViewModel(
             }
         }
     }
-
-    internal data class PendingSwarmPartial(
-        val conversationId: String,
-        val query: String,
-        val judgeModelId: String,
-        val markdown: String,
-        val trace: SwarmRunTrace,
-        val groundingMetadata: GeminiGroundingMetadata?
-    )
 
     override fun onCleared() {
         generationScope.cancel()
