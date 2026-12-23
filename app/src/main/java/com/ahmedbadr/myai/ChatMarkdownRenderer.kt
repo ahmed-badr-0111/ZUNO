@@ -57,6 +57,41 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 
+
+@Composable
+private fun MarkdownDisplayMath(formula: String, isClosed: Boolean, highlightQuery: String) {
+    val highlighted = remember(formula, highlightQuery) {
+        buildAnnotatedString {
+            append(formula)
+            val query = highlightQuery.trim()
+            if (query.isNotEmpty()) {
+                var from = 0
+                while (from <= length - query.length) {
+                    val start = indexOf(query, from, ignoreCase = true)
+                    if (start < 0) break
+                    addStyle(SpanStyle(background = Color(0x662F9BFF), color = Color.White, fontWeight = FontWeight.SemiBold), start, start + query.length)
+                    from = start + query.length
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xFF080D16),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        ) {
+            Text(
+                text = highlighted,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 13.dp),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                color = Color(0xFFEAF3FF)
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MarkdownMessage(
     markdown: String,
@@ -97,6 +132,7 @@ internal fun MarkdownMessage(
                     }
                 }
                 is MarkdownBlock.Code -> MarkdownCodeBlock(block.language, block.text, block.isClosed)
+                is MarkdownBlock.Math -> MarkdownDisplayMath(block.formatted, block.isClosed, highlightQuery)
                 is MarkdownBlock.BulletList -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     block.structuredItems.forEach { item ->
                         val isRtl = remember(item.text) { isRtlDominantText(item.text) }
@@ -380,6 +416,7 @@ private fun rememberInlineMarkdown(
                 nodes.forEach { node ->
                     when (node) {
                         is InlineMarkdownNode.Text -> append(node.text)
+                        is InlineMarkdownNode.Math -> withStyle(SpanStyle(color = Color(0xFFEAF3FF), fontWeight = FontWeight.Medium)) { append(node.displayText) }
                         is InlineMarkdownNode.Code -> withStyle(
                             SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0xFF15243A), color = Color(0xFF75C8FF))
                         ) { append(node.text) }
