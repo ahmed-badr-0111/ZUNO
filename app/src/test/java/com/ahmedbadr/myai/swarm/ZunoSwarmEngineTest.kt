@@ -34,7 +34,7 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 class ZunoSwarmEngineTest {
-    private val workerId = "gemini-2.5-flash-lite"
+    private val workerId = "gemini-3.5-flash-lite"
     private val judgeId = "gemini-3.8-flash"
 
     @Test
@@ -65,7 +65,7 @@ class ZunoSwarmEngineTest {
             assertEquals(0, enginePool(engine).activeLeaseCount())
             assertTrue(gateway.issuedKeyBuffers.all { buf -> buf.all { byte -> byte == 0.toByte() } })
             assertTrue(gateway.calls.any { it.responseMimeType == "application/json" && it.settings.systemInstruction.isEmpty() })
-            assertTrue(gateway.calls.filter { it.featureFlags.googleSearchEnabled }.all { it.responseMimeType == null })
+            assertWebToolsDisabled(gateway)
         } finally { dir.deleteRecursively() }
     }
 
@@ -79,6 +79,7 @@ class ZunoSwarmEngineTest {
         assertFalse(outcome.skippedFollowUpWave)
         assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.VERIFIER && it.status == SwarmLaneStatus.COMPLETED })
         assertTrue(outcome.trace.verifiedSources.any { it.url.contains("verify.example") })
+        assertWebToolsDisabled(gateway)
         assertEquals(outcome.trace.verifiedSources.map { it.url }.distinct().size, outcome.trace.verifiedSources.size)
     }
 
@@ -110,6 +111,7 @@ class ZunoSwarmEngineTest {
         assertTrue(engine.state.value.lanes.any { it.laneId == laneId && it.status == SwarmLaneStatus.SKIPPED })
         assertEquals(0, enginePool(engine).activeLeaseCount())
         assertTrue(gateway.issuedKeyBuffers.all { it.all { byte -> byte == 0.toByte() } })
+        assertWebToolsDisabled(gateway)
     }
 
     @Test
@@ -123,6 +125,7 @@ class ZunoSwarmEngineTest {
             async(Dispatchers.Default) { engine(gateway).execute(request(accounts = accounts(3))) }.await()
         }
         assertTrue(gateway.calls.any { it.accountId != "account-1" })
+        assertWebToolsDisabled(gateway)
 
         val ioGateway = FakeSwarmGateway()
         ioGateway.behavior = { call ->
@@ -135,6 +138,7 @@ class ZunoSwarmEngineTest {
         }
         assertTrue(outcome.partialSynthesis)
         assertTrue(ioGateway.calls.count { it.prompt.contains("Identify subtle edge cases") } <= 2)
+        assertWebToolsDisabled(ioGateway)
         accounts(3).forEach { account -> assertEquals(0, enginePool(ioEngine).snapshot(account.id, workerId).failures) }
     }
 
@@ -149,6 +153,7 @@ class ZunoSwarmEngineTest {
         assertTrue(outcome.trace.totalCalls <= 4)
         assertEquals(1, gateway.requestRecords.count { it.second == judgeId })
         assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.JUDGE && it.status == SwarmLaneStatus.COMPLETED })
+        assertWebToolsDisabled(gateway)
     }
 
     @Test
@@ -167,12 +172,13 @@ class ZunoSwarmEngineTest {
         assertEquals(SwarmExecutionPhase.CANCELLED, engine.state.value.phase)
         assertEquals(0, enginePool(engine).activeLeaseCount())
         assertTrue(gateway.issuedKeyBuffers.all { it.all { byte -> byte == 0.toByte() } })
+        assertWebToolsDisabled(gateway)
         val lane = SwarmLaneTrace("worker", 2, SwarmAgentRole.WEB_SEARCHER, "Finding", workerId, "A",
             SwarmLaneStatus.COMPLETED, outputText = "completed finding")
-        assertTrue(buildPartialFindingsMarkdown("question", listOf(lane), emptyList()).contains("completed finding"))
+        assertTrue(buildPartialFindingsMarkdown("question", listOf(lane), emptyList<SwarmNumberedSource>()).contains("completed finding"))
         assertFalse(buildPartialFindingsMarkdown("question",
-            listOf(lane.copy(role = SwarmAgentRole.PLANNER, outputText = "raw JSON")), emptyList()).contains("raw JSON"))
-        assertTrue(buildPartialFindingsMarkdown("question", emptyList(), emptyList(), "streaming text").contains("streaming text"))
+            listOf(lane.copy(role = SwarmAgentRole.PLANNER, outputText = "raw JSON")), emptyList<SwarmNumberedSource>()).contains("raw JSON"))
+        assertTrue(buildPartialFindingsMarkdown("question", emptyList<SwarmLaneTrace>(), emptyList<SwarmNumberedSource>(), "streaming text").contains("streaming text"))
     }
 
     @Test
@@ -186,6 +192,7 @@ class ZunoSwarmEngineTest {
         ))
         assertTrue(gateway.calls.filter { it.modelId == workerId }.all { it.settings.systemInstruction.isEmpty() })
         assertTrue(gateway.streamCalls.single().settings.systemInstruction.contains(chatStyle))
+        assertWebToolsDisabled(gateway)
         val gemmaGateway = FakeSwarmGateway()
         engine(gemmaGateway).execute(request(
             accounts = accounts(3),
@@ -195,12 +202,17 @@ class ZunoSwarmEngineTest {
         assertTrue(gemmaGateway.calls.filter { it.modelId.startsWith("gemma") }.all { it.settings.safetySettings.isEmpty() })
     }
 
+    private fun assertWebToolsDisabled(gateway: FakeSwarmGateway) {
+        assertTrue(gateway.calls.all { !it.featureFlags.googleSearchEnabled && !it.featureFlags.urlContextEnabled })
+        assertTrue(gateway.streamCalls.all { !it.featureFlags.googleSearchEnabled && !it.featureFlags.urlContextEnabled })
+    }
+
     private fun request(
         recipe: SwarmRecipe = SwarmRecipe.DEEP_RESEARCH,
         accounts: List<ApiAccountEntity> = accounts(3),
         config: SwarmConfig = SwarmConfig(workerModelOverrideId = workerId, judgeModelOverrideId = judgeId),
         chatSystemInstruction: String = "",
-        chatSafetySettings: List<ModelSafetySetting> = emptyList()
+        chatSafetySettings: List<ModelSafetySetting> = emptyList<ModelSafetySetting>()
     ) = SwarmRunRequest(
         runId = "run-1", conversationId = "conv", query = "Explain deterministic distributed scheduling",
         config = config.copy(recipe = recipe), accounts = accounts, preferredAccountId = null,
@@ -255,8 +267,8 @@ private class FakeSwarmGateway : SwarmRuntimeGateway {
     val calls = CopyOnWriteArrayList<SwarmGatewayCall>()
     val streamCalls = CopyOnWriteArrayList<SwarmGatewayCall>()
     var gapNeedsFollowUp = false
-    var judgeUsage: List<Int> = emptyList()
-    var searchGrounding: List<GeminiGroundingMetadata> = emptyList()
+    var judgeUsage: List<Int> = emptyList<Int>()
+    var searchGrounding: List<GeminiGroundingMetadata> = emptyList<GeminiGroundingMetadata>()
     @Volatile var behavior: suspend (SwarmGatewayCall) -> GeminiGenerateDetailedResult? = { null }
     private val callIndex = java.util.concurrent.atomic.AtomicInteger()
 

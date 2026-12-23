@@ -136,10 +136,11 @@ internal class SwarmPolicyAndFairShareTest {
     )
 
     @Test
-    fun resolveSwarmModelsSplitsSearchAndNonSearchWorkersAndHandlesThinkingModes() {
+    fun resolveSwarmModelsRoutesBothWorkersToWorkhorseAndHandlesThinkingModes() {
         val auto = resolveSwarmModels(SwarmConfig(), models, "fallback")
-        assertEquals("gemini-2.5-flash-lite", auto.searchWorkerModelId)
+        assertEquals("gemini-3.5-flash-lite", auto.searchWorkerModelId)
         assertEquals("gemini-3.5-flash-lite", auto.nonSearchWorkerModelId)
+        assertEquals(null, auto.searchCapabilityWarning)
         assertEquals("gemini-3.8-flash", auto.judgeModelId)
 
         assertEquals(
@@ -154,7 +155,8 @@ internal class SwarmPolicyAndFairShareTest {
             SwarmConfig(workerModelOverrideId = "gemma-4-31b-it"), models, "fallback"
         )
         assertEquals("gemma-4-31b-it", gemmaOverride.searchWorkerModelId)
-        assertNotNull(gemmaOverride.searchCapabilityWarning)
+        assertEquals("gemma-4-31b-it", gemmaOverride.nonSearchWorkerModelId)
+        assertEquals(null, gemmaOverride.searchCapabilityWarning)
 
         val gen3 = resolveSwarmThinking(models[2], SwarmThinkingTier.HIGH, SwarmPreset.BALANCED, false)
         assertEquals("high", gen3.thinkingLevel)
