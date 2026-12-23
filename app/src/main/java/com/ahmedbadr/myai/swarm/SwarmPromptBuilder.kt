@@ -26,7 +26,7 @@ internal fun resolveJudgeSystemInstruction(config: SwarmConfig, chatSystemInstru
     }
 
 internal fun buildDeepResearchPlannerPrompt(query: String, contextBrief: String, angleCount: Int): String = buildString {
-    appendLine("Create exactly $angleCount distinct, non-overlapping research angles, in the same language as the question.")
+    appendLine("Create exactly $angleCount distinct, non-overlapping deep analytical angles, in the same language as the question.")
     appendLine("Each worker prompt must be fully self-contained. Incorporate context only when it is non-blank and relevant.")
     appendLine("Return ONLY valid JSON, no fences or commentary, matching:")
     appendLine("""{"angles":[{"title":"...","prompt":"..."}]}""")
@@ -37,12 +37,13 @@ internal fun buildDeepResearchPlannerPrompt(query: String, contextBrief: String,
 }
 
 internal fun buildDeepResearchWorkerPrompt(query: String, subTask: SwarmSubTask): String = """
-You are an isolated research worker. Focus strictly on the assigned angle in the context of the research question.
+You are an isolated deep analytical specialist. Focus strictly on the assigned angle in the context of the question.
+Examine mechanisms, trade-offs, edge cases, assumptions, and implications with concrete reasoning.
 Question: $query
 Angle: ${subTask.title}
 Task: ${subTask.prompt}
-Return concise, high-density factual findings in the same language as the question, using compact bullets.
-Prioritize verifiable facts, numbers, dates, and key takeaways. Label uncertainty; never invent citations or URLs.
+Return concise, high-density analytical findings in the same language as the question, using compact bullets.
+Distinguish established knowledge from inference and uncertainty. Do not expect live web research; never fabricate current facts, citations, sources, or URLs.
 """.trimIndent()
 
 internal fun buildDeepResearchGapPrompt(query: String, workerOutputs: List<Pair<String, String>>, maxFollowUps: Int = 3): String = buildString {
@@ -58,7 +59,7 @@ internal fun buildDeepResearchGapPrompt(query: String, workerOutputs: List<Pair<
 }
 
 internal fun buildDeepResearchVerifierPrompt(query: String, followUpTask: SwarmSubTask, gapSummary: String): String = """
-Independently verify only the exact material gap or contradiction described here.
+Independently verify through careful reasoning only the exact material gap or contradiction described here; do not rely on live web search or fabricate current facts or URLs.
 Research question: $query
 Gap summary: $gapSummary
 Target: ${followUpTask.title}
