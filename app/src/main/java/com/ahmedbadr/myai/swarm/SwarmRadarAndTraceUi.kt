@@ -324,6 +324,7 @@ internal fun laneStatusLabel(status: SwarmLaneStatus): String = when (status) {
     SwarmLaneStatus.FAILED -> "Failed"
 }
 
+@Composable
 internal fun laneStatusColor(status: SwarmLaneStatus): Color = when (status) {
     SwarmLaneStatus.COMPLETED -> Color(0xFF81C784)
     SwarmLaneStatus.RUNNING -> Color(0xFF64B5F6)
