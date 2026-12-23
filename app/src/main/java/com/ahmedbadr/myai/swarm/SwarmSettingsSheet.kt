@@ -78,12 +78,8 @@ internal fun SwarmSettingsSheet(
     onDismiss: () -> Unit
 ) {
     val resolved = resolveSwarmModels(config, availableModels, activeChatModelId)
-    val searchWorkerDescriptor = availableModels.firstOrNull { it.id == resolved.searchWorkerModelId }
-    val nonSearchWorkerDescriptor = availableModels.firstOrNull { it.id == resolved.nonSearchWorkerModelId }
-    val selectedWorker = config.workerModelOverrideId?.let { id -> availableModels.firstOrNull { it.id == id } }
-    val effectiveWorkerDescriptors = if (config.workerModelOverrideId == null) {
-        listOfNotNull(searchWorkerDescriptor, nonSearchWorkerDescriptor).distinctBy { it.id }
-    } else listOfNotNull(selectedWorker)
+    val effectiveWorkerDescriptor = availableModels.firstOrNull { it.id == resolved.nonSearchWorkerModelId }
+    val effectiveWorkerDescriptors = listOfNotNull(effectiveWorkerDescriptor)
     val judgeDescriptor = availableModels.firstOrNull { it.id == resolved.judgeModelId }
     val workerThinkingSupported = effectiveWorkerDescriptors.any {
         it.thinkingLevels.isNotEmpty() || it.thinkingBudgetMin != null
@@ -142,16 +138,15 @@ internal fun SwarmSettingsSheet(
                 SettingDropdown(
                     "Worker Model",
                     config.workerModelOverrideId.orEmpty(),
-                    listOf("" to "Auto (Smart Split)") + availableModels.map { it.id to it.displayName }
+                    listOf("" to "Auto (Workhorse)") + availableModels.map { it.id to it.displayName }
                 ) { onUpdateConfig(config.copy(workerModelOverrideId = it.takeIf(String::isNotBlank))) }
                 if (config.workerModelOverrideId == null) {
                     Text(
-                        "Auto: Search → ${resolved.searchWorkerModelId} · Logic → ${resolved.nonSearchWorkerModelId}",
+                        "Auto: ${resolved.nonSearchWorkerModelId} (Workhorse)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                resolved.searchCapabilityWarning?.let { WarningPill(it) }
                 if (workerThinkingSupported) {
                     Text("Worker Thinking", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     ThinkingTierStrip(config.workerThinkingTier, workerSupportsXHigh) {
@@ -165,8 +160,15 @@ internal fun SwarmSettingsSheet(
                 SettingDropdown(
                     "Judge Model",
                     config.judgeModelOverrideId.orEmpty(),
-                    listOf("" to "Auto (Preset) · ${resolved.judgeModelId}") + availableModels.map { it.id to it.displayName }
+                    listOf("" to "Auto (Preset)") + availableModels.map { it.id to it.displayName }
                 ) { onUpdateConfig(config.copy(judgeModelOverrideId = it.takeIf(String::isNotBlank))) }
+                if (config.judgeModelOverrideId == null) {
+                    Text(
+                        "Auto: ${resolved.judgeModelId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (judgeThinkingSupported) {
                     Text("Judge Thinking", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     ThinkingTierStrip(config.judgeThinkingTier, judgeSupportsXHigh) {
