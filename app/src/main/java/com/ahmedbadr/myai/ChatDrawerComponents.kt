@@ -66,7 +66,8 @@ internal fun ChatHistoryDrawerContent(
     onDelete: (String) -> Unit,
     messageSearchHits: List<MessageSearchHit> = emptyList(),
     isSearchingMessages: Boolean = false,
-    onSelectMessageHit: (conversationId: String, messageId: String) -> Unit = { _, _ -> }
+    onSelectMessageHit: (conversationId: String, messageId: String) -> Unit = { _, _ -> },
+    backupActionsEnabled: Boolean = true
 ) {
     val filtered = conversations.filter { it.title.contains(searchQuery.trim(), ignoreCase = true) }
     Column(
@@ -135,7 +136,8 @@ internal fun ChatHistoryDrawerContent(
                         onSelect = { onSelect(conversation.id) },
                         onRename = { onRename(conversation.id) },
                         onExport = { onExport(conversation.id) },
-                        onDelete = { onDelete(conversation.id) }
+                        onDelete = { onDelete(conversation.id) },
+                        backupActionsEnabled = backupActionsEnabled
                     )
                 }
             }
@@ -167,6 +169,7 @@ internal fun ChatHistoryDrawerContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onImportBackup,
+                enabled = backupActionsEnabled,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
@@ -178,6 +181,7 @@ internal fun ChatHistoryDrawerContent(
             }
             OutlinedButton(
                 onClick = onExportAll,
+                enabled = backupActionsEnabled,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
@@ -204,7 +208,8 @@ private fun ConversationDrawerRow(
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    backupActionsEnabled: Boolean
 ) {
     var menuExpanded by remember(conversation.id) { mutableStateOf(false) }
     Surface(
@@ -265,6 +270,7 @@ private fun ConversationDrawerRow(
                     DropdownMenuItem(
                         text = { Text("Export conversation") },
                         leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
+                        enabled = backupActionsEnabled,
                         onClick = { menuExpanded = false; onExport() }
                     )
                     DropdownMenuItem(
