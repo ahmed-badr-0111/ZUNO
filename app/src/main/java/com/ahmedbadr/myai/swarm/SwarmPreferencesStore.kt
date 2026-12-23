@@ -32,7 +32,7 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
         if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
     private inline fun <reified T : Enum<T>> enumValue(raw: String?, default: T): T =
-        enumValues<T>().entries.firstOrNull { it.name == raw } ?: default
+        enumValues<T>().firstOrNull { it.name == raw } ?: default
 
     fun loadConfig(): SwarmConfig = synchronized(lock) {
         runCatching {
