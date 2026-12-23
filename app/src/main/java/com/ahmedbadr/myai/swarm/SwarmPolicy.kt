@@ -199,7 +199,7 @@ internal fun extractJsonBlock(raw: String): String? {
             }
             if (inString) {
                 if (escaped) escaped = false
-                else if (c == '\\\\') escaped = true
+                else if (c == '\\') escaped = true
                 else if (c == '"') inString = false
                 continue
             }
