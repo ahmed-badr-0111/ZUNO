@@ -1,6 +1,9 @@
 package com.ahmedbadr.myai.data.repository
 
 import androidx.room.withTransaction
+import com.ahmedbadr.myai.BranchTitleKind
+import com.ahmedbadr.myai.CompactedMessageBlueprint
+import com.ahmedbadr.myai.buildUniqueBranchTitle
 import com.ahmedbadr.myai.data.backup.BackupConversation
 import com.ahmedbadr.myai.data.backup.ChatBackup
 import com.ahmedbadr.myai.data.local.MyAiDatabase
@@ -246,11 +249,12 @@ class LocalDataRepository(
         sourceConversation: ConversationEntity,
         sourceMessages: List<MessageEntity>,
         clonedAttachmentsByMessageId: Map<String, String?> = emptyMap(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        existingTitles: Collection<String> = emptyList()
     ): ConversationEntity {
         val forkedConversation = ConversationEntity(
             id = UUID.randomUUID().toString(),
-            title = buildForkedConversationTitle(sourceConversation.title),
+            title = buildUniqueBranchTitle(sourceConversation.title, BranchTitleKind.BRANCH, existingTitles),
             createdAt = nowMillis,
             updatedAt = nowMillis,
             selectedModelId = sourceConversation.selectedModelId,
@@ -268,6 +272,49 @@ class LocalDataRepository(
             }
         }
         return forkedConversation
+    }
+
+    internal suspend fun createCompactedConversation(
+        sourceConversation: ConversationEntity,
+        blueprints: List<CompactedMessageBlueprint>,
+        clonedAttachmentsBySourceMessageId: Map<String, String?> = emptyMap(),
+        existingTitles: Collection<String> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): ConversationEntity {
+        require(blueprints.isNotEmpty()) { "Compacted conversation must include at least one message." }
+        val compactedConversation = ConversationEntity(
+            id = UUID.randomUUID().toString(),
+            title = buildUniqueBranchTitle(sourceConversation.title, BranchTitleKind.COMPACT, existingTitles),
+            createdAt = nowMillis,
+            updatedAt = nowMillis,
+            selectedModelId = sourceConversation.selectedModelId,
+            isArchived = false
+        )
+        val compactedMessages = blueprints.map { blueprint ->
+            MessageEntity(
+                id = UUID.randomUUID().toString(),
+                conversationId = compactedConversation.id,
+                role = blueprint.role,
+                content = blueprint.content,
+                createdAt = blueprint.createdAt,
+                modelId = blueprint.modelId,
+                status = blueprint.status,
+                attachmentsJson = if (
+                    blueprint.sourceMessageId != null &&
+                    clonedAttachmentsBySourceMessageId.containsKey(blueprint.sourceMessageId)
+                ) {
+                    clonedAttachmentsBySourceMessageId[blueprint.sourceMessageId]
+                } else {
+                    blueprint.attachmentsJson
+                },
+                generationSettingsJson = blueprint.generationSettingsJson
+            )
+        }
+        database.withTransaction {
+            database.conversationDao().insert(compactedConversation)
+            database.messageDao().insertAll(compactedMessages)
+        }
+        return compactedConversation
     }
 
     suspend fun saveModelSettings(modelId: String, settingsJson: String) {
@@ -315,15 +362,8 @@ internal fun defaultTitleConversationIds(conversations: List<ConversationEntity>
 
 
 /** Builds a distinct branch title while respecting the persisted title limit. */
-internal fun buildForkedConversationTitle(originalTitle: String): String {
-    val trimmed = originalTitle.trim().ifBlank { "New conversation" }
-    val suffix = " (Branch)"
-    return if (trimmed.endsWith(suffix)) {
-        trimmed.take(500)
-    } else {
-        trimmed.take(500 - suffix.length).trimEnd() + suffix
-    }
-}
+internal fun buildForkedConversationTitle(originalTitle: String): String =
+    buildUniqueBranchTitle(originalTitle, BranchTitleKind.BRANCH)
 
 /** Splits a fork at the selected message, keeping user drafts out of persisted history. */
 internal data class ForkSplitResult(

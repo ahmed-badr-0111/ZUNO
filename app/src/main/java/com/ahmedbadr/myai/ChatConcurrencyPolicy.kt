@@ -35,7 +35,10 @@ internal fun canStartFork(
     isForking: Boolean,
     isTranscribing: Boolean,
     isAnalyzingAudio: Boolean,
-    isLiveVoiceActiveOrConnecting: Boolean
+    isLiveVoiceActiveOrConnecting: Boolean,
+    backupBusy: Boolean = false,
+    isLiveTranscriptionActiveOrConnecting: Boolean = false,
+    isCompacting: Boolean = false
 ): Boolean =
     selectedConversationId != null &&
         !isSending &&
@@ -43,7 +46,10 @@ internal fun canStartFork(
         !isForking &&
         !isTranscribing &&
         !isAnalyzingAudio &&
-        !isLiveVoiceActiveOrConnecting
+        !isLiveVoiceActiveOrConnecting &&
+        !backupBusy &&
+        !isLiveTranscriptionActiveOrConnecting &&
+        !isCompacting
 
 internal fun <T> filterItemsForConversation(
     selectedConversationId: String?,

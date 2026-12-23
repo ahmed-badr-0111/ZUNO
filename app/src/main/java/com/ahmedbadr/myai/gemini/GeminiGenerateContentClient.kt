@@ -85,22 +85,31 @@ class GeminiGenerateContentClient(
     ): String = withContext(Dispatchers.IO) {
         val requestBody = buildRequestBody(modelId, apiKey, turns, settings, featureFlags)
         val connection = (URL("$BASE_URL/$modelId:generateContent").openConnection() as HttpURLConnection)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
         try {
-            configure(connection, apiKey)
-            connection.readTimeout = readTimeoutMs
-            connection.outputStream.use { output ->
-                output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
-            }
+            try {
+                configure(connection, apiKey)
+                connection.readTimeout = readTimeoutMs
+                connection.outputStream.use { output ->
+                    output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
+                }
 
-            val status = connection.responseCode
-            val responseText = readResponseBody(connection, status)
-            if (status !in 200..299) {
-                throw apiException(connection, status, responseText)
+                val status = connection.responseCode
+                val responseText = readResponseBody(connection, status)
+                if (status !in 200..299) {
+                    throw apiException(connection, status, responseText)
+                }
+                onRequestAccepted?.invoke()
+                parseTotalTokenCount(responseText)?.let { onTokenUsage?.invoke(it) }
+                parseCompleteResponse(responseText)
+            } catch (error: IOException) {
+                coroutineContext.ensureActive()
+                throw error
             }
-            onRequestAccepted?.invoke()
-            parseTotalTokenCount(responseText)?.let { onTokenUsage?.invoke(it) }
-            parseCompleteResponse(responseText)
         } finally {
+            cancelHandle?.dispose()
             connection.disconnect()
         }
     }

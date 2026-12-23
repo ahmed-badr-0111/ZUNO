@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
@@ -511,7 +512,10 @@ internal fun ChatComposer(
     onToggleLiveVoiceAttachChatContext: () -> Unit = {},
     showSharedPresets: Boolean = false,
     onApplySharedPreset: (SharedPromptPreset) -> Unit = {},
-    onDismissSharedPresets: () -> Unit = {}
+    onDismissSharedPresets: () -> Unit = {},
+    showCompactAction: Boolean = false,
+    canCompact: Boolean = false,
+    onCompact: () -> Unit = {}
 ) {
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
@@ -540,7 +544,7 @@ internal fun ChatComposer(
     if (showSharedPresets) {
         SharedContentPresetStrip(onApplyPreset = onApplySharedPreset, onDismiss = onDismissSharedPresets)
     }
-    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null || showYouTubeChip || showWebUrlSuggestionChip) {
+    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null || showYouTubeChip || showWebUrlSuggestionChip || showCompactAction) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
@@ -598,6 +602,7 @@ internal fun ChatComposer(
             tokenState?.let { state ->
                 TokenBudgetPill(state = state, canVerify = canVerifyTokens, onVerify = onVerifyTokens)
             }
+            if (showCompactAction) CompactContextPill(enabled = canCompact, onClick = onCompact)
         }
     }
     Surface(
@@ -973,6 +978,30 @@ private fun SharedContentPresetStrip(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun CompactContextPill(enabled: Boolean, onClick: () -> Unit) {
+    val accent = Color(0xFFFBBF24)
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = accent.copy(alpha = if (enabled) 0.14f else 0.07f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (enabled) 0.5f else 0.2f)),
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = accent.copy(alpha = if (enabled) 1f else 0.45f))
+            Text("Compact", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

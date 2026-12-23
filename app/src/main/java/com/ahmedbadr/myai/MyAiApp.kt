@@ -111,6 +111,7 @@ import com.ahmedbadr.myai.data.repository.MessageSearchHit
 import com.ahmedbadr.myai.data.repository.findInChatMatchMessageIds
 import com.ahmedbadr.myai.data.repository.stepSearchMatchIndex
 import com.ahmedbadr.myai.data.repository.defaultTitleConversationIds
+import com.ahmedbadr.myai.data.repository.splitMessagesForFork
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.detectLinksInText
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
@@ -331,7 +332,10 @@ fun MyAiApp(
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
     val isPreparingSend by generationOwner.isPreparingSend
+    val branchCompactionSheet by generationOwner.branchCompactionSheet
+    val isCompacting by generationOwner.isCompacting
     var isForking by remember { mutableStateOf(false) }
+    val isBranchOrCompactionBusy = isForking || isCompacting || (branchCompactionSheet?.isCreatingBranch == true)
     val streamingText by generationOwner.streamingText
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
@@ -467,7 +471,7 @@ fun MyAiApp(
         isAnalyzingAudio = isAnalyzingAudio,
         isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
         isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
-    ) && ttsLoadingMessageId == null && ttsPlayingMessageId == null
+    ) && ttsLoadingMessageId == null && ttsPlayingMessageId == null && !isBranchOrCompactionBusy
     val canRunBackup = isBackupAllowed()
 
     var showSharedPresets by generationOwner.showSharedPresets
@@ -1683,6 +1687,26 @@ fun MyAiApp(
             )
         }
 
+    val currentContextTokens = verifiedTokenCount ?: estimatedPreFlightTokens.tokenCount
+    val showCompactSuggestion = selectedConversationId != null && selectedAccountId != null &&
+        shouldSuggestCompaction(
+            messageCount = messages.size,
+            estimatedOrVerifiedTokens = currentContextTokens,
+            modelTpmLimit = selectedCapability.tokensPerMinute ?: 0
+        )
+    val canTriggerCompact = canStartFork(
+        selectedConversationId = selectedConversationId,
+        isSending = isSending,
+        isPreparingSend = isPreparingSend,
+        isForking = isForking,
+        isTranscribing = isTranscribing,
+        isAnalyzingAudio = isAnalyzingAudio,
+        isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+        backupBusy = backupBusy,
+        isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+        isCompacting = isBranchOrCompactionBusy
+    ) && selectedAccountId != null && messages.size >= MIN_MESSAGES_TO_SUMMARIZE
+
     val canVerifyTokens = selectedCapability.supportsCountTokens &&
         selectedAccountId != null &&
         currentModelSettings != null &&
@@ -1754,6 +1778,66 @@ fun MyAiApp(
         selectedConversationId = target.conversationId
     }
 
+    fun buildCompactionSourceMessages(prefix: List<MessageEntity>): List<CompactionSourceMessage> =
+        prefix.map { message ->
+            val json = message.attachmentsJson
+            val imageTags = json?.takeIf { it.isNotBlank() }?.let { value ->
+                runCatching { imageStore.decodeMetadata(value) }.getOrDefault(emptyList())
+                    .map { img -> "[Image: ${img.displayName}]" }
+            }.orEmpty()
+            val documentTags = json?.takeIf { it.isNotBlank() }?.let { value ->
+                runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(value) }.getOrDefault(emptyList())
+                    .map { doc -> "[Document: ${doc.displayName}]" }
+            }.orEmpty()
+            CompactionSourceMessage(
+                id = message.id, role = message.role, content = message.content,
+                createdAt = message.createdAt, modelId = message.modelId, status = message.status,
+                attachmentTags = imageTags + documentTags, attachmentsJson = json,
+                generationSettingsJson = message.generationSettingsJson
+            )
+        }
+
+    fun estimateMessageListTokens(items: List<CompactionSourceMessage>): Int =
+        items.sumOf { msg -> estimateTextTokens(msg.content) + (if (msg.attachmentsJson.isNullOrBlank()) 0 else 128) }
+
+    fun openBranchSheetForMessage(targetMessageId: String, initialMode: BranchSheetMode) {
+        if (!canStartFork(
+                selectedConversationId = selectedConversationId, isSending = isSending,
+                isPreparingSend = isPreparingSend, isForking = isForking,
+                isTranscribing = isTranscribing, isAnalyzingAudio = isAnalyzingAudio,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                backupBusy = backupBusy,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isCompacting = isBranchOrCompactionBusy
+            )) return
+        val convId = selectedConversationId ?: return
+        val split = runCatching { splitMessagesForFork(messages, targetMessageId) }.getOrNull() ?: return
+        val sourceMessages = buildCompactionSourceMessages(split.persistedPrefix)
+        val plan = planConversationCompaction(sourceMessages, keepRecentVerbatim = true)
+        val modelOptions = ModelCapabilityRegistry.chatModels.map { capability ->
+            CompactionModelOption(
+                modelId = capability.id,
+                tpmLimit = capability.tokensPerMinute ?: 0,
+                rpdLimit = capability.requestsPerDay ?: 0
+            )
+        }
+        val recommendedModelId = selectRecommendedCompactionModelId(selectedModelId, modelOptions)
+        val beforeTokens = estimateMessageListTokens(sourceMessages)
+        generationOwner.openBranchCompactionSheet(
+            BranchCompactionSheetState(
+                conversationId = convId, targetMessageId = targetMessageId,
+                targetIsUserMessage = split.prefillUserMessage != null,
+                mode = if (initialMode == BranchSheetMode.COMPACT && !plan.canCompact) BranchSheetMode.FULL else initialMode,
+                keepRecentVerbatim = true, useRecommendedSummarizer = true,
+                activeModelId = selectedModelId, recommendedSummarizerModelId = recommendedModelId,
+                beforeTokens = beforeTokens, messageCountToBranch = split.persistedPrefix.size,
+                canCompact = plan.canCompact, compactUnavailableReason = plan.reasonIfUnavailable,
+                summarizedMessageCount = plan.messagesToSummarize.size,
+                preservedVerbatimCount = plan.preservedVerbatimMessages.size
+            )
+        )
+    }
+
     fun startNewChat(closeDrawer: Boolean = false) {
         val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
         val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
@@ -1783,10 +1867,15 @@ fun MyAiApp(
                 isForking = isForking,
                 isTranscribing = isTranscribing,
                 isAnalyzingAudio = isAnalyzingAudio,
-                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                backupBusy = backupBusy,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isCompacting = isBranchOrCompactionBusy
             )) return
         val conversationId = selectedConversationId ?: return
         isForking = true
+        generationOwner.setBranchCompactionCreating(true)
+        generationOwner.updateBranchCompactionSheet { it.copy(errorMessage = null) }
         scope.launch {
             val createdClonedImages = mutableListOf<StoredGeminiImage>()
             val createdClonedDocuments = mutableListOf<StoredGeminiDocument>()
@@ -1802,33 +1891,31 @@ fun MyAiApp(
                         val originalDocs = GeminiDocumentAttachmentStore.decodeDocumentMetadata(attachmentsJson)
                         val clonedDocs = documentStore.cloneDocuments(originalDocs)
                         createdClonedDocuments += clonedDocs
-                        clonedAttachmentsByMessageId[msg.id] =
-                            GeminiDocumentAttachmentStore.encodeCombinedMetadata(cloned, clonedDocs)
+                        clonedAttachmentsByMessageId[msg.id] = GeminiDocumentAttachmentStore.encodeCombinedMetadata(cloned, clonedDocs)
                     }
                 }
                 val draftAttachmentsJson = split.prefillUserMessage?.attachmentsJson
-                val clonedDraftImages = draftAttachmentsJson?.takeIf { it.isNotBlank() }
-                    ?.let { attachmentsJson ->
-                        imageStore.cloneImages(imageStore.decodeMetadata(attachmentsJson)).also { createdClonedImages += it }
-                    }.orEmpty()
-                val clonedDraftDocuments = draftAttachmentsJson?.takeIf { it.isNotBlank() }
-                    ?.let { attachmentsJson ->
-                        documentStore.cloneDocuments(GeminiDocumentAttachmentStore.decodeDocumentMetadata(attachmentsJson))
-                            .also { createdClonedDocuments += it }
-                    }.orEmpty()
-
-                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(
-                    selectedImages,
-                    editingOriginalImageNames
-                )
+                val clonedDraftImages = draftAttachmentsJson?.takeIf { it.isNotBlank() }?.let { json ->
+                    imageStore.cloneImages(imageStore.decodeMetadata(json)).also { createdClonedImages += it }
+                }.orEmpty()
+                val clonedDraftDocuments = draftAttachmentsJson?.takeIf { it.isNotBlank() }?.let { json ->
+                    documentStore.cloneDocuments(GeminiDocumentAttachmentStore.decodeDocumentMetadata(json))
+                        .also { createdClonedDocuments += it }
+                }.orEmpty()
+                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                 if (split.persistedPrefix.isNotEmpty()) {
+                    val existingTitles = withContext(Dispatchers.IO) {
+                        localData.observeConversations().first().map { it.title }
+                    }
                     val forked = localData.createForkedConversation(
-                        sourceConversation,
-                        split.persistedPrefix,
-                        clonedAttachmentsByMessageId
+                        sourceConversation = sourceConversation,
+                        sourceMessages = split.persistedPrefix,
+                        clonedAttachmentsByMessageId = clonedAttachmentsByMessageId,
+                        existingTitles = existingTitles
                     )
-                    runCatching { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                    runCatching { imageStore.delete(discardedImages) }
+                    runCatching { documentStore.delete(discardedDocuments) }
                     selectedConversationId = forked.id
                     draft = split.prefillUserMessage?.content.orEmpty()
                     selectedImages = clonedDraftImages
@@ -1844,14 +1931,11 @@ fun MyAiApp(
                     highlightedMessageId = null
                     generationOwner.clearRetryContext()
                     errorText = null
-                    val toast = if (split.prefillUserMessage != null) {
-                        "Branch created · message ready to send"
-                    } else {
-                        "Branch created"
-                    }
+                    val toast = if (split.prefillUserMessage != null) "Branch created · message ready to send" else "Branch created"
                     Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
                 } else {
-                    runCatching { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                    runCatching { imageStore.delete(discardedImages) }
+                    runCatching { documentStore.delete(discardedDocuments) }
                     selectedConversationId = null
                     draft = split.prefillUserMessage?.content.orEmpty()
                     selectedImages = clonedDraftImages
@@ -1878,10 +1962,165 @@ fun MyAiApp(
             } catch (error: Exception) {
                 if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
                 if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
-                errorText = error.message?.takeIf { it.isNotBlank() }
-                    ?: "Unable to branch conversation."
+                val failureMessage = error.message?.takeIf { it.isNotBlank() } ?: "Unable to branch conversation."
+                errorText = failureMessage
+                generationOwner.updateBranchCompactionSheet { it.copy(errorMessage = failureMessage) }
             } finally {
                 isForking = false
+                generationOwner.setBranchCompactionCreating(false)
+            }
+        }
+    }
+
+    fun triggerCompactionSummary(sheet: BranchCompactionSheetState) {
+        val accountId = selectedAccountId ?: return
+        if (isForking || isCompacting || sheet.isCreatingBranch || sheet.status == CompactionGenerationStatus.GENERATING) return
+        generationOwner.updateBranchCompactionSheet {
+            it.copy(status = CompactionGenerationStatus.GENERATING, errorMessage = null)
+        }
+        generationOwner.launch {
+            try {
+                val (transcript, summarizedCount, preservedCount) = withContext(Dispatchers.IO) {
+                    val (_, split) = localData.getForkSource(sheet.conversationId, sheet.targetMessageId)
+                    val sourceMessages = buildCompactionSourceMessages(split.persistedPrefix)
+                    val plan = planConversationCompaction(sourceMessages, keepRecentVerbatim = sheet.keepRecentVerbatim)
+                    require(plan.canCompact) {
+                        plan.reasonIfUnavailable ?: "At least 2 messages are required to summarize and compact."
+                    }
+                    Triple(buildCompactionTranscript(plan.messagesToSummarize), plan.messagesToSummarize.size, plan.preservedVerbatimMessages.size)
+                }
+                val latestSheet = generationOwner.branchCompactionSheet.value
+                if (latestSheet == null || latestSheet.conversationId != sheet.conversationId ||
+                    latestSheet.targetMessageId != sheet.targetMessageId ||
+                    latestSheet.keepRecentVerbatim != sheet.keepRecentVerbatim ||
+                    latestSheet.useRecommendedSummarizer != sheet.useRecommendedSummarizer ||
+                    latestSheet.status != CompactionGenerationStatus.GENERATING
+                ) return@launch
+                val summarizerModelId = if (latestSheet.useRecommendedSummarizer) {
+                    latestSheet.recommendedSummarizerModelId
+                } else latestSheet.activeModelId
+                generationOwner.generateCompactionSummary(
+                    preferredAccountId = accountId, summarizerModelId = summarizerModelId,
+                    transcript = transcript, summarizedMessageCount = summarizedCount,
+                    preservedVerbatimCount = preservedCount
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = generationOwner.branchCompactionSheet.value
+                if (current?.conversationId == sheet.conversationId &&
+                    current.targetMessageId == sheet.targetMessageId &&
+                    current.status == CompactionGenerationStatus.GENERATING
+                ) {
+                    generationOwner.updateBranchCompactionSheet {
+                        it.copy(status = CompactionGenerationStatus.ERROR, errorMessage = error.message ?: "Unable to prepare summary.")
+                    }
+                }
+            }
+        }
+    }
+
+    fun createCompactedBranchFromSheet(sheet: BranchCompactionSheetState) {
+        if (isForking || isCompacting || sheet.isCreatingBranch || sheet.summaryDraft.isBlank()) return
+        isForking = true
+        generationOwner.setBranchCompactionCreating(true)
+        generationOwner.updateBranchCompactionSheet { it.copy(errorMessage = null) }
+        val appContext = context.applicationContext
+        generationOwner.launch {
+            val createdClonedImages = mutableListOf<StoredGeminiImage>()
+            val createdClonedDocuments = mutableListOf<StoredGeminiDocument>()
+            val clonedAttachmentsBySourceMessageId = mutableMapOf<String, String?>()
+            try {
+                val (sourceConversation, split) = withContext(Dispatchers.IO) {
+                    localData.getForkSource(sheet.conversationId, sheet.targetMessageId)
+                }
+                val sourceMessages = withContext(Dispatchers.IO) {
+                    buildCompactionSourceMessages(split.persistedPrefix)
+                }
+                val plan = planConversationCompaction(sourceMessages, keepRecentVerbatim = sheet.keepRecentVerbatim)
+                require(plan.canCompact) { plan.reasonIfUnavailable ?: "At least 2 messages are required to compact." }
+                suspend fun cloneAttachments(message: CompactionSourceMessage) {
+                    val json = message.attachmentsJson
+                    if (json.isNullOrBlank()) return
+                    val clonedImages = imageStore.cloneImages(
+                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                    )
+                    createdClonedImages += clonedImages
+                    val clonedDocuments = documentStore.cloneDocuments(
+                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                    )
+                    createdClonedDocuments += clonedDocuments
+                    clonedAttachmentsBySourceMessageId[message.id] =
+                        GeminiDocumentAttachmentStore.encodeCombinedMetadata(clonedImages, clonedDocuments)
+                }
+                plan.preservedVerbatimMessages.forEach { cloneAttachments(it) }
+                val prefillJson = split.prefillUserMessage?.attachmentsJson
+                val clonedDraftImages = prefillJson?.takeIf { it.isNotBlank() }?.let { json ->
+                    imageStore.cloneImages(runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList()))
+                        .also { createdClonedImages += it }
+                }.orEmpty()
+                val clonedDraftDocuments = prefillJson?.takeIf { it.isNotBlank() }?.let { json ->
+                    documentStore.cloneDocuments(
+                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                    ).also { createdClonedDocuments += it }
+                }.orEmpty()
+                val nowMillis = System.currentTimeMillis()
+                val blueprints = buildCompactedMessageBlueprints(
+                    summaryText = sheet.summaryDraft,
+                    summarizedMessageCount = plan.messagesToSummarize.size,
+                    preservedVerbatimMessages = plan.preservedVerbatimMessages,
+                    activeModelId = sourceConversation.selectedModelId ?: selectedModelId,
+                    baseTimestampMillis = nowMillis
+                )
+                val existingTitles = withContext(Dispatchers.IO) {
+                    localData.observeConversations().first().map { it.title }
+                }
+                val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                val compacted = localData.createCompactedConversation(
+                    sourceConversation = sourceConversation, blueprints = blueprints,
+                    clonedAttachmentsBySourceMessageId = clonedAttachmentsBySourceMessageId,
+                    existingTitles = existingTitles, nowMillis = nowMillis
+                )
+                runCatching { imageStore.delete(discardedImages) }
+                runCatching { documentStore.delete(discardedDocuments) }
+                selectedConversationId = compacted.id
+                compacted.selectedModelId?.takeIf { ModelCapabilityRegistry.find(it) != null }
+                    ?.let { selectedModelId = it }
+                draft = split.prefillUserMessage?.content.orEmpty()
+                selectedImages = clonedDraftImages
+                selectedDocuments = clonedDraftDocuments
+                editingMessageId = null
+                editingOriginalImageNames = emptySet()
+                editingOriginalDocumentNames = emptySet()
+                showSharedPresets = false
+                inChatSearchOpen = false
+                inChatSearchQuery = ""
+                activeSearchMatchIndex = 0
+                pendingJumpMessageId = null
+                highlightedMessageId = null
+                generationOwner.clearRetryContext()
+                errorText = null
+                Toast.makeText(
+                    appContext,
+                    if (split.prefillUserMessage != null) "Compact branch created · message ready to send" else "Compact branch created",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
+                    if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
+                if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
+                generationOwner.updateBranchCompactionSheet {
+                    it.copy(errorMessage = error.message?.takeIf { message -> message.isNotBlank() } ?: "Unable to create compact branch.")
+                }
+            } finally {
+                isForking = false
+                generationOwner.setBranchCompactionCreating(false)
             }
         }
     }
@@ -2029,6 +2268,7 @@ fun MyAiApp(
     }
 
     fun confirmAudioTranscriptionPrivacy() {
+        if (isBranchOrCompactionBusy) return
         if (!canStartRecordedAudioTask(
                 hasAccount = selectedAccountId != null,
                 isSending = isSending,
@@ -2094,6 +2334,7 @@ fun MyAiApp(
     }
 
     fun confirmAudioAnalysisPrivacy() {
+        if (isBranchOrCompactionBusy) return
         if (!canStartRecordedAudioTask(
                 hasAccount = selectedAccountId != null,
                 isSending = isSending,
@@ -2183,6 +2424,7 @@ fun MyAiApp(
     }
 
     fun confirmTtsPrivacy() {
+        if (isBranchOrCompactionBusy) return
         savePrivacyNoticeChoice()
         showTtsPrivacyDialog = false
         val message = pendingTtsMessage ?: return
@@ -2330,7 +2572,7 @@ fun MyAiApp(
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                gesturesEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2645,7 +2887,7 @@ fun MyAiApp(
                             accountStatus = if (accountHydration.shouldShowNoApiKeyWarning) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
                             hasAccount = accountHydration.effectiveSelectedAccountId != null,
-                            controlsEnabled = !isSending && !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio &&
+                            controlsEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true },
@@ -2774,10 +3016,10 @@ fun MyAiApp(
                                         canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
                                         isGeneratingSpeech = ttsLoadingMessageId == message.id,
                                         isPlayingSpeech = ttsPlayingMessageId == message.id,
-                                        canEdit = message.role == "user" && !isSending && !isForking && selectedAccountId != null &&
+                                        canEdit = message.role == "user" && !isSending && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null &&
                                             !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                         canRegenerate = message.role != "user" && previousUserMessage != null &&
-                                            !isSending && !isForking && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
+                                            !isSending && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
                                             liveVoiceSession == null && !isLiveVoiceConnecting,
                                         onCopy = { copiedText ->
                                             clipboardManager.setText(AnnotatedString(copiedText))
@@ -2811,10 +3053,19 @@ fun MyAiApp(
                                         },
                                         onStopSpeech = { stopTtsPlayback() },
                                         compactUserMessages = compactUserMessages,
-                                        canFork = selectedConversationId != null && !isSending && !isPreparingSend && !isForking &&
-                                            !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
-                                            !isLiveVoiceConnecting,
-                                        onFork = { forkConversationAt(message.id) },
+                                        canFork = canStartFork(
+                                            selectedConversationId = selectedConversationId,
+                                            isSending = isSending,
+                                            isPreparingSend = isPreparingSend,
+                                            isForking = isForking,
+                                            isTranscribing = isTranscribing,
+                                            isAnalyzingAudio = isAnalyzingAudio,
+                                            isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                                            backupBusy = backupBusy,
+                                            isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                                            isCompacting = isBranchOrCompactionBusy
+                                        ),
+                                        onFork = { openBranchSheetForMessage(message.id, BranchSheetMode.FULL) },
                                         onOpenUrl = openSafeExternalUrl,
                                         isSearchMatch = message.id in inChatMatchIdSet,
                                         isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId,
@@ -3101,6 +3352,9 @@ fun MyAiApp(
                                 showSharedPresets = false
                             },
                             onDismissSharedPresets = { showSharedPresets = false },
+                            showCompactAction = showCompactSuggestion,
+                            canCompact = canTriggerCompact,
+                            onCompact = { messages.lastOrNull()?.let { openBranchSheetForMessage(it.id, BranchSheetMode.COMPACT) } },
                             onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
                             onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
                             draft = draft,
@@ -3112,7 +3366,7 @@ fun MyAiApp(
                                 }
                                 (draft.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty()) &&
                                     allStagedDocumentsSupported && selectedAccountId != null && currentModelSettings != null &&
-                                    !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting &&
+                                    !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting &&
                                     liveVoiceSession == null && !isLiveVoiceConnecting
                             },
                             isSending = isSending,
@@ -3189,6 +3443,53 @@ fun MyAiApp(
                 }
             }
             }
+    val sheet = branchCompactionSheet
+    if (sheet != null) {
+        val plannedPlan = remember(sheet.conversationId, sheet.targetMessageId, sheet.keepRecentVerbatim, messages) {
+            runCatching {
+                val split = splitMessagesForFork(messages, sheet.targetMessageId)
+                val source = buildCompactionSourceMessages(split.persistedPrefix)
+                planConversationCompaction(source, keepRecentVerbatim = sheet.keepRecentVerbatim)
+            }.getOrNull()
+        }
+        val plannedSummarizedCount = plannedPlan?.messagesToSummarize?.size ?: sheet.summarizedMessageCount
+        val plannedPreservedCount = plannedPlan?.preservedVerbatimMessages?.size ?: sheet.preservedVerbatimCount
+        val preservedVerbatimTokens = plannedPlan?.let { estimateMessageListTokens(it.preservedVerbatimMessages) } ?: 0
+        BranchCompactionSheet(
+            state = sheet,
+            hasAccount = selectedAccountId != null,
+            activeModelDisplayName = ModelCapabilityRegistry.find(sheet.activeModelId)?.displayName ?: sheet.activeModelId,
+            recommendedSummarizerDisplayName = ModelCapabilityRegistry.find(sheet.recommendedSummarizerModelId)?.displayName
+                ?: sheet.recommendedSummarizerModelId,
+            plannedSummarizedCount = plannedSummarizedCount,
+            plannedPreservedCount = plannedPreservedCount,
+            preservedVerbatimTokens = preservedVerbatimTokens,
+            onSelectMode = { newMode ->
+                generationOwner.updateBranchCompactionSheet { it.copy(mode = newMode, errorMessage = null) }
+            },
+            onToggleKeepRecentVerbatim = { enabled ->
+                generationOwner.cancelCompactionSummary()
+                generationOwner.updateBranchCompactionSheet {
+                    it.copy(keepRecentVerbatim = enabled, status = CompactionGenerationStatus.IDLE, summaryDraft = "", errorMessage = null)
+                }
+            },
+            onToggleUseRecommendedSummarizer = { enabled ->
+                generationOwner.cancelCompactionSummary()
+                generationOwner.updateBranchCompactionSheet {
+                    it.copy(useRecommendedSummarizer = enabled, status = CompactionGenerationStatus.IDLE, summaryDraft = "", errorMessage = null)
+                }
+            },
+            onGenerateSummary = { triggerCompactionSummary(sheet) },
+            onCancelGeneration = { generationOwner.cancelCompactionSummary() },
+            onSummaryDraftChange = { updated ->
+                generationOwner.updateBranchCompactionSheet { it.copy(summaryDraft = updated, errorMessage = null) }
+            },
+            onCreateFullBranch = { forkConversationAt(sheet.targetMessageId) },
+            onCreateCompactBranch = { createCompactedBranchFromSheet(sheet) },
+            onDismiss = { generationOwner.dismissBranchCompactionSheet() }
+        )
+    }
+
     if (showImagePrivacyDialog) {
         PrivacyNoticeDialog(
             title = "Send images to Google Gemini?",

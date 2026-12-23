@@ -50,13 +50,14 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (70 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (72 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
 - `AppHelpers.kt` — Shared app helpers for audio metadata, API requests, errors, and context lookup.
 - `AppLifecyclePolicy.kt` — Pure JVM lifecycle policies for atomic cold-start account hydration, process-death reconciliation, and incoming share guards.
 - `AudioAndBackupPolicy.kt` — Pure JVM policies for live handshake foreground guards, cross-tool TTS/audio coordination, backup concurrency protection, and post-import target resolution.
+- `BranchCompactionSheet.kt` — AMOLED Material 3 bottom sheet for Full Branch and Summarize & Branch compaction with live token savings and editable summary preview.
 - `ChatCodeHighlighter.kt` — Lightweight zero-dependency O(N) syntax highlighter tokenizer for Markdown code blocks.\n- `ChatConcurrencyPolicy.kt` — Pure JVM concurrency guards for monotonic async operations, send/fork re-entry protection, conversation-switch ghosting prevention, deletion cleanup decisions, and auto-scroll state transitions.\n- `ChatAttachmentOverlays.kt` — Full-screen pinch-to-zoom image lightbox and AMOLED document preview dialogs.
 - `ChatDrawerComponents.kt` — Chat-history drawer components.
 - `ChatMarkdownParser.kt` — Parses Markdown content into renderable chat blocks.
@@ -64,6 +65,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.
 - `ChatMessageComponents.kt` — Message bubbles, streaming UI, thumbnails, actions, and message-list helpers.
 - `ChatScrollPolicy.kt` — Pure JVM policy helpers for smart auto-scroll, welcome/streaming indexing, jump-to-bottom visibility, and streaming Markdown throttle cadence.
+- `ConversationCompactionPolicy.kt` — Pure JVM policies for turn-safe sliding-window compaction, quota-aware summarizer routing, ascending timestamps, unique branch titles, and token savings estimation.
 - `ChatScreenUi.kt` — Chat screen chrome, status/welcome cards, retry actions, and composer.
 - `GenerationViewModel.kt` — Message-generation jobs, streaming lifecycle, cancellation, and partial-response handling.
 - `MainActivity.kt` — Android activity entry point and Compose host.
