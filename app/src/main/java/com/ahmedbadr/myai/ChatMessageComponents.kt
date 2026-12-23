@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Analytics
 
 import androidx.compose.material.icons.rounded.Image
 
@@ -292,7 +293,9 @@ internal fun MessageBubble(
     isSearchMatch: Boolean = false,
     isActiveSearchMatch: Boolean = false,
     documentStore: GeminiDocumentAttachmentStore? = null,
-    highlightQuery: String = ""
+    highlightQuery: String = "",
+    hasSwarmTrace: Boolean = false,
+    onInspectSwarm: () -> Unit = {}
 ) {
     val isUser = message.role == "user"
     val grounding = if (isUser) null else remember(message.generationSettingsJson) {
@@ -573,6 +576,14 @@ internal fun MessageBubble(
                 enabled = canFork,
                 onClick = onFork
             )
+            if (!isUser && hasSwarmTrace) {
+                MessageActionIconButton(
+                    imageVector = Icons.Rounded.Analytics,
+                    description = "Inspect Swarm",
+                    enabled = true,
+                    onClick = onInspectSwarm
+                )
+            }
             if (!isUser) {
                 MessageActionIconButton(
                     imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop
