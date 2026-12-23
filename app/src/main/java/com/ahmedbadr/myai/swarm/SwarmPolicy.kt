@@ -91,7 +91,6 @@ internal fun resolveSwarmModels(
     fallbackActiveModelId: String
 ): ResolvedSwarmModels {
     val workhorse = pickWorkhorse(availableModels, fallbackActiveModelId)
-    val searchDefault = availableModels.firstOrNull { it.supportsGoogleSearch }?.id ?: workhorse
     val balancedJudge = availableModels.firstOrNull {
         !isGemmaModelId(it.id) && !it.id.contains("-lite", ignoreCase = true) &&
             it.thinkingLevels.any { level -> level.equals("medium", true) || level.equals("high", true) }
@@ -106,18 +105,14 @@ internal fun resolveSwarmModels(
     }?.id ?: balancedJudge
     val workerOverride = config.workerModelOverrideId?.takeIf { id -> availableModels.any { it.id == id } }
     val judgeOverride = config.judgeModelOverrideId?.takeIf { id -> availableModels.any { it.id == id } }
-    val searchId = workerOverride ?: searchDefault
+    val searchId = workerOverride ?: workhorse
     val nonSearchId = workerOverride ?: workhorse
     val judgeId = judgeOverride ?: when (config.preset) {
         SwarmPreset.TURBO -> workhorse
         SwarmPreset.BALANCED -> balancedJudge
         SwarmPreset.GOD_MODE -> godJudge
     }
-    val searchDescriptor = availableModels.firstOrNull { it.id == searchId }
-    val warning = if (config.recipe == SwarmRecipe.DEEP_RESEARCH &&
-        searchDescriptor?.supportsGoogleSearch != true
-    ) "Selected worker model does not support Google Search Grounding; search tools will be skipped." else null
-    return ResolvedSwarmModels(searchId, nonSearchId, judgeId, warning)
+    return ResolvedSwarmModels(searchId, nonSearchId, judgeId, null)
 }
 
 internal fun shouldUseJsonResponseMimeType(modelId: String, hasGoogleSearch: Boolean, hasUrlContext: Boolean): Boolean =

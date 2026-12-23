@@ -52,7 +52,7 @@ internal fun SwarmLiveRadarCard(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadarBadge(if (state.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Research" else "War Room", true)
+                        RadarBadge(if (state.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Analysis" else "War Room", true)
                         RadarBadge(state.preset.name.replace('_', ' '), false)
                     }
                     Text(
@@ -102,7 +102,7 @@ internal fun SwarmLiveRadarCard(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${lane.role.name.replace('_', ' ')} · Wave ${lane.waveIndex} · ${lane.modelId}",
+                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else lane.role.name.replace('_', ' ')} · Wave ${lane.waveIndex} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -230,7 +230,7 @@ internal fun SwarmTraceViewerSheet(
         ) {
             Text("Swarm Run Trace", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "${if (trace.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Research" else "War Room"} · ${trace.preset.name.replace('_', ' ')}",
+                "${if (trace.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Analysis" else "War Room"} · ${trace.preset.name.replace('_', ' ')}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -257,7 +257,7 @@ internal fun SwarmTraceViewerSheet(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${lane.role.name.replace('_', ' ')} · ${lane.modelId}",
+                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else lane.role.name.replace('_', ' ')} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

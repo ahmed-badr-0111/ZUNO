@@ -716,8 +716,6 @@ internal class ZunoSwarmEngine(
         }
         try {
             val resolved = resolveSwarmModels(request.config, request.availableModels, request.activeChatModelId)
-            val searchModel = request.availableModels.firstOrNull { it.id == resolved.searchWorkerModelId }
-                ?: throw IllegalStateException("No compatible search worker model is available.")
             val workerModel = request.availableModels.firstOrNull { it.id == resolved.nonSearchWorkerModelId }
                 ?: throw IllegalStateException("No compatible worker model is available.")
             val judgeModel = request.availableModels.firstOrNull { it.id == resolved.judgeModelId }
@@ -726,17 +724,17 @@ internal class ZunoSwarmEngine(
                 SwarmSafetyMode.MATCH_CHAT -> request.chatSafetySettings
                 SwarmSafetyMode.CUSTOM -> request.customAgentSafetySettings
             }
-            val usageBeforePool = usageSnapshotFor(request.accounts, searchModel.id)
+            val usageBeforePool = usageSnapshotFor(request.accounts, workerModel.id)
             val readyKeysCount = pool.countReadyAccountsForSwarm(
                 accounts = request.accounts,
-                modelId = searchModel.id,
+                modelId = workerModel.id,
                 preferredAccountId = request.preferredAccountId,
                 usageByAccountId = usageBeforePool,
                 reservePolicy = reservePolicy(request.config),
                 reserveFraction = request.config.reserveFraction,
-                dailyLimit = ModelCapabilityRegistry.find(searchModel.id)?.requestsPerDay,
-                rpmLimit = ModelCapabilityRegistry.find(searchModel.id)?.requestsPerMinute,
-                tpmLimit = ModelCapabilityRegistry.find(searchModel.id)?.tokensPerMinute
+                dailyLimit = ModelCapabilityRegistry.find(workerModel.id)?.requestsPerDay,
+                rpmLimit = ModelCapabilityRegistry.find(workerModel.id)?.requestsPerMinute,
+                tpmLimit = ModelCapabilityRegistry.find(workerModel.id)?.tokensPerMinute
             )
             val contextBrief = buildPlannerContextBrief(request.recentChatTurns)
             val plannedLaneCount = when (request.config.recipe) {
@@ -766,7 +764,7 @@ internal class ZunoSwarmEngine(
 
             when (request.config.recipe) {
                 SwarmRecipe.DEEP_RESEARCH -> {
-                    updateState { it.copy(phase = SwarmExecutionPhase.PLANNING, statusLabel = "Planning research angles") }
+                    updateState { it.copy(phase = SwarmExecutionPhase.PLANNING, statusLabel = "Planning analysis angles") }
                     val planner = runPooledWorkerLane(
                         request, "planner", 1, SwarmAgentRole.PLANNER, "Research Planner",
                         workerModel,
@@ -787,18 +785,13 @@ internal class ZunoSwarmEngine(
                         failedNotes += "Planner did not return usable output; deterministic research angles were used."
                     }
 
-                    updateState { it.copy(phase = SwarmExecutionPhase.RESEARCHING, statusLabel = "Researching in parallel") }
+                    updateState { it.copy(phase = SwarmExecutionPhase.RESEARCHING, statusLabel = "Running deep analysis lanes") }
                     val workerTasks = tasks.map {
                         it.copy(prompt = buildDeepResearchWorkerPrompt(request.query, it))
                     }
                     val searchResults = runLaneWave(
-                        request, workerTasks, concurrency, 2, SwarmAgentRole.WEB_SEARCHER, searchModel,
-                        featureFlags = { 
-                            ChatFeatureFlags(
-                                googleSearchEnabled = searchModel.supportsGoogleSearch,
-                                urlContextEnabled = searchModel.supportsUrlContext
-                            )
-                        },
+                        request, workerTasks, concurrency, 2, SwarmAgentRole.WEB_SEARCHER, workerModel,
+                        featureFlags = { ChatFeatureFlags() },
                         effectiveSafetySettings = effectiveSafetySettings,
                         chatSystemInstruction = request.chatSystemInstruction
                     )
@@ -811,12 +804,12 @@ internal class ZunoSwarmEngine(
                         failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
                     }
                     if (!canProceedWithPartialSynthesis(workerOutputs.size, tasks.size)) {
-                        throw IllegalStateException("No research lane completed successfully; there are no findings to synthesize.")
+                        throw IllegalStateException("No analysis lane completed successfully; there are no findings to synthesize.")
                     }
                     partialSynthesis = searchResults.any { it.status != SwarmLaneStatus.COMPLETED }
 
                     if (reservedCalls.get() < request.config.maxCallsPerRun - 1) {
-                        updateState { it.copy(phase = SwarmExecutionPhase.DETECTING_GAPS, statusLabel = "Checking research gaps") }
+                        updateState { it.copy(phase = SwarmExecutionPhase.DETECTING_GAPS, statusLabel = "Checking analysis gaps") }
                         val gap = runPooledWorkerLane(
                             request, "gap_detector", 3, SwarmAgentRole.GAP_DETECTOR, "Gap Detector",
                             workerModel,
@@ -836,7 +829,7 @@ internal class ZunoSwarmEngine(
                         ) {
                             skippedFollowUpWave = true
                         } else {
-                            updateState { it.copy(phase = SwarmExecutionPhase.VERIFYING, statusLabel = "Verifying open questions") }
+                            updateState { it.copy(phase = SwarmExecutionPhase.VERIFYING, statusLabel = "Verifying flagged gaps") }
                             val verifierTasks = followUps.map {
                                 it.copy(prompt = buildDeepResearchVerifierPrompt(
                                     request.query, it, gapAnalysis.summaryOfGaps
@@ -844,13 +837,8 @@ internal class ZunoSwarmEngine(
                             }
                             val verifierResults = runLaneWave(
                                 request, verifierTasks, minOf(concurrency, 2), 4,
-                                SwarmAgentRole.VERIFIER, searchModel,
-                                featureFlags = {
-                                    ChatFeatureFlags(
-                                        googleSearchEnabled = searchModel.supportsGoogleSearch,
-                                        urlContextEnabled = searchModel.supportsUrlContext
-                                    )
-                                },
+                                SwarmAgentRole.VERIFIER, workerModel,
+                                featureFlags = { ChatFeatureFlags() },
                                 effectiveSafetySettings = effectiveSafetySettings,
                                 chatSystemInstruction = request.chatSystemInstruction
                             )

@@ -635,7 +635,7 @@ internal fun ChatComposer(
                     )
                 }
             }
-            AgentChip("Deep Research", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
+            AgentChip("Deep Analysis", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
             AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
             AgentChip(swarmUiState.config.preset.name.replace('_', ' '), swarmUiState.onCyclePreset)
             val estimate = swarmUiState.preFlightEstimate
@@ -679,7 +679,7 @@ internal fun ChatComposer(
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                     val placeholder = if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
-                        "Research topic for Deep Research Swarm..."
+                        "Topic, comparison, or complex question for Deep Analysis..."
                     } else {
                         "Plan, code, or decision to stress-test in War Room..."
                     }
