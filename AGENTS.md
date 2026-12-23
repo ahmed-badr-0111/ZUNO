@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (72 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (75 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -131,8 +131,13 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ModelUsageTracker.kt` — Tracks model usage and quota consumption.
 - `SharedPreferencesMutationLocks.kt` — Coordinates serialized SharedPreferences mutations.
 - `SmartApiPool.kt` — Schedules API requests across configured accounts.
+- `SmartApiPoolFairShare.kt` — Pure JVM Fair-Share lease models, minute-saturation & Chat Reserve policy, and RPD/RPM/TPM/LRU account ranker.
 - `TokenBudgetEstimator.kt` — Local pre-flight token estimator, model TPM/context ceiling resolver, severity classifier, and compact formatter.
 - `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
+### `swarm/` (`com.ahmedbadr.myai.swarm`)
+- `SwarmModels.kt` — Pure JVM ZunoSwarmEngine domain contracts, configuration, routing descriptors, and secret-free trace models.
+- `SwarmPolicy.kt` — Pure JVM swarm policies for adaptive concurrency, 3-way model/thinking routing, ironclad JSON parsing, fast-exit gap analysis, source deduplication, and trace size capping.
+
 ### `security/`
 - `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.
 

@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 internal interface PoolKeyValueStore {
     fun getBoolean(key: String, defaultValue: Boolean): Boolean
@@ -62,10 +63,19 @@ data class ApiPoolAccountSnapshot(
  * service-, organization-, or account-wide limits across otherwise separate
  * projects. Retry-After is always respected.
  */
+internal data class AcquiredApiKeyLease(
+    val lease: ApiKeyLease,
+    val account: ApiAccountEntity,
+    val usedReserveTier: Boolean
+)
+
 class SmartApiPool internal constructor(
     private val store: PoolKeyValueStore,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
+    private val activeLeases = mutableMapOf<String, ApiKeyLease>()
+    private val lastLeasedAtByAccountModel = mutableMapOf<String, Long>()
+    private var lastLruStamp = 0L
     constructor(context: Context) : this(
         SharedPreferencesPoolKeyValueStore(
             context.applicationContext.getSharedPreferences("smart_api_pool", Context.MODE_PRIVATE)
@@ -82,6 +92,151 @@ class SmartApiPool internal constructor(
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
             store.putBoolean(KEY_ENABLED, enabled)
         }
+    }
+
+    private fun leaseHistoryKey(accountId: String, modelId: String) = "${accountId}|${modelId}"
+
+    private fun nextLruStampLocked(now: Long): Long {
+        val next = maxOf(now, lastLruStamp + 1L)
+        lastLruStamp = next
+        return next
+    }
+
+    private fun pruneExpiredLeasesLocked(now: Long) {
+        activeLeases.entries.removeAll { it.value.expiresAt <= now }
+    }
+
+    private fun isBlockedLocked(accountId: String, modelId: String, now: Long): Boolean =
+        readState(accountId, ACCOUNT_SCOPE).optLong("blockedUntil", 0L) > now ||
+            readState(accountId, modelId).optLong("blockedUntil", 0L) > now
+
+    private fun scopeAccountsLocked(
+        accounts: List<ApiAccountEntity>,
+        preferredAccountId: String?
+    ): List<ApiAccountEntity> {
+        if (accounts.isEmpty()) return emptyList()
+        if (!isEnabled) {
+            return accounts.firstOrNull { it.id == preferredAccountId }?.let(::listOf)
+                ?: accounts.firstOrNull { it.isDefault }?.let(::listOf)
+                ?: listOf(accounts.first())
+        }
+        return accounts
+    }
+
+    private fun buildMetricsLocked(
+        scopedAccounts: List<ApiAccountEntity>,
+        modelId: String,
+        excludedAccountIds: Set<String>,
+        usageByAccountId: Map<String, ModelUsageSnapshot>,
+        dailyLimit: Int?,
+        rpmLimit: Int?,
+        tpmLimit: Int?,
+        now: Long
+    ): List<PoolAccountCandidateMetrics> =
+        scopedAccounts.filterNot { it.id in excludedAccountIds }.map { account ->
+            val usage = usageByAccountId[account.id]
+            PoolAccountCandidateMetrics(
+                accountId = account.id,
+                isBlocked = isBlockedLocked(account.id, modelId, now),
+                isLeasedInFlight = activeLeases.values.any {
+                    it.accountId == account.id && it.modelId == modelId
+                },
+                requestsToday = usage?.requestsToday ?: 0,
+                requestsLastMinute = usage?.requestsLastMinute ?: 0,
+                tokensLastMinute = usage?.tokensLastMinute ?: 0L,
+                dailyLimit = dailyLimit,
+                rpmLimit = rpmLimit,
+                tpmLimit = tpmLimit,
+                lastLeasedAt = lastLeasedAtByAccountModel[leaseHistoryKey(account.id, modelId)] ?: 0L
+            )
+        }
+
+    internal fun acquireFairShareLease(
+        accounts: List<ApiAccountEntity>,
+        modelId: String,
+        agentId: String,
+        runId: String,
+        preferredAccountId: String? = null,
+        usageByAccountId: Map<String, ModelUsageSnapshot> = emptyMap(),
+        excludedAccountIds: Set<String> = emptySet(),
+        reservePolicy: PoolReservePolicy = PoolReservePolicy.SOFT,
+        reserveFraction: Double = 0.15,
+        leaseTtlMillis: Long = DEFAULT_LEASE_TTL_MILLIS,
+        dailyLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerDay,
+        rpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerMinute,
+        tpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.tokensPerMinute
+    ): AcquiredApiKeyLease? = synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+        val now = clock()
+        pruneExpiredLeasesLocked(now)
+        val scoped = scopeAccountsLocked(accounts, preferredAccountId)
+        val metrics = buildMetricsLocked(
+            scoped, modelId, excludedAccountIds, usageByAccountId,
+            dailyLimit, rpmLimit, tpmLimit, now
+        )
+        val selection = selectFairShareAccount(
+            metrics, reservePolicy = reservePolicy, reserveFraction = reserveFraction
+        )
+        val chosenId = selection.selectedAccountId ?: return@synchronized null
+        val account = scoped.firstOrNull { it.id == chosenId } ?: return@synchronized null
+        val lease = ApiKeyLease(
+            leaseId = UUID.randomUUID().toString(),
+            accountId = chosenId,
+            modelId = modelId,
+            agentId = agentId,
+            runId = runId,
+            acquiredAt = now,
+            expiresAt = now + leaseTtlMillis.coerceAtLeast(1_000L)
+        )
+        activeLeases[lease.leaseId] = lease
+        lastLeasedAtByAccountModel[leaseHistoryKey(chosenId, modelId)] = nextLruStampLocked(now)
+        store.putString(cursorKey(modelId), chosenId)
+        AcquiredApiKeyLease(lease, account, selection.usedReserveTier)
+    }
+
+    internal fun releaseLease(leaseId: String): Boolean =
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            pruneExpiredLeasesLocked(clock())
+            activeLeases.remove(leaseId) != null
+        }
+
+    internal fun releaseAllLeasesForRun(runId: String): Int =
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            pruneExpiredLeasesLocked(clock())
+            val leaseIds = activeLeases.filterValues { it.runId == runId }.keys.toList()
+            leaseIds.forEach(activeLeases::remove)
+            leaseIds.size
+        }
+
+    internal fun activeLeaseCount(modelId: String? = null): Int =
+        synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+            pruneExpiredLeasesLocked(clock())
+            if (modelId == null) activeLeases.size
+            else activeLeases.values.count { it.modelId == modelId }
+        }
+
+    internal fun countReadyAccountsForSwarm(
+        accounts: List<ApiAccountEntity>,
+        modelId: String,
+        preferredAccountId: String? = null,
+        usageByAccountId: Map<String, ModelUsageSnapshot> = emptyMap(),
+        reservePolicy: PoolReservePolicy = PoolReservePolicy.SOFT,
+        reserveFraction: Double = 0.15,
+        dailyLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerDay,
+        rpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerMinute,
+        tpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.tokensPerMinute
+    ): Int = synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+        val now = clock()
+        pruneExpiredLeasesLocked(now)
+        val scoped = scopeAccountsLocked(accounts, preferredAccountId)
+        val metrics = buildMetricsLocked(
+            scoped, modelId, emptySet<String>(), usageByAccountId,
+            dailyLimit, rpmLimit, tpmLimit, now
+        )
+        val selection = selectFairShareAccount(
+            metrics, reservePolicy = reservePolicy, reserveFraction = reserveFraction
+        )
+        if (reservePolicy == PoolReservePolicy.STRICT) selection.eligiblePrimaryCount
+        else selection.eligiblePrimaryCount + selection.eligibleReserveCount
     }
 
     fun candidates(
@@ -324,6 +479,8 @@ class SmartApiPool internal constructor(
                 cursorAfterAccountRemoval(store.getString(key), accountId) == null
             }
             store.removeKeys(keys + matchingCursorKeys)
+            activeLeases.entries.removeAll { it.value.accountId == accountId }
+            lastLeasedAtByAccountModel.entries.removeAll { it.key.startsWith("${accountId}|") }
         }
     }
 
@@ -349,10 +506,11 @@ class SmartApiPool internal constructor(
     private fun stateKey(accountId: String, scope: String) = "state_${accountId}_${scope}"
     private fun cursorKey(modelId: String) = "cursor_${modelId}"
 
-    private companion object {
-        const val KEY_ENABLED = "enabled"
-        const val ACCOUNT_SCOPE = "_account"
-        const val LEGACY_CURSOR_MODEL = "global"
+    internal companion object {
+        private const val KEY_ENABLED = "enabled"
+        private const val ACCOUNT_SCOPE = "_account"
+        private const val LEGACY_CURSOR_MODEL = "global"
+        internal const val DEFAULT_LEASE_TTL_MILLIS = 120_000L
     }
 }
 
