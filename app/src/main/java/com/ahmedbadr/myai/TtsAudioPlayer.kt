@@ -2,6 +2,9 @@ package com.ahmedbadr.myai
 
 import android.content.Context
 import android.media.MediaPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
@@ -11,6 +14,7 @@ import java.io.IOException
  */
 class TtsAudioPlayer(context: Context) {
     private val cacheDir = context.applicationContext.cacheDir
+    private val lock = Any()
     private var mediaPlayer: MediaPlayer? = null
     private var audioFile: File? = null
     private var playbackGeneration = 0
@@ -20,62 +24,108 @@ class TtsAudioPlayer(context: Context) {
             ?.forEach { runCatching { it.delete() } }
     }
 
-    fun play(
+    suspend fun play(
         wavBytes: ByteArray,
         onStarted: () -> Unit,
         onCompleted: () -> Unit,
         onError: (Throwable) -> Unit
     ) {
-        stop()
-        val generation = ++playbackGeneration
+        val generation = synchronized(lock) {
+            releaseCurrentLocked()
+            ++playbackGeneration
+        }
         if (wavBytes.isEmpty()) {
+            wavBytes.fill(0)
             onError(IOException("Generated audio is empty"))
             return
         }
+
+        var createdFile: File? = null
         try {
-            val createdFile = File.createTempFile("myai-tts-", ".wav", cacheDir)
-            audioFile = createdFile
-            createdFile.writeBytes(wavBytes)
-            val player = MediaPlayer()
-            mediaPlayer = player
-            player.setDataSource(createdFile.absolutePath)
-            player.setOnPreparedListener {
-                if (generation != playbackGeneration) return@setOnPreparedListener
-                onStarted()
-                it.start()
-            }
-            player.setOnCompletionListener {
-                if (generation == playbackGeneration) {
-                    releaseCurrent()
-                    onCompleted()
+            createdFile = withContext(Dispatchers.IO) {
+                try {
+                    val file = File.createTempFile("myai-tts-", ".wav", cacheDir)
+                    file.writeBytes(wavBytes)
+                    file
+                } finally {
+                    wavBytes.fill(0)
                 }
             }
-            player.setOnErrorListener { _, what, extra ->
-                if (generation == playbackGeneration) {
-                    releaseCurrent()
-                    onError(IOException("Audio playback failed ($what/$extra)"))
+
+            synchronized(lock) {
+                if (generation != playbackGeneration) {
+                    runCatching { createdFile?.delete() }
+                    return
                 }
-                true
+                audioFile = createdFile
+                val player = MediaPlayer()
+                mediaPlayer = player
+                player.setDataSource(createdFile!!.absolutePath)
+                player.setOnPreparedListener {
+                    val started = synchronized(lock) {
+                        if (generation == playbackGeneration && mediaPlayer === it) {
+                            it.start()
+                            true
+                        } else false
+                    }
+                    if (started) onStarted()
+                }
+                player.setOnCompletionListener {
+                    val shouldNotify = synchronized(lock) {
+                        if (generation == playbackGeneration) {
+                            releaseCurrentLocked()
+                            true
+                        } else false
+                    }
+                    if (shouldNotify) onCompleted()
+                }
+                player.setOnErrorListener { _, what, extra ->
+                    val shouldNotify = synchronized(lock) {
+                        if (generation == playbackGeneration) {
+                            releaseCurrentLocked()
+                            true
+                        } else false
+                    }
+                    if (shouldNotify) onError(IOException("Audio playback failed ($what/$extra)"))
+                    true
+                }
+                player.prepareAsync()
             }
-            player.prepareAsync()
+        } catch (cancelled: CancellationException) {
+            synchronized(lock) {
+                if (generation == playbackGeneration) releaseCurrentLocked()
+                else runCatching { createdFile?.delete() }
+            }
+            throw cancelled
         } catch (error: Exception) {
-            releaseCurrent()
-            onError(error)
-        } finally {
-            wavBytes.fill(0)
+            val shouldNotify = synchronized(lock) {
+                if (generation == playbackGeneration) {
+                    releaseCurrentLocked()
+                    true
+                } else {
+                    runCatching { createdFile?.delete() }
+                    false
+                }
+            }
+            if (shouldNotify) onError(error)
         }
     }
 
     fun stop() {
-        playbackGeneration++
-        releaseCurrent()
+        synchronized(lock) {
+            playbackGeneration++
+            releaseCurrentLocked()
+        }
     }
 
     fun release() {
-        stop()
+        synchronized(lock) {
+            playbackGeneration++
+            releaseCurrentLocked()
+        }
     }
 
-    private fun releaseCurrent() {
+    private fun releaseCurrentLocked() {
         mediaPlayer?.let { player ->
             runCatching { if (player.isPlaying) player.stop() }
             runCatching { player.reset() }
