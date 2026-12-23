@@ -80,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -329,7 +330,8 @@ fun MyAiApp(
     }
     var composerToolsExpanded by rememberSaveable { mutableStateOf(false) }
     val isSending by generationOwner.isSending
-    var isPreparingSend by remember { mutableStateOf(false) }
+    val isPreparingSend by generationOwner.isPreparingSend
+    var isForking by remember { mutableStateOf(false) }
     val streamingText by generationOwner.streamingText
     var retryContext by generationOwner.retryContext
     val partialSaved by generationOwner.partialSaved
@@ -1490,7 +1492,10 @@ fun MyAiApp(
         selectedConversationId?.let { localData.observeMessages(it) }
             ?: flowOf(emptyList<MessageEntity>())
     }
-    val messages by messagesFlow.collectAsState(initial = emptyList())
+    val rawMessages by messagesFlow.collectAsState(initial = emptyList())
+    val messages = remember(selectedConversationId, rawMessages) {
+        filterItemsForConversation(selectedConversationId, rawMessages) { it.conversationId }
+    }
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
 
@@ -1499,6 +1504,7 @@ fun MyAiApp(
     var isVerifyingTokens by remember { mutableStateOf(false) }
     var tokenVerifyError by remember { mutableStateOf<String?>(null) }
     var tokenVerifyJob by remember { mutableStateOf<Job?>(null) }
+    val tokenVerifyGuard = remember { MonotonicOperationGuard() }
 
     LaunchedEffect(
         selectedConversationId,
@@ -1511,6 +1517,7 @@ fun MyAiApp(
         effectiveFeatureFlags,
         memoryEnabled
     ) {
+        tokenVerifyGuard.invalidate()
         tokenVerifyJob?.cancel()
         tokenVerifyJob = null
         verifiedTokenCount = null
@@ -1620,7 +1627,17 @@ fun MyAiApp(
     }
 
     fun forkConversationAt(messageId: String) {
+        if (!canStartFork(
+                selectedConversationId = selectedConversationId,
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isForking = isForking,
+                isTranscribing = isTranscribing,
+                isAnalyzingAudio = isAnalyzingAudio,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+            )) return
         val conversationId = selectedConversationId ?: return
+        isForking = true
         scope.launch {
             val createdClonedImages = mutableListOf<StoredGeminiImage>()
             val createdClonedDocuments = mutableListOf<StoredGeminiDocument>()
@@ -1670,6 +1687,12 @@ fun MyAiApp(
                     editingMessageId = null
                     editingOriginalImageNames = emptySet()
                     editingOriginalDocumentNames = emptySet()
+                    showSharedPresets = false
+                    inChatSearchOpen = false
+                    inChatSearchQuery = ""
+                    activeSearchMatchIndex = 0
+                    pendingJumpMessageId = null
+                    highlightedMessageId = null
                     generationOwner.clearRetryContext()
                     errorText = null
                     val toast = if (split.prefillUserMessage != null) {
@@ -1687,34 +1710,55 @@ fun MyAiApp(
                     editingMessageId = null
                     editingOriginalImageNames = emptySet()
                     editingOriginalDocumentNames = emptySet()
+                    showSharedPresets = false
+                    inChatSearchOpen = false
+                    inChatSearchQuery = ""
+                    activeSearchMatchIndex = 0
+                    pendingJumpMessageId = null
+                    highlightedMessageId = null
                     generationOwner.clearRetryContext()
                     errorText = null
                     Toast.makeText(context, "New branch ready in composer", Toast.LENGTH_SHORT).show()
                 }
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
+                    if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
+                }
+                throw cancelled
             } catch (error: Exception) {
                 if (createdClonedImages.isNotEmpty()) runCatching { imageStore.delete(createdClonedImages) }
                 if (createdClonedDocuments.isNotEmpty()) runCatching { documentStore.delete(createdClonedDocuments) }
                 errorText = error.message?.takeIf { it.isNotBlank() }
                     ?: "Unable to branch conversation."
+            } finally {
+                isForking = false
             }
         }
     }
 
-    fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false) {
+    fun startStreaming(context: RetryContext, retry: Boolean, existingMessage: Boolean = false, expectedRunId: Long? = null) {
         generationOwner.startStreaming(
             context = context,
             retry = retry,
             existingMessage = existingMessage,
             memoryEnabled = memoryEnabled,
-            memorySuggestionsEnabled = memorySuggestionsEnabled
+            memorySuggestionsEnabled = memorySuggestionsEnabled,
+            expectedRunId = expectedRunId
         )
     }
 
     fun startSendingDraft() {
         val message = draft.trim()
+        if (!canStartSendDraft(
+                hasAccount = selectedAccountId != null,
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isForking = isForking,
+                hasTextOrAttachments = message.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty()
+            )) return
         val accountId = selectedAccountId ?: return
         val editingId = editingMessageId
-        if (message.isBlank() && selectedImages.isEmpty() && selectedDocuments.isEmpty()) return
         val sourceMessage = editingId?.let { id -> messages.firstOrNull { it.id == id } }
         val modelId = if (editingId != null) {
             ModelCapabilityRegistry.resolveChatModelId(sourceMessage?.modelId, selectedModelId)
@@ -1731,11 +1775,11 @@ fun MyAiApp(
         selectedImages = emptyList()
         selectedDocuments = emptyList()
         editingOriginalDocumentNames = emptySet()
-        isPreparingSend = true
-        generationOwner.launch {
+        val started = generationOwner.launchPreparation { prepRunId ->
             try {
                 val conversationId = selectedConversationId
                     ?: localData.createConversation(selectedModelId = modelId).id
+                if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 selectedConversationId = conversationId
                 val retry = RetryContext(
                     conversationId = conversationId,
@@ -1746,6 +1790,7 @@ fun MyAiApp(
                     attachmentsJson = attachmentsJson,
                     featureFlags = effectiveFeatureFlags
                 )
+                if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 if (editingId != null) {
                     try {
                         val oldImages = sourceMessage?.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
@@ -1776,37 +1821,47 @@ fun MyAiApp(
                         editingOriginalImageNames = emptySet()
                         editingOriginalDocumentNames = emptySet()
                         retryContext = retry
-                        startStreaming(retry, retry = false, existingMessage = true)
+                        if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
+                        startStreaming(retry, retry = false, existingMessage = true, expectedRunId = prepRunId)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        draft = message
-                        selectedImages = imagesBeingSent
-                        selectedDocuments = documentsBeingSent
-                        editingOriginalDocumentNames = sourceMessage?.attachmentsJson
-                            ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
-                            .orEmpty().map { it.fileName }.toSet()
-                        errorText = error.message ?: "Unable to edit this message."
+                        if (generationOwner.isCurrentRun(prepRunId)) {
+                            draft = message
+                            selectedImages = imagesBeingSent
+                            selectedDocuments = documentsBeingSent
+                            editingOriginalDocumentNames = sourceMessage?.attachmentsJson
+                                ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
+                                .orEmpty().map { it.fileName }.toSet()
+                            errorText = error.message ?: "Unable to edit this message."
+                        }
                     }
                 } else {
+                    if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                     retryContext = retry
-                    startStreaming(retry, retry = false)
+                    startStreaming(retry, retry = false, expectedRunId = prepRunId)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-    
-
-            draft = message
-                selectedImages = imagesBeingSent
-                selectedDocuments = documentsBeingSent
-                editingOriginalDocumentNames = sourceMessage?.attachmentsJson
-                    ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
-                    .orEmpty().map { it.fileName }.toSet()
-                errorText = error.message ?: "Unable to send this message."
-            } finally {
-                isPreparingSend = false
+                if (generationOwner.isCurrentRun(prepRunId)) {
+                    draft = message
+                    selectedImages = imagesBeingSent
+                    selectedDocuments = documentsBeingSent
+                    editingOriginalDocumentNames = sourceMessage?.attachmentsJson
+                        ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
+                        .orEmpty().map { it.fileName }.toSet()
+                    errorText = error.message ?: "Unable to send this message."
+                }
             }
+        }
+        if (!started) {
+            draft = message
+            selectedImages = imagesBeingSent
+            selectedDocuments = documentsBeingSent
+            editingOriginalDocumentNames = sourceMessage?.attachmentsJson
+                ?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata)
+                .orEmpty().map { it.fileName }.toSet()
         }
     }
 
@@ -1999,17 +2054,14 @@ fun MyAiApp(
 
     fun startRegenerating(userMessage: MessageEntity) {
         val accountId = selectedAccountId ?: return
-        if (isSending || isPreparingSend || selectedConversationId != userMessage.conversationId) return
-        // Regeneration always targets the model currently selected by the user.
-        // Decode the original snapshot against that model so compatible original settings survive,
-        // while unsupported options fall back to the selected model's safe defaults.
+        if (isSending || isPreparingSend || isForking || selectedConversationId != userMessage.conversationId) return
         val modelId = selectedModelId
         val settings = userMessage.generationSettingsJson?.let { ModelSettingsCodec.decode(modelId, it) }
             ?: currentModelSettings ?: ModelCapabilityRegistry.defaultSettings(modelId)
-        isPreparingSend = true
-        generationOwner.launch {
+        generationOwner.launchPreparation { prepRunId ->
             try {
                 val removed = localData.deleteMessagesAfter(userMessage.id)
+                if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 val stillReferencedNames = localData.observeMessages(userMessage.conversationId).first().flatMap { stored ->
                     stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                 }.map { it.fileName }.toSet()
@@ -2024,6 +2076,7 @@ fun MyAiApp(
                     stored.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
                 }.filterNot { it.fileName in stillReferencedDocumentNames }
                 documentStore.delete(orphanedDocuments.distinctBy { it.fileName })
+                if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 val retry = RetryContext(
                     conversationId = userMessage.conversationId,
                     accountId = accountId,
@@ -2035,11 +2088,14 @@ fun MyAiApp(
                 )
                 retryContext = retry
                 errorText = null
-                startStreaming(retry, retry = false, existingMessage = true)
+                if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
+                startStreaming(retry, retry = false, existingMessage = true, expectedRunId = prepRunId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                errorText = error.message ?: "Unable to regenerate this response."
-            } finally {
-                isPreparingSend = false
+                if (generationOwner.isCurrentRun(prepRunId)) {
+                    errorText = error.message ?: "Unable to regenerate this response."
+                }
             }
         }
     }
@@ -2068,7 +2124,7 @@ fun MyAiApp(
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
-                gesturesEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
+                gesturesEnabled = !isSending && !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2372,7 +2428,7 @@ fun MyAiApp(
                             accountStatus = if (accountHydration.shouldShowNoApiKeyWarning) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
                             hasAccount = accountHydration.effectiveSelectedAccountId != null,
-                            controlsEnabled = !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio &&
+                            controlsEnabled = !isSending && !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             onOpenSettings = { showSettings = true },
@@ -2454,18 +2510,21 @@ fun MyAiApp(
                                 )
                             }
                         }
+                        val latestIsUserDragging by rememberUpdatedState(isUserDragging)
+                        val latestShowJumpToBottom by rememberUpdatedState(showJumpToBottom)
                         LaunchedEffect(isSending) {
                             if (isSending) autoFollowStreaming = true
                         }
-                        LaunchedEffect(listState) {
+                        LaunchedEffect(listState, selectedConversationId) {
                             snapshotFlow {
-                                Triple(isUserDragging, listState.isScrollInProgress, showJumpToBottom)
+                                Triple(latestIsUserDragging, listState.isScrollInProgress, latestShowJumpToBottom)
                             }.distinctUntilChanged().collect { (dragging, scrolling, awayFromBottom) ->
-                                if (dragging) {
-                                    autoFollowStreaming = false
-                                } else if (!scrolling && !awayFromBottom) {
-                                    autoFollowStreaming = true
-                                }
+                                autoFollowStreaming = nextAutoFollowAfterScrollEvent(
+                                    currentAutoFollow = autoFollowStreaming,
+                                    isUserDragging = dragging,
+                                    isScrollInProgress = scrolling,
+                                    isAwayFromBottom = awayFromBottom
+                                )
                             }
                         }
 
@@ -2498,10 +2557,10 @@ fun MyAiApp(
                                         canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
                                         isGeneratingSpeech = ttsLoadingMessageId == message.id,
                                         isPlayingSpeech = ttsPlayingMessageId == message.id,
-                                        canEdit = message.role == "user" && !isSending && selectedAccountId != null &&
+                                        canEdit = message.role == "user" && !isSending && !isForking && selectedAccountId != null &&
                                             !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                         canRegenerate = message.role != "user" && previousUserMessage != null &&
-                                            !isSending && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
+                                            !isSending && !isForking && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
                                             liveVoiceSession == null && !isLiveVoiceConnecting,
                                         onCopy = { copiedText ->
                                             clipboardManager.setText(AnnotatedString(copiedText))
@@ -2541,7 +2600,7 @@ fun MyAiApp(
                                             ttsPlayingMessageId = null
                                         },
                                         compactUserMessages = compactUserMessages,
-                                        canFork = selectedConversationId != null && !isSending && !isPreparingSend &&
+                                        canFork = selectedConversationId != null && !isSending && !isPreparingSend && !isForking &&
                                             !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
                                             !isLiveVoiceConnecting,
                                         onFork = { forkConversationAt(message.id) },
@@ -2597,7 +2656,7 @@ fun MyAiApp(
                                     .distinctUntilChanged()
                                     .collect {
                                         delay(80)
-                                        if (autoFollowStreaming && !isUserDragging) {
+                                        if (autoFollowStreaming && !latestIsUserDragging) {
                                             scrollChatToBottom(listState, bottomChatItemIndex, animate = false)
                                         }
                                     }
@@ -2842,7 +2901,7 @@ fun MyAiApp(
                                 }
                                 (draft.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty()) &&
                                     allStagedDocumentsSupported && selectedAccountId != null && currentModelSettings != null &&
-                                    !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting &&
+                                    !isPreparingSend && !isForking && !isTranscribing && !isAnalyzingAudio && liveSession == null && !isLiveConnecting &&
                                     liveVoiceSession == null && !isLiveVoiceConnecting
                             },
                             isSending = isSending,
@@ -2870,10 +2929,11 @@ fun MyAiApp(
                                 if (!canVerifyTokens || isVerifyingTokens) return@verify
                                 val accountId = selectedAccountId ?: return@verify
                                 val settings = currentModelSettings ?: return@verify
+                                val opId = tokenVerifyGuard.begin()
                                 tokenVerifyJob?.cancel()
+                                isVerifyingTokens = true
+                                tokenVerifyError = null
                                 tokenVerifyJob = scope.launch {
-                                    isVerifyingTokens = true
-                                    tokenVerifyError = null
                                     try {
                                         val memoryContext = if (memoryEnabled) {
                                             withContext(Dispatchers.IO) {
@@ -2893,16 +2953,23 @@ fun MyAiApp(
                                             memoryContext = memoryContext,
                                             featureFlags = effectiveFeatureFlags
                                         )
-                                        verifiedTokenCount = exactTokens
-                                        verifiedIncludesLargeFileEstimate = hasLargeEstimate
+                                        if (tokenVerifyGuard.isCurrent(opId)) {
+                                            verifiedTokenCount = exactTokens
+                                            verifiedIncludesLargeFileEstimate = hasLargeEstimate
+                                        }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (error: Exception) {
-                                        val msg = explainGeminiErrorDetails(error, GeminiOperation.TOKEN_COUNT).message
-                                        tokenVerifyError = msg
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        if (tokenVerifyGuard.isCurrent(opId)) {
+                                            val msg = explainGeminiErrorDetails(error, GeminiOperation.TOKEN_COUNT).message
+                                            tokenVerifyError = msg
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
                                     } finally {
-                                        isVerifyingTokens = false
+                                        if (tokenVerifyGuard.isCurrent(opId)) {
+                                            isVerifyingTokens = false
+                                            tokenVerifyJob = null
+                                        }
                                     }
                                 }
                             }
@@ -3010,6 +3077,31 @@ fun MyAiApp(
                 showDeleteConversationDialog = false
                 if (deletingId != null) {
                     scope.launch {
+                        if (shouldCancelGenerationOnConversationDelete(
+                                deletingId,
+                                selectedConversationId,
+                                retryContext?.conversationId
+                            )) {
+                            generationOwner.clearRetryContext()
+                        }
+                        if (shouldResetActiveChatUiOnConversationDelete(deletingId, selectedConversationId)) {
+                            val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                            val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                            scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                            draft = ""
+                            selectedImages = emptyList()
+                            selectedDocuments = emptyList()
+                            editingMessageId = null
+                            editingOriginalImageNames = emptySet()
+                            editingOriginalDocumentNames = emptySet()
+                            showSharedPresets = false
+                            errorText = null
+                            inChatSearchOpen = false
+                            inChatSearchQuery = ""
+                            activeSearchMatchIndex = 0
+                            pendingJumpMessageId = null
+                            highlightedMessageId = null
+                        }
                         deletePersistedRecordThenCleanup(
                             deleteRecord = { localData.deleteConversation(deletingId) },
                             cleanup = { deletedMessages ->
@@ -3028,7 +3120,13 @@ fun MyAiApp(
                             }
                         )
                         val remaining = localData.observeConversations().first()
-                        selectedConversationId = if (selectedConversationId == deletingId) remaining.firstOrNull { !it.isArchived }?.id ?: remaining.firstOrNull()?.id else selectedConversationId
+                        if (selectedConversationId == deletingId) {
+                            val nextConversation = remaining.firstOrNull { !it.isArchived } ?: remaining.firstOrNull()
+                            nextConversation?.selectedModelId
+                                ?.takeIf { ModelCapabilityRegistry.find(it) != null }
+                                ?.let { selectedModelId = it }
+                            selectedConversationId = nextConversation?.id
+                        }
                     }
                 }
             }

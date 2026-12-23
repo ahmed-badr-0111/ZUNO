@@ -37,19 +37,15 @@ import kotlinx.coroutines.launch
  * generation has started. Only the current run is allowed to publish or clear state.
  */
 internal class GenerationRunOwnership {
-    private var currentRunId = 0L
+    private val guard = MonotonicOperationGuard()
 
-    fun begin(): Long {
-        currentRunId += 1
-        return currentRunId
-    }
+    fun begin(): Long = guard.begin()
 
-    fun invalidate(): Long {
-        currentRunId += 1
-        return currentRunId
-    }
+    fun invalidate(): Long = guard.invalidate()
 
-    fun isCurrent(runId: Long): Boolean = runId == currentRunId
+    fun isCurrent(runId: Long): Boolean = guard.isCurrent(runId)
+
+    fun current(): Long = guard.current()
 }
 
 
@@ -98,6 +94,8 @@ internal class GenerationViewModel(
 
     val selectedConversationId = mutableStateOf<String?>(null)
     val isSending = mutableStateOf(false)
+    val isPreparingSend = mutableStateOf(false)
+    val isSavingPartial = mutableStateOf(false)
     val streamingText = mutableStateOf("")
     val streamingGrounding = mutableStateOf<GeminiGroundingMetadata?>(null)
     val retryContext = mutableStateOf<RetryContext?>(null)
@@ -114,13 +112,39 @@ internal class GenerationViewModel(
     val showSharedPresets = mutableStateOf(false)
 
     private var activeJob: Job? = null
+    private var preparingJob: Job? = null
     private val generationOwnership = GenerationRunOwnership()
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job =
         generationScope.launch(block = block)
 
     fun cancelGeneration() {
+        preparingJob?.cancel()
         activeJob?.cancel()
+    }
+
+    fun isCurrentRun(runId: Long): Boolean = generationOwnership.isCurrent(runId)
+
+    fun launchPreparation(block: suspend CoroutineScope.(runId: Long) -> Unit): Boolean {
+        if (isSending.value || isPreparingSend.value) return false
+        val prepRunId = generationOwnership.begin()
+        preparingJob?.cancel()
+        activeJob?.cancel()
+        activeJob = null
+        isPreparingSend.value = true
+        val job = generationScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block(prepRunId)
+            } finally {
+                if (generationOwnership.isCurrent(prepRunId)) {
+                    isPreparingSend.value = false
+                    preparingJob = null
+                }
+            }
+        }
+        preparingJob = job
+        job.start()
+        return true
     }
 
     fun clearError() {
@@ -131,8 +155,12 @@ internal class GenerationViewModel(
 
     fun clearRetryContext() {
         generationOwnership.invalidate()
+        preparingJob?.cancel()
+        preparingJob = null
         activeJob?.cancel()
         activeJob = null
+        isPreparingSend.value = false
+        isSavingPartial.value = false
         isSending.value = false
         retryContext.value = null
         errorText.value = null
@@ -148,8 +176,19 @@ internal class GenerationViewModel(
         retry: Boolean,
         existingMessage: Boolean = false,
         memoryEnabled: Boolean,
-        memorySuggestionsEnabled: Boolean
+        memorySuggestionsEnabled: Boolean,
+        expectedRunId: Long? = null
     ) {
+        if (expectedRunId != null) {
+            if (!generationOwnership.isCurrent(expectedRunId)) return
+            preparingJob = null
+            isPreparingSend.value = false
+        } else {
+            preparingJob?.cancel()
+            preparingJob = null
+            isPreparingSend.value = false
+        }
+        isSavingPartial.value = false
         val runId = generationOwnership.begin()
         activeJob?.cancel()
         streamingText.value = ""
@@ -315,9 +354,12 @@ internal class GenerationViewModel(
     }
 
     fun savePartialResponse() {
+        if (isSavingPartial.value || partialSaved.value) return
         val context = retryContext.value ?: return
         val content = streamingText.value
-        if (content.isBlank() || partialSaved.value) return
+        if (content.isBlank()) return
+        val expectedRunId = generationOwnership.current()
+        isSavingPartial.value = true
         generationScope.launch {
             try {
                 chatRepository.savePartialResponse(
@@ -325,16 +367,24 @@ internal class GenerationViewModel(
                     modelId = context.modelId,
                     content = content
                 )
-                val savedState = PartialResponseUiState(
-                    text = streamingText.value,
-                    isSaved = partialSaved.value
-                ).afterSave(success = true, savedContent = content)
-                streamingText.value = savedState.text
-                partialSaved.value = savedState.isSaved
+                if (generationOwnership.isCurrent(expectedRunId)) {
+                    val savedState = PartialResponseUiState(
+                        text = streamingText.value,
+                        isSaved = partialSaved.value
+                    ).afterSave(success = true, savedContent = content)
+                    streamingText.value = savedState.text
+                    partialSaved.value = savedState.isSaved
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                errorText.value = error.message ?: "Unable to save partial response"
+                if (generationOwnership.isCurrent(expectedRunId)) {
+                    errorText.value = error.message ?: "Unable to save partial response"
+                }
+            } finally {
+                if (generationOwnership.isCurrent(expectedRunId)) {
+                    isSavingPartial.value = false
+                }
             }
         }
     }
