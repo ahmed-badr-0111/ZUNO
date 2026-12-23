@@ -66,8 +66,8 @@ private fun MarkdownDisplayMath(formula: String, isClosed: Boolean, highlightQue
             val query = highlightQuery.trim()
             if (query.isNotEmpty()) {
                 var from = 0
-                while (from <= length - query.length) {
-                    val start = indexOf(query, from, ignoreCase = true)
+                while (from <= formula.length - query.length) {
+                    val start = formula.indexOf(query, from, ignoreCase = true)
                     if (start < 0) break
                     addStyle(SpanStyle(background = Color(0x662F9BFF), color = Color.White, fontWeight = FontWeight.SemiBold), start, start + query.length)
                     from = start + query.length

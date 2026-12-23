@@ -50,7 +50,7 @@ internal object ChatMathFormatter {
         while (end < text.length) {
             if (text[end] == '\n') return null
             if (text[end] == '$' && !isEscaped(text, end) && !text[end - 1].isWhitespace() &&
-                (end + 1 >= text.length || (!text[end + 1].isDigit() && text[end + 1] != '$')) {
+                (end + 1 >= text.length || (!text[end + 1].isDigit() && text[end + 1] != '$'))) {
                 val content = text.substring(startIndex + 1, end)
                 val currencyPair = content.firstOrNull()?.isDigit() == true && (',' in content || '$' in content) &&
                     !content.any { it in "\\+-=*/^_<>" }
