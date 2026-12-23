@@ -350,11 +350,11 @@ fun MyAiApp(
     var deleteApiAccountError by remember { mutableStateOf<String?>(null) }
     var isDeletingApiAccount by remember { mutableStateOf(false) }
     var showDeleteConversationDialog by remember { mutableStateOf(false) }
-    var backupBusy by remember { mutableStateOf(false) }
-    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var backupBusy by generationOwner.backupBusy
+    var backupStatus by generationOwner.backupStatus
     var showRenameConversationDialog by remember { mutableStateOf(false) }
     var conversationActionId by remember { mutableStateOf<String?>(null) }
-    var exportConversationId by remember { mutableStateOf<String?>(null) }
+    var exportConversationId by rememberSaveable { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
     var globalMessageSearchHits by remember { mutableStateOf<List<MessageSearchHit>>(emptyList()) }
     var isSearchingGlobalMessages by remember { mutableStateOf(false) }
@@ -423,6 +423,8 @@ fun MyAiApp(
     var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
     var showAudioAnalysisPrivacyDialog by remember { mutableStateOf(false) }
     var isAnalyzingAudio by remember { mutableStateOf(false) }
+    var audioTaskJob by remember { mutableStateOf<Job?>(null) }
+    val audioTaskGuard = remember { MonotonicOperationGuard() }
     var audioAnalysisResult by remember { mutableStateOf<String?>(null) }
     var audioAnalysisError by remember { mutableStateOf<String?>(null) }
     var showTtsPrivacyDialog by remember { mutableStateOf(false) }
@@ -431,6 +433,7 @@ fun MyAiApp(
     var ttsPlayingMessageId by remember { mutableStateOf<String?>(null) }
     var ttsError by remember { mutableStateOf<String?>(null) }
     var ttsJob by remember { mutableStateOf<Job?>(null) }
+    val ttsGuard = remember { MonotonicOperationGuard() }
     var showLivePrivacyDialog by remember { mutableStateOf(false) }
     var shouldStartLiveSession by remember { mutableStateOf(false) }
     var isLiveConnecting by remember { mutableStateOf(false) }
@@ -441,6 +444,7 @@ fun MyAiApp(
     var liveTranscriptionError by remember { mutableStateOf<String?>(null) }
     var liveTranscriptionDiagnostic by remember { mutableStateOf<String?>(null) }
     var liveSession by remember { mutableStateOf<com.ahmedbadr.myai.gemini.LiveTranscriptionSession?>(null) }
+    var liveTranscriptionJob by remember { mutableStateOf<Job?>(null) }
     var showLiveVoicePrivacyDialog by remember { mutableStateOf(false) }
     var shouldStartLiveVoiceSession by remember { mutableStateOf(false) }
     var isLiveVoiceConnecting by remember { mutableStateOf(false) }
@@ -452,6 +456,19 @@ fun MyAiApp(
     var liveVoiceError by remember { mutableStateOf<String?>(null) }
     var liveVoiceMuted by remember { mutableStateOf(false) }
     var liveVoiceSession by remember { mutableStateOf<LiveVoiceSession?>(null) }
+    var liveVoiceJob by remember { mutableStateOf<Job?>(null) }
+
+    fun isBackupAllowed(): Boolean = canStartBackupOperation(
+        backupBusy = backupBusy,
+        isSending = isSending,
+        isPreparingSend = isPreparingSend,
+        isForking = isForking,
+        isTranscribing = isTranscribing,
+        isAnalyzingAudio = isAnalyzingAudio,
+        isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+        isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+    ) && ttsLoadingMessageId == null && ttsPlayingMessageId == null
+    val canRunBackup = isBackupAllowed()
 
     var showSharedPresets by generationOwner.showSharedPresets
     LaunchedEffect(draft, selectedImages, selectedDocuments) {
@@ -633,11 +650,17 @@ fun MyAiApp(
         runCatching { localData.unarchiveAllConversations() }
             .onFailure { errorText = it.message ?: "Unable to restore conversations." }
     }
-    LaunchedEffect(selectedConversationId) {
+    fun stopTtsPlayback() {
+        ttsGuard.invalidate()
         ttsJob?.cancel()
+        ttsJob = null
         ttsPlayer.stop()
         ttsLoadingMessageId = null
         ttsPlayingMessageId = null
+    }
+
+    LaunchedEffect(selectedConversationId) {
+        stopTtsPlayback()
     }
     DisposableEffect(ttsPlayer) { onDispose { ttsPlayer.release() } }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -660,7 +683,9 @@ fun MyAiApp(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
     ) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null) generationOwner.launch {
+            if (!isBackupAllowed()) return@launch
+            val appContext = context.applicationContext
             backupBusy = true
             backupStatus = null
             val imageBytes = linkedMapOf<String, ByteArray>()
@@ -696,7 +721,7 @@ fun MyAiApp(
                     ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes, documentBytes))
                 }
                 withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri)
+                    val output = appContext.contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Unable to create the selected backup file.")
                     output.use { it.write(archive!!) }
                 }
@@ -715,7 +740,9 @@ fun MyAiApp(
         ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
     ) { uri ->
         val targetId = exportConversationId
-        if (uri != null && targetId != null) scope.launch {
+        if (uri != null && targetId != null) generationOwner.launch {
+            if (!isBackupAllowed()) return@launch
+            val appContext = context.applicationContext
             backupBusy = true
             backupStatus = null
             val imageBytes = linkedMapOf<String, ByteArray>()
@@ -754,7 +781,7 @@ fun MyAiApp(
                     ChatBackupArchive.encode(ChatBackup(snapshot, imageBytes, documentBytes))
                 }
                 withContext(Dispatchers.IO) {
-                    val output = context.contentResolver.openOutputStream(uri)
+                    val output = appContext.contentResolver.openOutputStream(uri)
                         ?: throw IllegalStateException("Unable to create the selected backup file.")
                     output.use { it.write(archive!!) }
                 }
@@ -773,14 +800,16 @@ fun MyAiApp(
     val importBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null) generationOwner.launch {
+            if (!isBackupAllowed()) return@launch
+            val appContext = context.applicationContext
             backupBusy = true
             backupStatus = null
             val restoredImages = mutableListOf<StoredGeminiImage>()
             val restoredDocuments = mutableListOf<StoredGeminiDocument>()
             try {
                 val raw = withContext(Dispatchers.IO) {
-                    val input = context.contentResolver.openInputStream(uri)
+                    val input = appContext.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException("Unable to open the selected backup.")
                     input.use { stream ->
                         val output = java.io.ByteArrayOutputStream()
@@ -828,8 +857,15 @@ fun MyAiApp(
                         }
                     }
                     withContext(Dispatchers.IO) { localData.importConversations(backup) }
-                    selectedConversationId = backup.conversations.firstOrNull()?.conversation?.id
-                        ?: selectedConversationId
+                    val target = resolvePostBackupImportTarget(
+                        importedConversationIds = backup.conversations.map { it.conversation.id },
+                        importedModelIdByConversationId = backup.conversations.associate {
+                            it.conversation.id to it.conversation.selectedModelId
+                        },
+                        currentSelectedConversationId = selectedConversationId,
+                        isValidModelId = { ModelCapabilityRegistry.find(it) != null }
+                    )
+                    generationOwner.recordCompletedBackupImport(target)
                     backupStatus = "Imported ${backup.conversations.size} conversations successfully."
                 } catch (cancelled: CancellationException) {
                     runCatching {
@@ -929,17 +965,39 @@ fun MyAiApp(
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var isAppStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val liveTranscriptionAttemptSeq = remember { AtomicInteger(0) }
     val liveVoiceAttemptSeq = remember { AtomicInteger(0) }
+    fun stopLiveTranscription() {
+        liveTranscriptionAttemptSeq.incrementAndGet()
+        liveTranscriptionJob?.cancel()
+        liveTranscriptionJob = null
+        liveSession?.stop()
+        liveSession = null
+        isLiveConnecting = false
+        isLiveTranscribing = false
+        liveInterim = ""
+    }
     LaunchedEffect(shouldStartLiveSession) {
         if (shouldStartLiveSession) {
+            stopTtsPlayback()
+            stopLiveTranscription()
             shouldStartLiveSession = false
             val accountId = selectedAccountId
             if (accountId == null) {
                 liveTranscriptionError = "Select an API account in Settings before starting Live transcription."
                 return@LaunchedEffect
             }
-            lifecycleOwner.lifecycleScope.launch {
+            liveTranscriptionJob = lifecycleOwner.lifecycleScope.launch {
+                if (!shouldContinueLiveHandshake(
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true
+                    )
+                ) {
+                    isLiveConnecting = false
+                    return@launch
+                }
                 isLiveConnecting = true
                 isLiveTranscribing = false
                 liveTranscript = ""
@@ -954,6 +1012,13 @@ fun MyAiApp(
                     val candidates = smartApiPool.candidates(accounts, GeminiLiveTranscriptionClient.MODEL_ID, accountId)
                     if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for Live transcription.")
                     for ((index, sessionAccount) in candidates.withIndex()) {
+                        if (!shouldContinueLiveHandshake(
+                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true
+                            )
+                        ) {
+                            isLiveConnecting = false
+                            return@launch
+                        }
                         val requestKey = try {
                             accountRepository.readApiKey(sessionAccount.id)
                         } catch (error: Exception) {
@@ -978,7 +1043,14 @@ fun MyAiApp(
                                         liveTranscriptionDiagnostic = message
                                     }
                                     override fun onReady() {
-                                        if (liveTranscriptionAttemptSeq.get() != attemptId) return
+                                        if (!shouldContinueLiveHandshake(
+                                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                                                liveTranscriptionAttemptSeq.get() == attemptId
+                                            )
+                                        ) {
+                                            session?.stop()
+                                            return
+                                        }
                                         attemptReady = true
                                         isLiveConnecting = false
                                         isLiveTranscribing = true
@@ -1036,7 +1108,8 @@ fun MyAiApp(
                                                 userStopped = false,
                                                 httpStatus = httpStatus,
                                                 isInvalidApiKey = isInvalidApiKey,
-                                                hasNextCandidate = index < candidates.lastIndex
+                                                hasNextCandidate = index < candidates.lastIndex &&
+                                                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                             )
                                         ) {
                                             liveTranscriptionAttemptSeq.compareAndSet(attemptId, attemptId + 1)
@@ -1062,10 +1135,13 @@ fun MyAiApp(
                             throw cancelled
                         }
                         if (!retryNext) break
+                        session?.stop()
+                        session = null
+                        liveSession = null
                     }
                     if (!startedSession) throw (lastError ?: IllegalStateException("No API account is available for Live transcription."))
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     liveTranscriptionError = error.message ?: "Unable to start Live transcription."
                     isLiveConnecting = false
@@ -1075,8 +1151,26 @@ fun MyAiApp(
         }
     }
 
+    fun stopLiveVoice() {
+        liveVoiceAttemptSeq.incrementAndGet()
+        liveVoiceJob?.cancel()
+        liveVoiceJob = null
+        liveVoiceSession?.stop()
+        liveVoiceSession = null
+        isLiveVoiceConnecting = false
+        liveVoiceStatus = VoiceStatus.STOPPED
+        liveVoiceConversationId = null
+        liveVoiceMuted = false
+        liveVoiceInputInterim = ""
+        liveVoiceAssistantPending = ""
+        liveVoiceAssistantText = ""
+        liveVoiceAttachedContextCount = 0
+    }
+
     LaunchedEffect(shouldStartLiveVoiceSession) {
         if (shouldStartLiveVoiceSession) {
+            stopTtsPlayback()
+            stopLiveVoice()
             shouldStartLiveVoiceSession = false
             liveVoiceAttachedContextCount = 0
             val accountId = selectedAccountId
@@ -1084,8 +1178,11 @@ fun MyAiApp(
                 liveVoiceError = "Select an API account in Settings before starting Live voice."
                 return@LaunchedEffect
             }
-            lifecycleOwner.lifecycleScope.launch {
-                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            liveVoiceJob = lifecycleOwner.lifecycleScope.launch {
+                if (!shouldContinueLiveHandshake(
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true
+                    )
+                ) {
                     liveVoiceError = "Return to ZUNO before starting a live voice call."
                     return@launch
                 }
@@ -1097,7 +1194,6 @@ fun MyAiApp(
                 liveVoiceAssistantPending = ""
                 liveVoiceError = null
                 liveVoiceMuted = false
-                liveVoiceSession?.stop()
                 var session: LiveVoiceSession? = null
                 var lastError: Exception? = null
                 var startedSession = false
@@ -1118,6 +1214,13 @@ fun MyAiApp(
                     val candidates = smartApiPool.candidates(accounts, GeminiLiveVoiceClient.MODEL_ID, accountId)
                     if (candidates.isEmpty()) throw IllegalStateException("No API account is currently available for Live voice.")
                     for ((index, sessionAccount) in candidates.withIndex()) {
+                        if (!shouldContinueLiveHandshake(
+                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), true
+                            )
+                        ) {
+                            isLiveVoiceConnecting = false
+                            return@launch
+                        }
                         val requestKey = try {
                             accountRepository.readApiKey(sessionAccount.id)
                         } catch (error: Exception) {
@@ -1146,7 +1249,14 @@ fun MyAiApp(
                                         liveVoiceStatus = VoiceStatus.CONNECTING
                                     }
                                     override fun onReady() {
-                                        if (liveVoiceAttemptSeq.get() != attemptId) return
+                                        if (!shouldContinueLiveHandshake(
+                                                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                                                liveVoiceAttemptSeq.get() == attemptId
+                                            )
+                                        ) {
+                                            session?.stop()
+                                            return
+                                        }
                                         attemptReady = true
                                         isLiveVoiceConnecting = false
                                         liveVoiceStatus = VoiceStatus.LISTENING
@@ -1235,7 +1345,8 @@ fun MyAiApp(
                                                 userStopped = false,
                                                 httpStatus = httpStatus,
                                                 isInvalidApiKey = isInvalidApiKey,
-                                                hasNextCandidate = index < candidates.lastIndex
+                                                hasNextCandidate = index < candidates.lastIndex &&
+                                                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                                             )
                                         ) {
                                             liveVoiceAttemptSeq.compareAndSet(attemptId, attemptId + 1)
@@ -1280,10 +1391,13 @@ fun MyAiApp(
                             throw cancelled
                         }
                         if (!retryNext) break
+                        session?.stop()
+                        session = null
+                        liveVoiceSession = null
                     }
                     if (!startedSession) throw (lastError ?: IllegalStateException("No API account is available for Live voice."))
-                } catch (error: CancellationException) {
-                    throw error
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     liveVoiceError = error.message ?: "Unable to start Live voice."
                     isLiveVoiceConnecting = false
@@ -1300,22 +1414,29 @@ fun MyAiApp(
     // would then stop the very session that has just been created.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                liveSession?.stop()
-                liveVoiceSession?.stop()
+            when (event) {
+                Lifecycle.Event.ON_START -> isAppStarted = true
+                Lifecycle.Event.ON_STOP -> {
+                    isAppStarted = false
+                    stopTtsPlayback()
+                    stopLiveTranscription()
+                    stopLiveVoice()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            liveSession?.stop()
-            liveVoiceSession?.stop()
+            stopTtsPlayback()
+            stopLiveTranscription()
+            stopLiveVoice()
         }
     }
     LaunchedEffect(selectedConversationId) {
-        liveSession?.stop()
+        stopLiveTranscription()
         if (liveVoiceConversationId != null && selectedConversationId != liveVoiceConversationId) {
-            liveVoiceSession?.stop()
+            stopLiveVoice()
         }
     }
     data class SettingsPoolRefresh(
@@ -1350,9 +1471,10 @@ fun MyAiApp(
         selectedAccountId,
         selectedCapability,
         monitoredPoolModels,
-        poolHealthRefreshTrigger
+        poolHealthRefreshTrigger,
+        isAppStarted
     ) {
-        if (showSettings) {
+        if (showSettings && isAppStarted) {
             while (true) {
                 val result = withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
@@ -1604,6 +1726,33 @@ fun MyAiApp(
 
     fun documentsToDeleteWhenDraftIsDiscarded(): List<StoredGeminiDocument> =
         selectedDocuments.filter { it.fileName !in editingOriginalDocumentNames }
+
+    LaunchedEffect(generationOwner.postBackupImportEventId.value) {
+        val target = generationOwner.pendingPostBackupImportTarget.value ?: return@LaunchedEffect
+        generationOwner.pendingPostBackupImportTarget.value = null
+        val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+        val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+        generationOwner.launch {
+            imageStore.delete(discardedImages)
+            documentStore.delete(discardedDocuments)
+        }
+        draft = ""
+        selectedImages = emptyList()
+        selectedDocuments = emptyList()
+        editingMessageId = null
+        editingOriginalImageNames = emptySet()
+        editingOriginalDocumentNames = emptySet()
+        showSharedPresets = false
+        generationOwner.clearRetryContext()
+        errorText = null
+        inChatSearchOpen = false
+        inChatSearchQuery = ""
+        activeSearchMatchIndex = 0
+        pendingJumpMessageId = null
+        highlightedMessageId = null
+        target.restoredModelId?.let { selectedModelId = it }
+        selectedConversationId = target.conversationId
+    }
 
     fun startNewChat(closeDrawer: Boolean = false) {
         val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
@@ -1880,13 +2029,26 @@ fun MyAiApp(
     }
 
     fun confirmAudioTranscriptionPrivacy() {
+        if (!canStartRecordedAudioTask(
+                hasAccount = selectedAccountId != null,
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isTranscribing = isTranscribing,
+                isAnalyzingAudio = isAnalyzingAudio,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+            )
+        ) return
+        val file = selectedAudioFile ?: return
+        val accountId = selectedAccountId ?: return
         savePrivacyNoticeChoice()
         showAudioPrivacyDialog = false
-        val file = selectedAudioFile ?: return
-                            val accountId = selectedAccountId ?: return
-                            isTranscribing = true
-                            transcriptionError = null
-                            scope.launch {
+        stopTtsPlayback()
+        val audioOpId = audioTaskGuard.begin()
+        audioTaskJob?.cancel()
+        isTranscribing = true
+        transcriptionError = null
+        audioTaskJob = scope.launch {
                                 try {
                                     val (transcript, _) = runPooledApiRequestWithUsage(
                                         pool = smartApiPool,
@@ -1911,29 +2073,49 @@ fun MyAiApp(
                                             )
                                         }
                                     }
-                                    transcriptionResult = transcript
-                                    transcriptionFileName = file.name
-                                    selectedAudioFile = null
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        transcriptionResult = transcript
+                                        transcriptionFileName = file.name
+                                        selectedAudioFile = null
+                                    }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
-                                    transcriptionError = explainGeminiErrorDetails(error, GeminiOperation.TRANSCRIPTION).message
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        transcriptionError = explainGeminiErrorDetails(error, GeminiOperation.TRANSCRIPTION).message
+                                    }
                                 } finally {
-                                    isTranscribing = false
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        isTranscribing = false
+                                        audioTaskJob = null
+                                    }
                                 }
                             }
     }
 
     fun confirmAudioAnalysisPrivacy() {
+        if (!canStartRecordedAudioTask(
+                hasAccount = selectedAccountId != null,
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isTranscribing = isTranscribing,
+                isAnalyzingAudio = isAnalyzingAudio,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+            )
+        ) return
+        val file = selectedAudioFile ?: return
+        val accountId = selectedAccountId ?: return
+        val instruction = audioInstruction.trim()
         savePrivacyNoticeChoice()
         showAudioAnalysisPrivacyDialog = false
-        val file = selectedAudioFile ?: return
-                            val accountId = selectedAccountId ?: return
-                            val instruction = audioInstruction.trim()
-                            isAnalyzingAudio = true
-                            audioAnalysisError = null
-                            audioAnalysisResult = null
-                            scope.launch {
+        stopTtsPlayback()
+        val audioOpId = audioTaskGuard.begin()
+        audioTaskJob?.cancel()
+        isAnalyzingAudio = true
+        audioAnalysisError = null
+        audioAnalysisResult = null
+        audioTaskJob = scope.launch {
                                 try {
                                     val (result, _) = runPooledApiRequestWithUsage(
                                         pool = smartApiPool,
@@ -1958,15 +2140,22 @@ fun MyAiApp(
                                             )
                                         }
                                     }
-                                    audioAnalysisResult = result
-                                    transcriptionFileName = file.name
-                                    selectedAudioFile = null
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        audioAnalysisResult = result
+                                        transcriptionFileName = file.name
+                                        selectedAudioFile = null
+                                    }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
-                                    audioAnalysisError = explainGeminiErrorDetails(error, GeminiOperation.AUDIO_ANALYSIS).message
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        audioAnalysisError = explainGeminiErrorDetails(error, GeminiOperation.AUDIO_ANALYSIS).message
+                                    }
                                 } finally {
-                                    isAnalyzingAudio = false
+                                    if (audioTaskGuard.isCurrent(audioOpId)) {
+                                        isAnalyzingAudio = false
+                                        audioTaskJob = null
+                                    }
                                 }
                             }
     }
@@ -1997,14 +2186,23 @@ fun MyAiApp(
         savePrivacyNoticeChoice()
         showTtsPrivacyDialog = false
         val message = pendingTtsMessage ?: return
-                            val accountId = selectedAccountId ?: return
-                            pendingTtsMessage = null
-                            ttsJob?.cancel()
-                            ttsPlayer.stop()
-                            ttsPlayingMessageId = null
-                            ttsLoadingMessageId = message.id
-                            ttsError = null
-                            ttsJob = scope.launch {
+        if (!canStartTtsPlayback(
+                hasAccount = selectedAccountId != null,
+                isSending = isSending,
+                isPreparingSend = isPreparingSend,
+                isTranscribing = isTranscribing,
+                isAnalyzingAudio = isAnalyzingAudio,
+                isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
+            )
+        ) return
+        val accountId = selectedAccountId ?: return
+        pendingTtsMessage = null
+        stopTtsPlayback()
+        val ttsOpId = ttsGuard.begin()
+        ttsLoadingMessageId = message.id
+        ttsError = null
+        ttsJob = scope.launch {
                                 try {
                                     // Validate locally before selecting an account or recording usage.
                                     GeminiTtsClient.validatedText(message.content)
@@ -2027,25 +2225,33 @@ fun MyAiApp(
                                     ttsPlayer.play(
                                         wavBytes = audio,
                                         onStarted = {
-                                            ttsLoadingMessageId = null
-                                            ttsPlayingMessageId = message.id
+                                            if (ttsGuard.isCurrent(ttsOpId)) {
+                                                ttsLoadingMessageId = null
+                                                ttsPlayingMessageId = message.id
+                                            }
                                         },
                                         onCompleted = {
-                                            ttsPlayingMessageId = null
-                                            ttsLoadingMessageId = null
+                                            if (ttsGuard.isCurrent(ttsOpId)) {
+                                                ttsPlayingMessageId = null
+                                                ttsLoadingMessageId = null
+                                            }
                                         },
                                         onError = { error ->
-                                            ttsPlayingMessageId = null
-                                            ttsLoadingMessageId = null
-                                            ttsError = error.message ?: "Audio playback failed"
+                                            if (ttsGuard.isCurrent(ttsOpId)) {
+                                                ttsPlayingMessageId = null
+                                                ttsLoadingMessageId = null
+                                                ttsError = error.message ?: "Audio playback failed"
+                                            }
                                         }
                                     )
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
-                                    ttsLoadingMessageId = null
-                                    ttsPlayingMessageId = null
-                                    ttsError = explainGeminiErrorDetails(error, GeminiOperation.TTS).message
+                                    if (ttsGuard.isCurrent(ttsOpId)) {
+                                        ttsLoadingMessageId = null
+                                        ttsPlayingMessageId = null
+                                        ttsError = explainGeminiErrorDetails(error, GeminiOperation.TTS).message
+                                    }
                                 } finally {
                                     // Request keys are cleared by the Smart API Pool after each attempt.
                                 }
@@ -2136,8 +2342,16 @@ fun MyAiApp(
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
                             onNewChat = { startNewChat(closeDrawer = true) },
-                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                            onExportAll = { exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}") },
+                            onImportBackup = {
+                                if (isBackupAllowed()) {
+                                    importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                }
+                            },
+                            onExportAll = {
+                                if (isBackupAllowed()) {
+                                    exportBackupLauncher.launch("ZUNO-Backup${ChatBackupArchive.FILE_SUFFIX}")
+                                }
+                            },
                             onSelect = { id ->
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
@@ -2166,10 +2380,12 @@ fun MyAiApp(
                                 scope.launch { drawerState.close() }
                             },
                             onExport = { id ->
-                                exportConversationId = id
-                                val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
-                                val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "conversation" }
-                                exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
+                                if (isBackupAllowed()) {
+                                    exportConversationId = id
+                                    val title = conversationList.firstOrNull { it.id == id }?.title.orEmpty()
+                                    val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "conversation" }
+                                    exportConversationLauncher.launch("$safeName${ChatBackupArchive.FILE_SUFFIX}")
+                                }
                             },
                             onDelete = { id ->
                                 conversationActionId = id
@@ -2198,7 +2414,8 @@ fun MyAiApp(
                                 restoreConversationModel(convId)
                                 selectedConversationId = convId
                                 scope.launch { drawerState.close() }
-                            }
+                            },
+                            backupActionsEnabled = canRunBackup
                         )
                     }
                 }
@@ -2592,13 +2809,7 @@ fun MyAiApp(
                                             ttsError = null
                                             if (privacyNoticePreference.suppressNotices) confirmTtsPrivacy() else showTtsPrivacyDialog = true
                                         },
-                                        onStopSpeech = {
-                                            ttsJob?.cancel()
-                                            ttsJob = null
-                                            ttsPlayer.stop()
-                                            ttsLoadingMessageId = null
-                                            ttsPlayingMessageId = null
-                                        },
+                                        onStopSpeech = { stopTtsPlayback() },
                                         compactUserMessages = compactUserMessages,
                                         canFork = selectedConversationId != null && !isSending && !isPreparingSend && !isForking &&
                                             !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null &&
