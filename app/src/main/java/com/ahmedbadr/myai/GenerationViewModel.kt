@@ -110,6 +110,10 @@ internal class GenerationViewModel(
     val selectedImages = mutableStateOf<List<StoredGeminiImage>>(emptyList())
     val selectedDocuments = mutableStateOf<List<StoredGeminiDocument>>(emptyList())
     val showSharedPresets = mutableStateOf(false)
+    val backupBusy = mutableStateOf(false)
+    val backupStatus = mutableStateOf<String?>(null)
+    val pendingPostBackupImportTarget = mutableStateOf<PostBackupImportTarget?>(null)
+    val postBackupImportEventId = mutableStateOf(0L)
 
     private var activeJob: Job? = null
     private var preparingJob: Job? = null
@@ -117,6 +121,11 @@ internal class GenerationViewModel(
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job =
         generationScope.launch(block = block)
+
+    fun recordCompletedBackupImport(target: PostBackupImportTarget) {
+        pendingPostBackupImportTarget.value = target
+        postBackupImportEventId.value += 1L
+    }
 
     fun cancelGeneration() {
         preparingJob?.cancel()
