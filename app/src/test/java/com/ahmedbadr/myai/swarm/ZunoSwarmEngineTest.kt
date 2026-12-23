@@ -314,7 +314,7 @@ private class FakeSwarmGateway : SwarmRuntimeGateway {
             emit(GeminiStreamEvent(text = "B"))
             emit(GeminiStreamEvent(text = "C"))
             (judgeUsage.ifEmpty { listOf(350) }).forEach {
-                emit(GeminiStreamEvent(usage = GeminiUsageMetadata(totalTokenCount = it)))
+                emit(GeminiStreamEvent(usage = GeminiUsageMetadata(promptTokenCount = 0, candidatesTokenCount = 0, totalTokenCount = it, thoughtsTokenCount = 0)))
             }
             emit(GeminiStreamEvent(grounding = GeminiGroundingMetadata(
                 listOf(GroundingSource("Judge source", "https://judge.example/final", GroundingSourceKind.WEB_SEARCH))
