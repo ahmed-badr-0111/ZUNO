@@ -160,4 +160,34 @@ class ChatMarkdownParserTest {
         assertTrue(!isRtlDominantText("Use `مرحبا` as the default greeting"))
         assertTrue(!isRtlDominantText("[site](https://example.com) Read the documentation carefully"))
     }
+    @Test
+    fun inlineMathIsIsolatedAndPreservesArabicRtlDetection() {
+        val nodes = parseInlineMarkdown("مثلاً \$7 \\times 8\$ ثم \$7 \\times 7 + 7 = 56\$")
+        val math = nodes.filterIsInstance<InlineMarkdownNode.Math>()
+        assertEquals(2, math.size)
+        assertTrue(math.all { it.displayText.first() == ChatMathFormatter.LRI && it.displayText.last() == ChatMathFormatter.PDI })
+        assertTrue(isRtlDominantText("مثلاً \$7 \\times 8\$ ثم شرح بالعربي"))
+    }
+    @Test
+    fun inlineDoubleDollarMathAndSubscriptsAreParsedBeforeItalicMarkers() {
+        val doubleDollar = parseInlineMarkdown("التعقيد \$\$O(1)\$\$ ممتاز")
+        assertEquals(1, doubleDollar.filterIsInstance<InlineMarkdownNode.Math>().size)
+        val subscript = parseInlineMarkdown("\$a_1 + a_2\$")
+        assertEquals("a₁ + a₂", subscript.filterIsInstance<InlineMarkdownNode.Math>().single().displayText.removeSurrounding(ChatMathFormatter.LRI.toString(), ChatMathFormatter.PDI.toString()))
+    }
+    @Test
+    fun mathRemainsVerbatimInsideFencedAndInlineCode() {
+        val fenced = ChatMarkdownParser.parse("```text\n\$7 \\times 8\$\n```").filterIsInstance<MarkdownBlock.Code>().single()
+        assertEquals("\$7 \\times 8\$", fenced.text)
+        val inline = parseInlineMarkdown("`\$7 \\times 8\$`").single() as InlineMarkdownNode.Code
+        assertEquals("\$7 \\times 8\$", inline.text)
+    }
+    @Test
+    fun parsesClosedAndStreamingDisplayMathBlocks() {
+        val closed = ChatMarkdownParser.parse("\$\$\n7 \\times 8\n\$\$").filterIsInstance<MarkdownBlock.Math>().single()
+        assertTrue(closed.isClosed)
+        assertEquals("7 × 8", closed.formatted)
+        val streaming = ChatMarkdownParser.parse("\$\$\n7 \\times 8").filterIsInstance<MarkdownBlock.Math>().single()
+        assertTrue(!streaming.isClosed)
+    }
 }

@@ -20,8 +20,8 @@ internal object ChatMathFormatter {
     private val subscripts = mapOf('0' to '₀','1' to '₁','2' to '₂','3' to '₃','4' to '₄','5' to '₅','6' to '₆','7' to '₇','8' to '₈','9' to '₉','+' to '₊','-' to '₋','=' to '₌','(' to '₍',')' to '₎','a' to 'ₐ','e' to 'ₑ','o' to 'ₒ','x' to 'ₓ','h' to 'ₕ','k' to 'ₖ','l' to 'ₗ','m' to 'ₘ','n' to 'ₙ','p' to 'ₚ','s' to 'ₛ','t' to 'ₜ')
 
     fun formatLatexToUnicode(rawLatex: String): String {
-        val expanded = expandCommands(rawLatex.trim())
-        val cleaned = expanded.replace(Regex("""\\left|\\right|\\bigg?|\\Bigg?"""), "")
+        val expanded = expandCommands(rawLatex.trim().replace(Regex("""\^\s*\{?\\circ}?"""), "°"))
+        val cleaned = expanded.replace(Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b"""), "")
             .replace(Regex("""\\(?:,|;|:|quad|qquad)"""), " ").replace("""\!""", "")
             .replace("""\{""", "{").replace("""\}""", "}").replace("""\|""", "‖")
             .replace("""\%""", "%").replace("""\$""", "$").replace("""\\""", "; ")
@@ -50,7 +50,7 @@ internal object ChatMathFormatter {
         while (end < text.length) {
             if (text[end] == '\n') return null
             if (text[end] == '$' && !isEscaped(text, end) && !text[end - 1].isWhitespace() &&
-                (end + 1 >= text.length || !text[end + 1].isDigit())) {
+                (end + 1 >= text.length || (!text[end + 1].isDigit() && text[end + 1] != '$')) {
                 val content = text.substring(startIndex + 1, end)
                 val currencyPair = content.firstOrNull()?.isDigit() == true && (',' in content || '$' in content) &&
                     !content.any { it in "\\+-=*/^_<>" }
