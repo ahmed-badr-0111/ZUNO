@@ -18,6 +18,8 @@ internal object ChatMathFormatter {
     private val blackboard = mapOf("R" to "ℝ", "N" to "ℕ", "Z" to "ℤ", "Q" to "ℚ", "C" to "ℂ")
     private val superscripts = mapOf('0' to '⁰','1' to '¹','2' to '²','3' to '³','4' to '⁴','5' to '⁵','6' to '⁶','7' to '⁷','8' to '⁸','9' to '⁹','+' to '⁺','-' to '⁻','=' to '⁼','(' to '⁽',')' to '⁾','n' to 'ⁿ','i' to 'ⁱ')
     private val subscripts = mapOf('0' to '₀','1' to '₁','2' to '₂','3' to '₃','4' to '₄','5' to '₅','6' to '₆','7' to '₇','8' to '₈','9' to '₉','+' to '₊','-' to '₋','=' to '₌','(' to '₍',')' to '₎','a' to 'ₐ','e' to 'ₑ','o' to 'ₒ','x' to 'ₓ','h' to 'ₕ','k' to 'ₖ','l' to 'ₗ','m' to 'ₘ','n' to 'ₙ','p' to 'ₚ','s' to 'ₛ','t' to 'ₜ')
+    private val BINARY_PLUS_MINUS_REGEX =
+        Regex("""(?<=[\p{L}\p{N})\u2070-\u209F\u00B2\u00B3\u00B9])[ \t]*([+-])[ \t]*(?=[\p{L}\p{N}(√])""")
 
     fun formatLatexToUnicode(rawLatex: String): String {
         val expanded = expandCommands(rawLatex.trim().replace(Regex("""\^\s*\{?\\circ}?"""), "°"))
@@ -26,6 +28,7 @@ internal object ChatMathFormatter {
             .replace("""\{""", "{").replace("""\}""", "}").replace("""\|""", "‖")
             .replace("""\%""", "%").replace("""\$""", "$").replace("""\\""", "; ")
         return convertScripts(cleaned).replace(Regex("""(?<!\\)[{}]"""), "")
+            .replace(BINARY_PLUS_MINUS_REGEX, " $1 ")
             .replace(Regex("[ \\t]{2,}"), " ").replace(Regex(" *\\n *"), "\n").trim()
     }
 
