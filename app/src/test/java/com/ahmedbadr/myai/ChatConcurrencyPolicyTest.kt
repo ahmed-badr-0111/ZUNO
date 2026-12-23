@@ -280,4 +280,81 @@ class ChatConcurrencyPolicyTest {
             )
         )
     }
+    @Test
+    fun swarmRunBlocksChatSendAndForkGuards() {
+        assertFalse(
+            canStartSendDraft(
+                hasAccount = true,
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                hasTextOrAttachments = true,
+                isSwarmRunning = true
+            )
+        )
+        assertFalse(
+            canStartFork(
+                selectedConversationId = "conv-a",
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                isTranscribing = false,
+                isAnalyzingAudio = false,
+                isLiveVoiceActiveOrConnecting = false,
+                isSwarmRunning = true
+            )
+        )
+    }
+
+    @Test
+    fun canStartSwarmRequiresAccountAndEveryOperationToBeIdle() {
+        val idle = canStartSwarm(
+            hasAccount = true,
+            isSending = false,
+            isPreparingSend = false,
+            isForking = false,
+            isCompacting = false,
+            backupBusy = false,
+            isLiveVoiceActiveOrConnecting = false,
+            isLiveTranscriptionActiveOrConnecting = false,
+            isAnalyzingAudio = false,
+            isSwarmRunning = false
+        )
+        assertTrue(idle)
+        assertFalse(
+            canStartSwarm(
+                hasAccount = false,
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                isCompacting = false,
+                backupBusy = false,
+                isLiveVoiceActiveOrConnecting = false,
+                isLiveTranscriptionActiveOrConnecting = false,
+                isAnalyzingAudio = false,
+                isSwarmRunning = false
+            )
+        )
+        val blocked = listOf(
+            canStartSwarm(true, true, false, false, false, false, false, false, false, false),
+            canStartSwarm(true, false, true, false, false, false, false, false, false, false),
+            canStartSwarm(true, false, false, true, false, false, false, false, false, false),
+            canStartSwarm(true, false, false, false, true, false, false, false, false, false),
+            canStartSwarm(true, false, false, false, false, true, false, false, false, false),
+            canStartSwarm(true, false, false, false, false, false, true, false, false, false),
+            canStartSwarm(true, false, false, false, false, false, false, true, false, false),
+            canStartSwarm(true, false, false, false, false, false, false, false, true, false),
+            canStartSwarm(true, false, false, false, false, false, false, false, false, true)
+        )
+        blocked.forEach { assertFalse(it) }
+    }
+
+    @Test
+    fun canToggleWorkspaceWorldRejectsBusyStatesAndAllowsIdleState() {
+        assertFalse(canToggleWorkspaceWorld(false, false, true, false, false, false, false, false))
+        assertFalse(canToggleWorkspaceWorld(true, false, false, false, false, false, false, false))
+        assertFalse(canToggleWorkspaceWorld(false, false, false, false, false, false, false, false, true))
+        assertTrue(canToggleWorkspaceWorld(false, false, false, false, false, false, false, false))
+    }
+
 }

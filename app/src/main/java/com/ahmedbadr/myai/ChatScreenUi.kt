@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +81,25 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
+import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.SwarmPreFlightEstimate
+import com.ahmedbadr.myai.swarm.SwarmPreset
+import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.WorkspaceWorld
+
+internal data class SwarmComposerUiState(
+    internal val world: WorkspaceWorld = WorkspaceWorld.CHAT,
+    internal val canToggleWorld: Boolean = true,
+    internal val onSelectWorld: (WorkspaceWorld) -> Unit = {},
+    internal val config: SwarmConfig = SwarmConfig(),
+    internal val onSelectRecipe: (SwarmRecipe) -> Unit = {},
+    internal val onCyclePreset: () -> Unit = {},
+    internal val onOpenAgentSettings: () -> Unit = {},
+    internal val preFlightEstimate: SwarmPreFlightEstimate = SwarmPreFlightEstimate(0, 1, 2, 0),
+    internal val isSwarmRunning: Boolean = false,
+    internal val canLaunchSwarm: Boolean = false,
+    internal val onLaunchOrStopSwarm: () -> Unit = {}
+)
 
 @Composable
 internal fun ChatTopBar(
@@ -98,7 +118,8 @@ internal fun ChatTopBar(
     showInChatSearchAction: Boolean = false,
     inChatSearchActive: Boolean = false,
     onToggleInChatSearch: () -> Unit = {},
-    showNoAccountWarning: Boolean = !hasAccount
+    showNoAccountWarning: Boolean = !hasAccount,
+    isAgentWorld: Boolean = false
 ) {
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
     val statusColor = when {
@@ -140,6 +161,21 @@ internal fun ChatTopBar(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
+                if (isAgentWorld) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
+                    ) {
+                        Text(
+                            "AGENT",
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
                 when {
                     isStreaming -> Text("Streaming...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     showNoAccountWarning -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -244,8 +280,11 @@ internal fun ChatTopBar(
         Surface(
             modifier = Modifier.size(40.dp),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
+            color = if (isAgentWorld) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (isAgentWorld) BorderStroke(
+                1.25.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
+            ) else BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
             )
@@ -253,8 +292,9 @@ internal fun ChatTopBar(
             IconButton(enabled = controlsEnabled, onClick = onOpenSettings) {
                 Icon(
                     Icons.Rounded.Settings,
-                    contentDescription = "Open settings",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
+                    contentDescription = if (isAgentWorld) "Open agent swarm settings" else "Open settings",
+                    tint = if (isAgentWorld) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
                 )
             }
         }
@@ -515,8 +555,174 @@ internal fun ChatComposer(
     onDismissSharedPresets: () -> Unit = {},
     showCompactAction: Boolean = false,
     canCompact: Boolean = false,
-    onCompact: () -> Unit = {}
+    onCompact: () -> Unit = {},
+    swarmUiState: SwarmComposerUiState? = null
 ) {
+    val inAgentWorld = swarmUiState?.world == WorkspaceWorld.AGENT
+    if (swarmUiState != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(WorkspaceWorld.CHAT, WorkspaceWorld.AGENT).forEach { world ->
+                        val active = swarmUiState.world == world
+                        val accent = if (world == WorkspaceWorld.AGENT) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.primary
+                        Surface(
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(
+                                enabled = swarmUiState.canToggleWorld && !active
+                            ) { swarmUiState.onSelectWorld(world) },
+                            shape = RoundedCornerShape(50),
+                            color = if (active) {
+                                if (world == WorkspaceWorld.AGENT) MaterialTheme.colorScheme.tertiaryContainer
+                                else MaterialTheme.colorScheme.primaryContainer
+                            } else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, accent.copy(alpha = 0.65f)) else null
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (world == WorkspaceWorld.AGENT) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    if (world == WorkspaceWorld.CHAT) "Chat" else "Agent",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                        alpha = if (swarmUiState.canToggleWorld) 1f else 0.45f
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (inAgentWorld && swarmUiState != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            @Composable
+            fun AgentChip(label: String, onClick: () -> Unit, selected: Boolean = false) {
+                Surface(
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = if (selected) 0.75f else 0.35f))
+                ) {
+                    Text(
+                        label,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            AgentChip("Deep Research", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
+            AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
+            AgentChip(swarmUiState.config.preset.name.replace('_', ' '), swarmUiState.onCyclePreset)
+            val estimate = swarmUiState.preFlightEstimate
+            Surface(
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = swarmUiState.onOpenAgentSettings),
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
+            ) {
+                Text(
+                    "~${estimate.estimatedCalls} calls · ${estimate.maxParallelLanes}x · ${estimate.readyKeysCount} keys",
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                ) {
+                    IconButton(
+                        enabled = !swarmUiState.isSwarmRunning,
+                        onClick = swarmUiState.onOpenAgentSettings
+                    ) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Agent settings", tint = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+                Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    val placeholder = if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
+                        "Research topic for Deep Research Swarm..."
+                    } else {
+                        "Plan, code, or decision to stress-test in War Room..."
+                    }
+                    if (draft.isEmpty()) {
+                        Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canEditText && !swarmUiState.isSwarmRunning,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                        minLines = 1,
+                        maxLines = 5
+                    )
+                }
+                val launchEnabled = swarmUiState.canLaunchSwarm && draft.isNotBlank()
+                Surface(
+                    modifier = Modifier.size(42.dp),
+                    shape = CircleShape,
+                    color = if (swarmUiState.isSwarmRunning) MaterialTheme.colorScheme.error
+                        else if (launchEnabled) MaterialTheme.colorScheme.tertiary
+                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (swarmUiState.isSwarmRunning) MaterialTheme.colorScheme.onError
+                        else if (launchEnabled) MaterialTheme.colorScheme.onTertiary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                ) {
+                    IconButton(
+                        modifier = Modifier.fillMaxSize(),
+                        enabled = if (swarmUiState.isSwarmRunning) true else launchEnabled,
+                        onClick = swarmUiState.onLaunchOrStopSwarm
+                    ) {
+                        Icon(
+                            if (swarmUiState.isSwarmRunning) Icons.Rounded.Stop else Icons.Rounded.AutoAwesome,
+                            contentDescription = if (swarmUiState.isSwarmRunning) "Stop Swarm" else "Launch Swarm",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    } else {
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
     if (isEditing) {
@@ -756,6 +962,7 @@ internal fun ChatComposer(
                 }
             }
         }
+    }
     }
 }
 

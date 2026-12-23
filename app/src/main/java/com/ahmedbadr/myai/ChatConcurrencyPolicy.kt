@@ -24,9 +24,11 @@ internal fun canStartSendDraft(
     isSending: Boolean,
     isPreparingSend: Boolean,
     isForking: Boolean,
-    hasTextOrAttachments: Boolean
+    hasTextOrAttachments: Boolean,
+    isSwarmRunning: Boolean = false
 ): Boolean =
-    hasAccount && !isSending && !isPreparingSend && !isForking && hasTextOrAttachments
+    hasAccount && !isSending && !isPreparingSend && !isForking &&
+        hasTextOrAttachments && !isSwarmRunning
 
 internal fun canStartFork(
     selectedConversationId: String?,
@@ -38,7 +40,8 @@ internal fun canStartFork(
     isLiveVoiceActiveOrConnecting: Boolean,
     backupBusy: Boolean = false,
     isLiveTranscriptionActiveOrConnecting: Boolean = false,
-    isCompacting: Boolean = false
+    isCompacting: Boolean = false,
+    isSwarmRunning: Boolean = false
 ): Boolean =
     selectedConversationId != null &&
         !isSending &&
@@ -49,7 +52,52 @@ internal fun canStartFork(
         !isLiveVoiceActiveOrConnecting &&
         !backupBusy &&
         !isLiveTranscriptionActiveOrConnecting &&
-        !isCompacting
+        !isCompacting &&
+        !isSwarmRunning
+
+internal fun canStartSwarm(
+    hasAccount: Boolean,
+    isSending: Boolean,
+    isPreparingSend: Boolean,
+    isForking: Boolean,
+    isCompacting: Boolean,
+    backupBusy: Boolean,
+    isLiveVoiceActiveOrConnecting: Boolean,
+    isLiveTranscriptionActiveOrConnecting: Boolean,
+    isAnalyzingAudio: Boolean,
+    isSwarmRunning: Boolean
+): Boolean =
+    hasAccount &&
+        !isSending &&
+        !isPreparingSend &&
+        !isForking &&
+        !isCompacting &&
+        !backupBusy &&
+        !isLiveVoiceActiveOrConnecting &&
+        !isLiveTranscriptionActiveOrConnecting &&
+        !isAnalyzingAudio &&
+        !isSwarmRunning
+
+internal fun canToggleWorkspaceWorld(
+    isSending: Boolean,
+    isPreparingSend: Boolean,
+    isSwarmRunning: Boolean,
+    isForking: Boolean,
+    isCompacting: Boolean,
+    backupBusy: Boolean,
+    isLiveVoiceActiveOrConnecting: Boolean,
+    isLiveTranscriptionActiveOrConnecting: Boolean,
+    isAnalyzingAudio: Boolean = false
+): Boolean =
+    !isSending &&
+        !isPreparingSend &&
+        !isSwarmRunning &&
+        !isForking &&
+        !isCompacting &&
+        !backupBusy &&
+        !isLiveVoiceActiveOrConnecting &&
+        !isLiveTranscriptionActiveOrConnecting &&
+        !isAnalyzingAudio
 
 internal fun <T> filterItemsForConversation(
     selectedConversationId: String?,

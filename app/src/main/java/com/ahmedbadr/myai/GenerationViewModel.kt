@@ -2,6 +2,7 @@ package com.ahmedbadr.myai
 
 import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.mutableStateOf
+import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
@@ -18,6 +19,20 @@ import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
+import com.ahmedbadr.myai.gemini.ModelSafetySetting
+import com.ahmedbadr.myai.gemini.GroundingSource
+import com.ahmedbadr.myai.gemini.GroundingSourceKind
+import com.ahmedbadr.myai.swarm.DefaultSwarmRuntimeGateway
+import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
+import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
+import com.ahmedbadr.myai.swarm.SwarmExecutionState
+import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.SwarmRunTrace
+import com.ahmedbadr.myai.swarm.ZunoSwarmEngine
+import com.ahmedbadr.myai.swarm.buildPartialFindingsMarkdown
+import com.ahmedbadr.myai.swarm.toSwarmModelDescriptor
+import com.ahmedbadr.myai.swarm.resolveSwarmModels
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
@@ -30,7 +45,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
 
 /**
@@ -110,13 +128,23 @@ internal data class BranchCompactionSheetState(
     val isCreatingBranch: Boolean = false
 )
 
+internal data class PendingSwarmPartial(
+    val conversationId: String,
+    val query: String,
+    val judgeModelId: String,
+    val markdown: String,
+    val trace: SwarmRunTrace,
+    val groundingMetadata: GeminiGroundingMetadata?
+)
+
 internal class GenerationViewModel(
     private val localData: LocalDataRepository,
     private val chatRepository: GeminiChatRepository,
     private val accountRepository: SecureApiAccountRepository,
     private val usageTracker: ModelUsageTracker,
     private val memorySuggestionGenerator: MemorySuggestionGenerator,
-    private val apiPool: SmartApiPool? = null
+    private val apiPool: SmartApiPool? = null,
+    private val swarmBlackBoxStore: SwarmBlackBoxStore? = null
 ) : ViewModel() {
     private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val compactionClient = GeminiGenerateContentClient()
@@ -125,6 +153,11 @@ internal class GenerationViewModel(
 
     val branchCompactionSheet = mutableStateOf<BranchCompactionSheetState?>(null)
     val isCompacting = mutableStateOf(false)
+    val swarmState = mutableStateOf(SwarmExecutionState())
+    val isSwarmRunning = mutableStateOf(false)
+    val pendingSwarmPartial = mutableStateOf<PendingSwarmPartial?>(null)
+    val lastPersistedSwarmTrace = mutableStateOf<SwarmRunTrace?>(null)
+    val pendingReturnToChatAfterSwarm = mutableStateOf(false)
 
     val selectedConversationId = mutableStateOf<String?>(null)
     val isSending = mutableStateOf(false)
@@ -152,6 +185,10 @@ internal class GenerationViewModel(
     private var activeJob: Job? = null
     private var preparingJob: Job? = null
     private val generationOwnership = GenerationRunOwnership()
+    private var activeSwarmEngine: ZunoSwarmEngine? = null
+    private var swarmJob: Job? = null
+    private val swarmGuard = MonotonicOperationGuard()
+    private var swarmUserStopRequested = false
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job =
         generationScope.launch(block = block)
@@ -197,6 +234,14 @@ internal class GenerationViewModel(
     }
 
     fun clearRetryContext() {
+        swarmUserStopRequested = false
+        swarmGuard.invalidate()
+        swarmJob?.cancel()
+        swarmJob = null
+        activeSwarmEngine = null
+        isSwarmRunning.value = false
+        pendingSwarmPartial.value = null
+        swarmState.value = SwarmExecutionState()
         dismissBranchCompactionSheet()
         generationOwnership.invalidate()
         preparingJob?.cancel()
@@ -213,6 +258,226 @@ internal class GenerationViewModel(
         streamingText.value = ""
         streamingGrounding.value = null
         partialSaved.value = false
+    }
+
+    internal fun consumeReturnToChatAfterSwarm() {
+        pendingReturnToChatAfterSwarm.value = false
+    }
+
+    internal fun dismissSwarmPartial() {
+        pendingSwarmPartial.value = null
+    }
+
+    internal fun clearSwarmError() {
+        if (!isSwarmRunning.value) swarmState.value = swarmState.value.copy(errorMessage = null)
+    }
+
+    internal fun skipSwarmLane(laneId: String): Boolean =
+        activeSwarmEngine?.skipLane(laneId) ?: false
+
+    internal fun stopSwarmRun() {
+        swarmUserStopRequested = true
+        swarmJob?.cancel()
+    }
+
+    internal fun startSwarmRun(
+        conversationId: String?,
+        query: String,
+        config: SwarmConfig,
+        accounts: List<ApiAccountEntity>,
+        preferredAccountId: String?,
+        activeChatModelId: String,
+        recentChatTurns: List<Pair<String, String>>,
+        chatSystemInstruction: String,
+        chatSafetySettings: List<ModelSafetySetting>,
+        customAgentSafetySettings: List<ModelSafetySetting>,
+        onConversationCreated: ((String) -> Unit)? = null
+    ) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        if (apiPool == null) {
+            errorText.value = "Smart API Pool is unavailable."
+            return
+        }
+
+        swarmUserStopRequested = false
+        val token = swarmGuard.begin()
+        swarmJob?.cancel()
+        pendingSwarmPartial.value = null
+        errorText.value = null
+        isSwarmRunning.value = true
+
+        swarmJob = generationScope.launch {
+            var targetConversationId: String? = conversationId
+            val runId = UUID.randomUUID().toString()
+            try {
+                if (targetConversationId == null) {
+                    val created = localData.createConversation(
+                        title = trimmed.take(80),
+                        selectedModelId = activeChatModelId
+                    )
+                    targetConversationId = created.id
+                    selectedConversationId.value = created.id
+                    onConversationCreated?.invoke(created.id)
+                }
+                val resolvedConversationId = targetConversationId ?: return@launch
+                localData.appendMessage(
+                    conversationId = resolvedConversationId,
+                    role = "user",
+                    content = trimmed
+                )
+
+                val gateway = DefaultSwarmRuntimeGateway(
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker,
+                    client = compactionClient
+                )
+                val engine = ZunoSwarmEngine(
+                    pool = apiPool,
+                    gateway = gateway,
+                    blackBoxStore = swarmBlackBoxStore
+                )
+                activeSwarmEngine = engine
+                val request = com.ahmedbadr.myai.swarm.SwarmRunRequest(
+                    runId = runId,
+                    conversationId = resolvedConversationId,
+                    query = trimmed,
+                    config = config,
+                    accounts = accounts,
+                    preferredAccountId = preferredAccountId,
+                    activeChatModelId = activeChatModelId,
+                    recentChatTurns = recentChatTurns,
+                    chatSystemInstruction = chatSystemInstruction,
+                    chatSafetySettings = chatSafetySettings,
+                    customAgentSafetySettings = customAgentSafetySettings
+                )
+                val stateCollector = launch {
+                    engine.state.collect { latest ->
+                        if (swarmGuard.isCurrent(token)) swarmState.value = latest
+                    }
+                }
+                val outcome = try {
+                    engine.execute(request)
+                } finally {
+                    stateCollector.cancel()
+                }
+                if (!swarmGuard.isCurrent(token)) return@launch
+
+                val encodedGrounding = GeminiGroundingMetadata.encodeForMessageMetadata(outcome.groundingMetadata)
+                val savedMessage = localData.appendMessage(
+                    conversationId = resolvedConversationId,
+                    role = "model",
+                    content = outcome.finalText,
+                    modelId = outcome.judgeModelId,
+                    status = if (outcome.partialSynthesis) "partial" else "complete",
+                    generationSettingsJson = encodedGrounding
+                )
+                val promotedTrace = outcome.trace.copy(messageId = savedMessage.id)
+                withContext(Dispatchers.IO) {
+                    runCatching { swarmBlackBoxStore?.saveTrace(promotedTrace) }
+                }
+                lastPersistedSwarmTrace.value = promotedTrace
+                swarmState.value = engine.state.value.copy(completedTrace = promotedTrace)
+                if (config.oneShotReturnToChat) pendingReturnToChatAfterSwarm.value = true
+            } catch (cancelled: CancellationException) {
+                val convId = targetConversationId
+                if (swarmUserStopRequested && convId != null) {
+                    val snap = activeSwarmEngine?.state?.value ?: swarmState.value
+                    val partialMd = buildPartialFindingsMarkdown(
+                        trimmed, snap.lanes, snap.verifiedSources, snap.streamingJudgeText
+                    )
+                    if (partialMd.isNotBlank()) {
+                        val judgeId = resolveSwarmModels(
+                            config,
+                            ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() },
+                            activeChatModelId
+                        ).judgeModelId
+                        val partialTrace = SwarmRunTrace(
+                            runId = runId,
+                            conversationId = convId,
+                            messageId = null,
+                            recipe = config.recipe,
+                            preset = config.preset,
+                            query = trimmed,
+                            startedAtMillis = snap.startedAtMillis,
+                            completedAtMillis = System.currentTimeMillis(),
+                            skippedFollowUpWave = snap.skippedFollowUpWave,
+                            partialSynthesis = true,
+                            totalCalls = snap.totalCalls,
+                            totalTokens = snap.totalTokens,
+                            lanes = snap.lanes,
+                            verifiedSources = snap.verifiedSources
+                        )
+                        val partialGrounding = snap.verifiedSources.takeIf { it.isNotEmpty() }?.let { sources ->
+                            GeminiGroundingMetadata(
+                                sources = sources.map {
+                                    GroundingSource(
+                                        title = it.title,
+                                        uri = it.url,
+                                        kind = GroundingSourceKind.WEB_SEARCH
+                                    )
+                                }
+                            )
+                        }
+                        pendingSwarmPartial.value = PendingSwarmPartial(
+                            convId, trimmed, judgeId, partialMd, partialTrace, partialGrounding
+                        )
+                    }
+                }
+                if (swarmGuard.isCurrent(token)) {
+                    swarmState.value = (activeSwarmEngine?.state?.value ?: swarmState.value).copy(
+                        phase = SwarmExecutionPhase.CANCELLED,
+                        statusLabel = "Swarm stopped"
+                    )
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                if (swarmGuard.isCurrent(token)) {
+                    val explained = GeminiErrorExplainer.explain(error, GeminiOperation.CHAT)
+                    errorText.value = explained.message
+                    errorRecoveryAction.value = explained.action
+                    errorIsWarning.value = explained.isWarningOnly
+                    swarmState.value = (activeSwarmEngine?.state?.value ?: swarmState.value).copy(
+                        phase = SwarmExecutionPhase.FAILED,
+                        errorMessage = explained.message
+                    )
+                }
+            } finally {
+                if (swarmGuard.isCurrent(token)) {
+                    isSwarmRunning.value = false
+                    activeSwarmEngine = null
+                    swarmJob = null
+                }
+            }
+        }
+    }
+
+    internal fun savePendingSwarmPartial() {
+        val pending = pendingSwarmPartial.value ?: return
+        pendingSwarmPartial.value = null
+        generationScope.launch {
+            try {
+                val encodedGrounding = GeminiGroundingMetadata.encodeForMessageMetadata(pending.groundingMetadata)
+                val saved = localData.appendMessage(
+                    conversationId = pending.conversationId,
+                    role = "model",
+                    content = pending.markdown,
+                    modelId = pending.judgeModelId,
+                    status = "partial",
+                    generationSettingsJson = encodedGrounding
+                )
+                val promoted = pending.trace.copy(messageId = saved.id)
+                withContext(Dispatchers.IO) {
+                    runCatching { swarmBlackBoxStore?.saveTrace(promoted) }
+                }
+                lastPersistedSwarmTrace.value = promoted
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errorText.value = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Unable to save partial swarm findings."
+            }
+        }
     }
 
     fun openBranchCompactionSheet(state: BranchCompactionSheetState) {

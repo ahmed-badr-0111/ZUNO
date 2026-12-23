@@ -149,6 +149,24 @@ import com.ahmedbadr.myai.gemini.deletePersistedRecordThenCleanup
 import com.ahmedbadr.myai.gemini.imagesToDeleteAfterEditSave
 import com.ahmedbadr.myai.gemini.shouldDeleteImageWhenRemovedFromDraft
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
+import androidx.compose.ui.platform.LocalView
+import com.ahmedbadr.myai.gemini.ModelSafetySetting
+import com.ahmedbadr.myai.gemini.PoolReservePolicy
+import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
+import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.SwarmPreferencesStore
+import com.ahmedbadr.myai.swarm.SwarmPreset
+import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.SwarmReserveMode
+import com.ahmedbadr.myai.swarm.SwarmRunTrace
+import com.ahmedbadr.myai.swarm.SwarmSettingsSheet
+import com.ahmedbadr.myai.swarm.SwarmLiveRadarCard
+import com.ahmedbadr.myai.swarm.SwarmPartialFindingsBanner
+import com.ahmedbadr.myai.swarm.SwarmTraceViewerSheet
+import com.ahmedbadr.myai.swarm.WorkspaceWorld
+import com.ahmedbadr.myai.swarm.estimatePreFlightSwarm
+import com.ahmedbadr.myai.swarm.resolveSwarmModels
+import com.ahmedbadr.myai.swarm.toSwarmModelDescriptor
 import com.ahmedbadr.myai.security.ApiKeyVault
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -229,6 +247,8 @@ fun MyAiApp(
     val memories by remember(localData) { localData.observeMemories() }
         .collectAsState(initial = emptyList())
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
+    val swarmPreferencesStore = remember(context) { SwarmPreferencesStore(context) }
+    val swarmBlackBoxStore = remember(context) { SwarmBlackBoxStore(context) }
 
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
@@ -247,10 +267,29 @@ fun MyAiApp(
                     accountRepository = accountRepository,
                     usageTracker = usageTracker,
                     memorySuggestionGenerator = memorySuggestionGenerator,
-                    apiPool = smartApiPool
+                    apiPool = smartApiPool,
+                    swarmBlackBoxStore = swarmBlackBoxStore
                 ) as T
             }
         })[GenerationViewModel::class.java]
+    }
+
+    val isSwarmRunning = generationOwner.isSwarmRunning.value
+    val swarmState = generationOwner.swarmState.value
+    val pendingSwarmPartial = generationOwner.pendingSwarmPartial.value
+    var workspaceWorldName by rememberSaveable { mutableStateOf(WorkspaceWorld.CHAT.name) }
+    val workspaceWorld = if (workspaceWorldName == WorkspaceWorld.AGENT.name) WorkspaceWorld.AGENT else WorkspaceWorld.CHAT
+    val availableSwarmModels = remember { ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() } }
+    var swarmConfig by remember { mutableStateOf(SwarmConfig()) }
+    var customAgentSafetySettings by remember { mutableStateOf<List<ModelSafetySetting>>(emptyList()) }
+    var showAgentSettingsSheet by remember { mutableStateOf(false) }
+    var inspectedSwarmTrace by remember { mutableStateOf<SwarmRunTrace?>(null) }
+    var conversationSwarmTraces by remember { mutableStateOf<Map<String, SwarmRunTrace>>(emptyMap()) }
+    var swarmReadyKeysCount by remember { mutableStateOf(0) }
+    val currentView = LocalView.current
+    DisposableEffect(currentView, isSwarmRunning) {
+        currentView.keepScreenOn = isSwarmRunning
+        onDispose { currentView.keepScreenOn = false }
     }
 
     // A fresh app launch always starts without an active conversation. Saved chats remain in the drawer.
@@ -471,7 +510,7 @@ fun MyAiApp(
         isAnalyzingAudio = isAnalyzingAudio,
         isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
         isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting
-    ) && ttsLoadingMessageId == null && ttsPlayingMessageId == null && !isBranchOrCompactionBusy
+    ) && ttsLoadingMessageId == null && ttsPlayingMessageId == null && !isBranchOrCompactionBusy && !isSwarmRunning
     val canRunBackup = isBackupAllowed()
 
     var showSharedPresets by generationOwner.showSharedPresets
@@ -1584,6 +1623,58 @@ fun MyAiApp(
         }.getOrNull()
     }
 
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { swarmPreferencesStore.loadConfig() to swarmPreferencesStore.loadCustomSafetySettings() }
+                .getOrElse { SwarmConfig() to emptyList<ModelSafetySetting>() }
+        }
+        swarmConfig = loaded.first
+        customAgentSafetySettings = loaded.second
+    }
+    LaunchedEffect(selectedConversationId) {
+        val traces = selectedConversationId?.let { convId ->
+            withContext(Dispatchers.IO) {
+                runCatching { swarmBlackBoxStore.loadTracesForConversation(convId) }
+                    .getOrDefault(emptyList())
+                    .filter { it.messageId != null }
+                    .associateBy { it.messageId!! }
+            }
+        } ?: emptyMap<String, SwarmRunTrace>()
+        conversationSwarmTraces = traces
+    }
+    LaunchedEffect(generationOwner.lastPersistedSwarmTrace.value, selectedConversationId) {
+        val trace = generationOwner.lastPersistedSwarmTrace.value
+        if (trace != null && trace.conversationId == selectedConversationId && trace.messageId != null) {
+            conversationSwarmTraces = conversationSwarmTraces + (trace.messageId to trace)
+        }
+    }
+    LaunchedEffect(generationOwner.pendingReturnToChatAfterSwarm.value) {
+        if (generationOwner.pendingReturnToChatAfterSwarm.value) {
+            workspaceWorldName = WorkspaceWorld.CHAT.name
+            generationOwner.consumeReturnToChatAfterSwarm()
+        }
+    }
+    LaunchedEffect(accounts, selectedAccountId, smartApiPoolEnabled, swarmConfig, selectedModelId, isSwarmRunning) {
+        val readyCount = if (!smartApiPoolEnabled || accounts.isEmpty()) 0 else {
+            withContext(Dispatchers.IO) {
+                val resolved = resolveSwarmModels(swarmConfig, availableSwarmModels, selectedModelId)
+                val refModelId = if (swarmConfig.recipe == SwarmRecipe.DEEP_RESEARCH) resolved.searchWorkerModelId
+                    else resolved.nonSearchWorkerModelId
+                val usageMap = accounts.associate { it.id to usageTracker.snapshot(it.id, refModelId) }
+                val reservePolicy = when (swarmConfig.reserveMode) {
+                    SwarmReserveMode.SOFT -> PoolReservePolicy.SOFT
+                    SwarmReserveMode.STRICT -> PoolReservePolicy.STRICT
+                }
+                smartApiPool.countReadyAccountsForSwarm(
+                    accounts = accounts, modelId = refModelId, preferredAccountId = selectedAccountId,
+                    usageByAccountId = usageMap, reservePolicy = reservePolicy,
+                    reserveFraction = swarmConfig.reserveFraction
+                )
+            }
+        }
+        swarmReadyKeysCount = readyCount
+    }
+
     LaunchedEffect(selectedModelId) {
         conversationPreferences.edit().putString("selected_model_id", selectedModelId).apply()
     }
@@ -1601,7 +1692,11 @@ fun MyAiApp(
         if (conversations != null) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val persistedMessages = localData.snapshotConversations().flatMap { it.messages }
+                    val persistedConversations = localData.snapshotConversations()
+                    val persistedMessages = persistedConversations.flatMap { it.messages }
+                    val validConversationIds = persistedConversations.map { it.conversation.id }.toSet()
+                    val validMessageIds = persistedMessages.map { it.id }.toSet()
+                    swarmBlackBoxStore.cleanupOrphanedTraces(validConversationIds = validConversationIds, validMessageIds = validMessageIds)
                     val referencedImageNames = persistedMessages
                         .flatMap { message -> message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty() }
                         .map { it.fileName }.toSet()
@@ -1705,9 +1800,10 @@ fun MyAiApp(
         backupBusy = backupBusy,
         isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
         isCompacting = isBranchOrCompactionBusy
-    ) && selectedAccountId != null && messages.size >= MIN_MESSAGES_TO_SUMMARIZE
+    ) && selectedAccountId != null && messages.size >= MIN_MESSAGES_TO_SUMMARIZE && !isSwarmRunning
 
     val canVerifyTokens = selectedCapability.supportsCountTokens &&
+        !isSwarmRunning &&
         selectedAccountId != null &&
         currentModelSettings != null &&
         !isSending &&
@@ -1808,7 +1904,8 @@ fun MyAiApp(
                 isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
                 backupBusy = backupBusy,
                 isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
-                isCompacting = isBranchOrCompactionBusy
+                isCompacting = isBranchOrCompactionBusy,
+                isSwarmRunning = isSwarmRunning
             )) return
         val convId = selectedConversationId ?: return
         val split = runCatching { splitMessagesForFork(messages, targetMessageId) }.getOrNull() ?: return
@@ -1839,6 +1936,10 @@ fun MyAiApp(
     }
 
     fun startNewChat(closeDrawer: Boolean = false) {
+        if (isSwarmRunning) {
+            Toast.makeText(context, "Stop the active Swarm run first.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
         val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
         scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
@@ -1870,7 +1971,8 @@ fun MyAiApp(
                 isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
                 backupBusy = backupBusy,
                 isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
-                isCompacting = isBranchOrCompactionBusy
+                isCompacting = isBranchOrCompactionBusy,
+                isSwarmRunning = isSwarmRunning
             )) return
         val conversationId = selectedConversationId ?: return
         isForking = true
@@ -2143,7 +2245,8 @@ fun MyAiApp(
                 isSending = isSending,
                 isPreparingSend = isPreparingSend,
                 isForking = isForking,
-                hasTextOrAttachments = message.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty()
+                hasTextOrAttachments = message.isNotBlank() || selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty(),
+                isSwarmRunning = isSwarmRunning
             )) return
         val accountId = selectedAccountId ?: return
         val editingId = editingMessageId
@@ -2583,7 +2686,10 @@ fun MyAiApp(
                             selectedConversationId = selectedConversationId,
                             searchQuery = conversationSearchQuery,
                             onSearchQueryChange = { conversationSearchQuery = it },
-                            onNewChat = { startNewChat(closeDrawer = true) },
+                            onNewChat = {
+                                if (isSwarmRunning) Toast.makeText(context, "Stop the active Swarm run first.", Toast.LENGTH_SHORT).show()
+                                else startNewChat(closeDrawer = true)
+                            },
                             onImportBackup = {
                                 if (isBackupAllowed()) {
                                     importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
@@ -2595,6 +2701,10 @@ fun MyAiApp(
                                 }
                             },
                             onSelect = { id ->
+                                if (isSwarmRunning) {
+                                    Toast.makeText(context, "Stop the active Swarm run first.", Toast.LENGTH_SHORT).show()
+                                    return@ChatHistoryDrawerContent
+                                }
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                                 scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
@@ -2630,6 +2740,10 @@ fun MyAiApp(
                                 }
                             },
                             onDelete = { id ->
+                                if (isSwarmRunning) {
+                                    Toast.makeText(context, "Stop the active Swarm run first.", Toast.LENGTH_SHORT).show()
+                                    return@ChatHistoryDrawerContent
+                                }
                                 conversationActionId = id
                                 showDeleteConversationDialog = true
                                 scope.launch { drawerState.close() }
@@ -2637,6 +2751,10 @@ fun MyAiApp(
                             messageSearchHits = globalMessageSearchHits,
                             isSearchingMessages = isSearchingGlobalMessages,
                             onSelectMessageHit = { convId, msgId ->
+                                if (isSwarmRunning) {
+                                    Toast.makeText(context, "Stop the active Swarm run first.", Toast.LENGTH_SHORT).show()
+                                    return@ChatHistoryDrawerContent
+                                }
                                 val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                                 scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
@@ -2887,15 +3005,19 @@ fun MyAiApp(
                             accountStatus = if (accountHydration.shouldShowNoApiKeyWarning) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
                             hasAccount = accountHydration.effectiveSelectedAccountId != null,
-                            controlsEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio &&
+                            controlsEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio && !isSwarmRunning &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onOpenSettings = { showSettings = true },
+                            onOpenSettings = {
+                                if (workspaceWorld == WorkspaceWorld.AGENT) showAgentSettingsSheet = true
+                                else showSettings = true
+                            },
                             showNewChatAction = selectedConversationId != null || messages.isNotEmpty(),
                             onNewChat = { startNewChat(closeDrawer = false) },
                             showInChatSearchAction = messages.isNotEmpty(),
                             inChatSearchActive = inChatSearchOpen,
                             showNoAccountWarning = accountHydration.shouldShowNoApiKeyWarning,
+                            isAgentWorld = workspaceWorld == WorkspaceWorld.AGENT,
                             onToggleInChatSearch = {
                                 if (inChatSearchOpen) {
                                     inChatSearchOpen = false
@@ -3013,13 +3135,13 @@ fun MyAiApp(
                                     MessageBubble(
                                         message = message,
                                         imageStore = imageStore,
-                                        canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
+                                        canSpeak = message.role != "user" && selectedAccountId != null && !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null,
                                         isGeneratingSpeech = ttsLoadingMessageId == message.id,
                                         isPlayingSpeech = ttsPlayingMessageId == message.id,
-                                        canEdit = message.role == "user" && !isSending && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null &&
+                                        canEdit = message.role == "user" && !isSending && !isSwarmRunning && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null &&
                                             !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                                         canRegenerate = message.role != "user" && previousUserMessage != null &&
-                                            !isSending && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
+                                            !isSending && !isSwarmRunning && !isForking && !isBranchOrCompactionBusy && selectedAccountId != null && !isTranscribing && !isAnalyzingAudio &&
                                             liveVoiceSession == null && !isLiveVoiceConnecting,
                                         onCopy = { copiedText ->
                                             clipboardManager.setText(AnnotatedString(copiedText))
@@ -3038,7 +3160,7 @@ fun MyAiApp(
                                             editingOriginalImageNames = originalImages.map { it.fileName }.toSet()
                                             editingOriginalDocumentNames = originalDocuments.map { it.fileName }.toSet()
                                         },
-                                        onRegenerate = { previousUserMessage?.let(::startRegenerating) },
+                                        onRegenerate = { if (!isSwarmRunning) previousUserMessage?.let(::startRegenerating) },
                                         onShare = { sharedText ->
                                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
@@ -3063,14 +3185,17 @@ fun MyAiApp(
                                             isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
                                             backupBusy = backupBusy,
                                             isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
-                                            isCompacting = isBranchOrCompactionBusy
+                                            isCompacting = isBranchOrCompactionBusy,
+                                             isSwarmRunning = isSwarmRunning
                                         ),
                                         onFork = { openBranchSheetForMessage(message.id, BranchSheetMode.FULL) },
                                         onOpenUrl = openSafeExternalUrl,
                                         isSearchMatch = message.id in inChatMatchIdSet,
                                         isActiveSearchMatch = message.id == activeSearchMatchMessageId || message.id == highlightedMessageId,
                                         documentStore = documentStore,
-                                        highlightQuery = if (inChatSearchOpen) inChatSearchQuery else ""
+                                        highlightQuery = if (inChatSearchOpen) inChatSearchQuery else "",
+                                         hasSwarmTrace = message.role != "user" && conversationSwarmTraces.containsKey(message.id),
+                                         onInspectSwarm = { conversationSwarmTraces[message.id]?.let { inspectedSwarmTrace = it } }
                                     )
                                 }
                                 if (showStreaming) {
@@ -3082,6 +3207,30 @@ fun MyAiApp(
                                             grounding = generationOwner.streamingGrounding.value,
                                             onOpenUrl = openSafeExternalUrl
                                         )
+                                    }
+                                }
+                                val showSwarmRadar = isSwarmRunning &&
+                                    (swarmState.conversationId.isEmpty() || swarmState.conversationId == selectedConversationId)
+                                if (showSwarmRadar) {
+                                    item(key = "swarm-live-radar", contentType = "swarm-live-radar") {
+                                        SwarmLiveRadarCard(state = swarmState,
+                                            onSkipLane = { laneId -> generationOwner.skipSwarmLane(laneId) },
+                                            onStopRun = { generationOwner.stopSwarmRun() })
+                                    }
+                                    if (swarmState.streamingJudgeText.isNotBlank()) {
+                                        item(key = "swarm-judge-stream", contentType = "streaming-response") {
+                                            StreamingBubble(text = swarmState.streamingJudgeText, isStreaming = true,
+                                                isSaved = false, grounding = null, onOpenUrl = openSafeExternalUrl)
+                                        }
+                                    }
+                                }
+                                if (!isSwarmRunning && pendingSwarmPartial != null &&
+                                    pendingSwarmPartial.conversationId == selectedConversationId
+                                ) {
+                                    item(key = "swarm-partial-banner", contentType = "swarm-partial-banner") {
+                                        SwarmPartialFindingsBanner(partialMarkdown = pendingSwarmPartial.markdown,
+                                            onSavePartial = { generationOwner.savePendingSwarmPartial() },
+                                            onDismiss = { generationOwner.dismissSwarmPartial() })
                                     }
                                 }
                             }
@@ -3310,6 +3459,25 @@ fun MyAiApp(
                             onDiscard = { transcriptionResult = null; transcriptionFileName = null },
                             onDismissTranscriptionError = { transcriptionError = null }
                         )
+                        val canToggleWorld = canToggleWorkspaceWorld(
+                            isSending = isSending, isPreparingSend = isPreparingSend, isSwarmRunning = isSwarmRunning,
+                            isForking = isForking, isCompacting = isBranchOrCompactionBusy, backupBusy = backupBusy,
+                            isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                            isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                            isAnalyzingAudio = isAnalyzingAudio
+                        )
+                        val canLaunchSwarmNow = canStartSwarm(
+                            hasAccount = accountHydration.effectiveSelectedAccountId != null,
+                            isSending = isSending, isPreparingSend = isPreparingSend, isForking = isForking,
+                            isCompacting = isBranchOrCompactionBusy, backupBusy = backupBusy,
+                            isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+                            isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+                            isAnalyzingAudio = isAnalyzingAudio, isSwarmRunning = isSwarmRunning
+                        )
+                        val preFlight = estimatePreFlightSwarm(
+                            recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
+                            manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun
+                        )
                         ChatComposer(
                             isEditing = editingMessageId != null,
                             onCancelEdit = {
@@ -3325,18 +3493,18 @@ fun MyAiApp(
                             },
                             toolsExpanded = composerToolsExpanded,
                             onToolsExpandedChange = { composerToolsExpanded = it },
-                            canOpenTools = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
-                            canStartLiveTranscription = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
-                            canStartLiveVoice = !isSending && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            canOpenTools = !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canStartLiveTranscription = !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                            canStartLiveVoice = !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
                             supportsImageInput = selectedCapability.inputTypes.contains("image"),
-                            canAddImage = !isSending && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
+                            canAddImage = !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
                             supportsPdfInput = selectedCapability.supportsPdf,
                             supportsOfficeInput = selectedCapability.supportsOfficeDocuments,
-                            canAddDocument = selectedAccountId != null && !isSending && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting && selectedDocuments.size < GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST,
+                            canAddDocument = selectedAccountId != null && !isSending && !isSwarmRunning && !isPreparingSend && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting && selectedDocuments.size < GeminiDocumentAttachmentStore.MAX_DOCUMENTS_PER_REQUEST,
                             onAddPdf = { composerToolsExpanded = false; documentPickerLauncher.launch(arrayOf("application/pdf")) },
                             onAddOfficeDocument = { composerToolsExpanded = false; documentPickerLauncher.launch(GeminiDocumentAttachmentStore.OFFICE_MIME_TYPES.toTypedArray()) },
                             onAddTextDocument = { composerToolsExpanded = false; documentPickerLauncher.launch(arrayOf("text/*", "application/json", "application/xml", "application/octet-stream")) },
-                            canUseAudioToText = !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                            canUseAudioToText = !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
                             onLiveTranscription = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveTranscriptionPrivacy() else showLivePrivacyDialog = true },
                             onLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
                             canAttachLiveVoiceContext = messages.any { it.status.equals("complete", ignoreCase = true) && it.content.isNotBlank() },
@@ -3353,14 +3521,14 @@ fun MyAiApp(
                             },
                             onDismissSharedPresets = { showSharedPresets = false },
                             showCompactAction = showCompactSuggestion,
-                            canCompact = canTriggerCompact,
+                            canCompact = canTriggerCompact && !isSwarmRunning,
                             onCompact = { messages.lastOrNull()?.let { openBranchSheetForMessage(it.id, BranchSheetMode.COMPACT) } },
                             onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
                             onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
                             draft = draft,
                             onDraftChange = { draft = it },
                             canEditText = !isSending && !isTranscribing && liveVoiceSession == null && !isLiveVoiceConnecting,
-                            canSend = if (isSending) true else {
+                            canSend = if (isSending) true else if (isSwarmRunning) false else {
                                 val allStagedDocumentsSupported = selectedDocuments.all {
                                     GeminiDocumentAttachmentStore.isSupportedByCapability(it, selectedCapability)
                                 }
@@ -3389,7 +3557,7 @@ fun MyAiApp(
                             onToggleGoogleSearch = { googleSearchEnabled = !googleSearchEnabled },
                             onToggleUrlContext = { urlContextEnabled = !urlContextEnabled },
                             tokenState = preFlightTokenState,
-                            canVerifyTokens = canVerifyTokens,
+                            canVerifyTokens = canVerifyTokens && !isSwarmRunning,
                             onVerifyTokens = verify@{
                                 if (!canVerifyTokens || isVerifyingTokens) return@verify
                                 val accountId = selectedAccountId ?: return@verify
@@ -3437,12 +3605,91 @@ fun MyAiApp(
                                         }
                                     }
                                 }
-                            }
+                            },
+                            swarmUiState = SwarmComposerUiState(
+                                world = workspaceWorld, canToggleWorld = canToggleWorld,
+                                onSelectWorld = { newWorld ->
+                                    if (canToggleWorld) {
+                                        if (newWorld == WorkspaceWorld.AGENT && editingMessageId != null) {
+                                            val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
+                                            val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
+                                            scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
+                                            editingMessageId = null
+                                            editingOriginalImageNames = emptySet()
+                                            editingOriginalDocumentNames = emptySet()
+                                            draft = ""
+                                            selectedImages = emptyList()
+                                            selectedDocuments = emptyList()
+                                        }
+                                        workspaceWorldName = newWorld.name
+                                    }
+                                },
+                                config = swarmConfig,
+                                onSelectRecipe = { newRecipe ->
+                                    val updated = swarmConfig.copy(recipe = newRecipe); swarmConfig = updated
+                                    scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+                                },
+                                onCyclePreset = {
+                                    val nextPreset = when (swarmConfig.preset) {
+                                        SwarmPreset.TURBO -> SwarmPreset.BALANCED
+                                        SwarmPreset.BALANCED -> SwarmPreset.GOD_MODE
+                                        SwarmPreset.GOD_MODE -> SwarmPreset.TURBO
+                                    }
+                                    val updated = swarmConfig.copy(preset = nextPreset); swarmConfig = updated
+                                    scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+                                },
+                                onOpenAgentSettings = { showAgentSettingsSheet = true },
+                                preFlightEstimate = preFlight, isSwarmRunning = isSwarmRunning,
+                                canLaunchSwarm = canLaunchSwarmNow,
+                                onLaunchOrStopSwarm = {
+                                    if (isSwarmRunning) generationOwner.stopSwarmRun()
+                                    else if (canLaunchSwarmNow && draft.isNotBlank()) {
+                                        val query = draft.trim(); draft = ""
+                                        val recentTurns = messages.takeLast(6).map { it.role to it.content }
+                                        generationOwner.startSwarmRun(
+                                            conversationId = selectedConversationId, query = query, config = swarmConfig,
+                                            accounts = accounts, preferredAccountId = selectedAccountId,
+                                            activeChatModelId = selectedModelId, recentChatTurns = recentTurns,
+                                            chatSystemInstruction = currentModelSettings?.systemInstruction.orEmpty(),
+                                            chatSafetySettings = currentModelSettings?.safetySettings.orEmpty(),
+                                            customAgentSafetySettings = customAgentSafetySettings,
+                                            onConversationCreated = { newId -> selectedConversationId = newId }
+                                        )
+                                    }
+                                }
+                            )
                         )
                     }
                 }
             }
             }
+    if (!showSettings && showAgentSettingsSheet) {
+        SwarmSettingsSheet(
+            config = swarmConfig, customSafetySettings = customAgentSafetySettings,
+            availableModels = availableSwarmModels, activeChatModelId = selectedModelId,
+            readyKeysCount = swarmReadyKeysCount,
+            onUpdateConfig = { updated ->
+                swarmConfig = updated
+                scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+            },
+            onUpdateCustomSafetySettings = { updated ->
+                customAgentSafetySettings = updated
+                scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveCustomSafetySettings(updated) } }
+            },
+            onResetDefaults = {
+                val defaults = SwarmConfig(); swarmConfig = defaults
+                customAgentSafetySettings = emptyList<ModelSafetySetting>()
+                scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.resetToDefaults() } }
+            },
+            onOpenApiPoolSettings = { showAgentSettingsSheet = false; showSettings = true },
+            onDismiss = { showAgentSettingsSheet = false }
+        )
+    }
+    if (!showSettings) inspectedSwarmTrace?.let { trace ->
+        SwarmTraceViewerSheet(trace = trace, onOpenUrl = openSafeExternalUrl,
+            onDismiss = { inspectedSwarmTrace = null })
+    }
+
     val sheet = branchCompactionSheet
     if (sheet != null) {
         val plannedPlan = remember(sheet.conversationId, sheet.targetMessageId, sheet.keepRecentVerbatim, messages) {
@@ -3629,6 +3876,13 @@ fun MyAiApp(
                                 }.distinctBy { it.fileName }
                                 runCatching { imageStore.delete(images) }
                                 runCatching { documentStore.delete(documents) }
+                                withContext(Dispatchers.IO) {
+                                    runCatching { swarmBlackBoxStore.deleteTracesForConversation(deletingId) }
+                                }
+                                if (deletingId == selectedConversationId) {
+                                    inspectedSwarmTrace = null
+                                    conversationSwarmTraces = emptyMap<String, SwarmRunTrace>()
+                                }
                             }
                         )
                         val remaining = localData.observeConversations().first()
