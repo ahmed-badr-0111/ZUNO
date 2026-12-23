@@ -1,0 +1,991 @@
+package com.ahmedbadr.myai.swarm
+
+import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
+import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
+import com.ahmedbadr.myai.gemini.ChatFeatureFlags
+import com.ahmedbadr.myai.gemini.GeminiApiException
+import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
+import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
+import com.ahmedbadr.myai.gemini.GeminiGenerateDetailedResult
+import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
+import com.ahmedbadr.myai.gemini.GeminiOperation
+import com.ahmedbadr.myai.gemini.GeminiStreamEvent
+import com.ahmedbadr.myai.gemini.GeminiTranscriptionException
+import com.ahmedbadr.myai.gemini.GeminiTtsException
+import com.ahmedbadr.myai.gemini.GeminiTurn
+import com.ahmedbadr.myai.gemini.GroundingSource
+import com.ahmedbadr.myai.gemini.GroundingSourceKind
+import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
+import com.ahmedbadr.myai.gemini.ModelGenerationSettings
+import com.ahmedbadr.myai.gemini.ModelSafetySetting
+import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
+import com.ahmedbadr.myai.gemini.ModelUsageTracker
+import com.ahmedbadr.myai.gemini.PoolReservePolicy
+import com.ahmedbadr.myai.gemini.SmartApiPool
+import com.ahmedbadr.myai.gemini.isInvalidApiKeyError
+import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
+import com.ahmedbadr.myai.gemini.isSafeGeminiFailover
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+internal interface SwarmRuntimeGateway {
+    suspend fun readApiKey(accountId: String): ByteArray
+    fun usageSnapshots(accountIds: List<String>, modelId: String): Map<String, ModelUsageSnapshot>
+    fun recordRequest(accountId: String, modelId: String)
+    fun recordTokenUsage(accountId: String, modelId: String, totalTokens: Int)
+    suspend fun generateDetailed(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        onRequestAccepted: (() -> Unit)?,
+        onTokenUsage: ((Int) -> Unit)?,
+        featureFlags: ChatFeatureFlags,
+        responseMimeType: String?
+    ): GeminiGenerateDetailedResult
+    fun stream(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        onRequestAccepted: (() -> Unit)?,
+        featureFlags: ChatFeatureFlags
+    ): Flow<GeminiStreamEvent>
+}
+
+internal class DefaultSwarmRuntimeGateway(
+    private val accountRepository: SecureApiAccountRepository,
+    private val usageTracker: ModelUsageTracker,
+    private val client: GeminiGenerateContentClient = GeminiGenerateContentClient()
+) : SwarmRuntimeGateway {
+    override suspend fun readApiKey(accountId: String): ByteArray =
+        accountRepository.readApiKey(accountId)
+
+    override fun usageSnapshots(
+        accountIds: List<String>,
+        modelId: String
+    ): Map<String, ModelUsageSnapshot> = accountIds.distinct().associateWith { accountId ->
+        usageTracker.snapshot(accountId, modelId)
+    }
+
+    override fun recordRequest(accountId: String, modelId: String) {
+        usageTracker.recordRequest(accountId, modelId)
+    }
+
+    override fun recordTokenUsage(accountId: String, modelId: String, totalTokens: Int) {
+        usageTracker.recordTokenUsage(accountId, modelId, totalTokens)
+    }
+
+    override suspend fun generateDetailed(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        onRequestAccepted: (() -> Unit)?,
+        onTokenUsage: ((Int) -> Unit)?,
+        featureFlags: ChatFeatureFlags,
+        responseMimeType: String?
+    ): GeminiGenerateDetailedResult = client.generateDetailed(
+        modelId, apiKey, turns, settings, onRequestAccepted, onTokenUsage, featureFlags, responseMimeType
+    )
+
+    override fun stream(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings,
+        onRequestAccepted: (() -> Unit)?,
+        featureFlags: ChatFeatureFlags
+    ): Flow<GeminiStreamEvent> =
+        client.stream(modelId, apiKey, turns, settings, onRequestAccepted, featureFlags)
+}
+
+internal data class SwarmWorkerResult(
+    val laneId: String,
+    val text: String,
+    val grounding: List<SwarmGroundingSource> = emptyList(),
+    val status: SwarmLaneStatus = SwarmLaneStatus.COMPLETED
+)
+
+internal data class SwarmRequestFailure(
+    val status: Int?,
+    val retryAfterSeconds: Long?,
+    val errorReason: String?,
+    val errorService: String?,
+    val isDailyQuotaExceeded: Boolean
+)
+
+internal class ZunoSwarmEngine(
+    private val pool: SmartApiPool,
+    private val gateway: SwarmRuntimeGateway,
+    private val blackBoxStore: SwarmBlackBoxStore? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val staggerDelayMillis: Long = DEFAULT_STAGGER_DELAY_MILLIS,
+    private val networkRetryDelayMillis: Long = 750L,
+    private val leaseWaitRetryDelayMillis: Long = 200L,
+    private val maxLeaseWaitAttempts: Int = 8,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+) {
+    private val _state = MutableStateFlow(SwarmExecutionState())
+    internal val state: StateFlow<SwarmExecutionState> = _state.asStateFlow()
+    private val activeLaneJobs = ConcurrentHashMap<String, Job>()
+    private val skippedLaneIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val stateLock = Any()
+    private val reservedCalls = AtomicInteger(0)
+    private val acceptedCalls = AtomicInteger(0)
+    private val totalTokens = AtomicInteger(0)
+    private val groundingLock = Any()
+    private val allGroundingSources = mutableListOf<SwarmGroundingSource>()
+
+    internal fun skipLane(laneId: String): Boolean {
+        skippedLaneIds.add(laneId)
+        val job = activeLaneJobs[laneId] ?: return false
+        job.cancel(CancellationException("Lane skipped by user"))
+        return true
+    }
+
+    internal fun resetState() {
+        synchronized(stateLock) {
+            if (!_state.value.isRunning) _state.value = SwarmExecutionState()
+        }
+    }
+
+    private fun updateState(transform: (SwarmExecutionState) -> SwarmExecutionState) {
+        synchronized(stateLock) { _state.value = transform(_state.value) }
+    }
+
+    private fun updateLane(lane: SwarmLaneTrace) {
+        updateState { current ->
+            val index = current.lanes.indexOfFirst { it.laneId == lane.laneId }
+            val next = current.lanes.toMutableList()
+            if (index >= 0) next[index] = lane else next += lane
+            current.copy(lanes = next)
+        }
+    }
+
+    private fun currentLane(laneId: String): SwarmLaneTrace? =
+        _state.value.lanes.firstOrNull { it.laneId == laneId }
+
+    private fun appendGrounding(sources: List<SwarmGroundingSource>) {
+        if (sources.isEmpty()) return
+        synchronized(groundingLock) { allGroundingSources.addAll(sources) }
+    }
+
+    private fun groundingSnapshot(): List<SwarmGroundingSource> =
+        synchronized(groundingLock) { allGroundingSources.toList() }
+
+    private fun reservePolicy(config: SwarmConfig): PoolReservePolicy =
+        when (config.reserveMode) {
+            SwarmReserveMode.SOFT -> PoolReservePolicy.SOFT
+            SwarmReserveMode.STRICT -> PoolReservePolicy.STRICT
+        }
+
+    private fun buildSettingsForRole(
+        role: SwarmAgentRole,
+        model: SwarmModelDescriptor,
+        config: SwarmConfig,
+        effectiveSafetySettings: List<ModelSafetySetting>,
+        chatSystemInstruction: String
+    ): ModelGenerationSettings {
+        val capability = ModelCapabilityRegistry.find(model.id)
+        val base = capability?.let { ModelCapabilityRegistry.defaultSettings(model.id) }
+            ?: ModelGenerationSettings(
+                thinkingLevel = model.thinkingLevels.firstOrNull().orEmpty(),
+                maxOutputTokens = model.maxOutputTokens
+            )
+        val resolvedThinking = resolveSwarmThinking(
+            model,
+            if (role == SwarmAgentRole.JUDGE) config.judgeThinkingTier else config.workerThinkingTier,
+            config.preset,
+            isJudge = role == SwarmAgentRole.JUDGE
+        )
+        val isJudge = role == SwarmAgentRole.JUDGE
+        return base.copy(
+            thinkingLevel = resolvedThinking.thinkingLevel ?: base.thinkingLevel,
+            thinkingBudget = resolvedThinking.thinkingBudget,
+            maxOutputTokens = workerMaxOutputTokensForRole(role, model.maxOutputTokens),
+            temperature = if (capability?.supportsSampling == true) workerTemperatureForRole(role) else base.temperature,
+            includeThoughts = false,
+            systemInstruction = if (isJudge && model.supportsSystemInstruction) {
+                resolveJudgeSystemInstruction(config, chatSystemInstruction)
+            } else "",
+            stopSequences = emptyList(),
+            seed = null,
+            presencePenalty = null,
+            frequencyPenalty = null,
+            safetySettings = if (shouldApplySafetySettings(model)) effectiveSafetySettings else emptyList()
+        )
+    }
+
+    private fun tryReserveCallSlot(
+        reservedCalls: AtomicInteger,
+        maxCalls: Int,
+        reserveTailForJudge: Int
+    ): Boolean {
+        while (true) {
+            val current = reservedCalls.get()
+            if (current >= (maxCalls - reserveTailForJudge).coerceAtLeast(1)) return false
+            if (reservedCalls.compareAndSet(current, current + 1)) return true
+        }
+    }
+
+    private fun usageSnapshotFor(
+        accounts: List<ApiAccountEntity>,
+        modelId: String
+    ): Map<String, ModelUsageSnapshot> =
+        gateway.usageSnapshots(accounts.map { it.id }, modelId)
+
+    private fun acquireLease(
+        request: SwarmRunRequest,
+        modelId: String,
+        laneId: String,
+        excludedAccountIds: Set<String>
+    ) = pool.acquireFairShareLease(
+        accounts = request.accounts,
+        modelId = modelId,
+        agentId = laneId,
+        runId = request.runId,
+        preferredAccountId = request.preferredAccountId,
+        usageByAccountId = usageSnapshotFor(request.accounts, modelId),
+        excludedAccountIds = excludedAccountIds,
+        reservePolicy = reservePolicy(request.config),
+        reserveFraction = request.config.reserveFraction,
+        dailyLimit = ModelCapabilityRegistry.find(modelId)?.requestsPerDay,
+        rpmLimit = ModelCapabilityRegistry.find(modelId)?.requestsPerMinute,
+        tpmLimit = ModelCapabilityRegistry.find(modelId)?.tokensPerMinute
+    )
+
+    private fun requestFailure(error: Exception): SwarmRequestFailure = when (error) {
+        is GeminiApiException -> SwarmRequestFailure(
+            error.httpStatus, error.retryAfterSeconds, error.errorReason, error.errorService, error.isDailyQuotaExceeded
+        )
+        is GeminiTranscriptionException -> SwarmRequestFailure(
+            error.httpStatus, error.retryAfterSeconds, error.errorReason, error.errorService, error.isDailyQuotaExceeded
+        )
+        is GeminiTtsException -> SwarmRequestFailure(
+            error.httpStatus, error.retryAfterSeconds, error.errorReason, error.errorService, error.isDailyQuotaExceeded
+        )
+        else -> SwarmRequestFailure(null, null, null, null, false)
+    }
+
+    private fun explainedMessage(error: Exception): String =
+        GeminiErrorExplainer.explain(error, GeminiOperation.CHAT).message
+
+    private suspend fun runPooledWorkerLane(
+        request: SwarmRunRequest,
+        laneId: String,
+        waveIndex: Int,
+        role: SwarmAgentRole,
+        title: String,
+        model: SwarmModelDescriptor,
+        prompt: String,
+        wantJson: Boolean,
+        featureFlags: ChatFeatureFlags,
+        effectiveSafetySettings: List<ModelSafetySetting>,
+        chatSystemInstruction: String
+    ): SwarmWorkerResult {
+        val started = clock()
+        var lane = SwarmLaneTrace(
+            laneId, waveIndex, role, title, model.id, "", SwarmLaneStatus.QUEUED
+        )
+        updateLane(lane)
+        var acceptedByServer = false
+        var reserved = false
+        try {
+            if (!tryReserveCallSlot(reservedCalls, request.config.maxCallsPerRun, reserveTailForJudge = 1)) {
+                lane = lane.copy(status = SwarmLaneStatus.SKIPPED, errorNote = "Skipped: run call budget reached")
+                updateLane(lane)
+                return SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
+            }
+            reserved = true
+            lane = lane.copy(status = SwarmLaneStatus.RUNNING)
+            updateLane(lane)
+            val settings = buildSettingsForRole(role, model, request.config, effectiveSafetySettings, chatSystemInstruction)
+            val effectiveFlags = ModelCapabilityRegistry.sanitizeFeatureFlags(model.id, featureFlags)
+            val responseMimeType = if (
+                wantJson && shouldUseJsonResponseMimeType(
+                    model.id, effectiveFlags.googleSearchEnabled, effectiveFlags.urlContextEnabled
+                )
+            ) "application/json" else null
+            val excludedAccountIds = mutableSetOf<String>()
+            var leaseWaits = 0
+            var networkRetries = 0
+            leaseLoop@ while (true) {
+                currentCoroutineContext().ensureActive()
+                val acquired = acquireLease(request, model.id, laneId, excludedAccountIds)
+                if (acquired == null) {
+                    if (pool.activeLeaseCount(model.id) > 0 && leaseWaits < maxLeaseWaitAttempts) {
+                        leaseWaits++
+                        delay(leaseWaitRetryDelayMillis)
+                        continue@leaseLoop
+                    }
+                    lane = lane.copy(
+                        status = SwarmLaneStatus.FAILED,
+                        errorNote = "No available API key for ${model.id}",
+                        durationMillis = clock() - started
+                    )
+                    updateLane(lane)
+                    return SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED)
+                }
+                try {
+                    val apiKey = try {
+                        gateway.readApiKey(acquired.account.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (!isRecoverableApiKeyReadFailure(error)) throw error
+                        pool.recordCredentialError(acquired.account.id)
+                        excludedAccountIds.add(acquired.account.id)
+                        continue@leaseLoop
+                    }
+                    try {
+                        lane = lane.copy(accountLabel = acquired.account.accountLabel, status = SwarmLaneStatus.RUNNING)
+                        updateLane(lane)
+                        while (true) {
+                            try {
+                                val result = gateway.generateDetailed(
+                                    modelId = model.id,
+                                    apiKey = apiKey,
+                                    turns = listOf(GeminiTurn("user", prompt)),
+                                    settings = settings,
+                                    onRequestAccepted = {
+                                        if (!acceptedByServer) {
+                                            acceptedByServer = true
+                                            gateway.recordRequest(acquired.account.id, model.id)
+                                            acceptedCalls.incrementAndGet()
+                                            updateState { it.copy(totalCalls = acceptedCalls.get()) }
+                                        }
+                                    },
+                                    onTokenUsage = { tokens ->
+                                        if (tokens > 0) {
+                                            gateway.recordTokenUsage(acquired.account.id, model.id, tokens)
+                                            totalTokens.addAndGet(tokens)
+                                            updateState { it.copy(totalTokens = totalTokens.get()) }
+                                        }
+                                    },
+                                    featureFlags = effectiveFlags,
+                                    responseMimeType = responseMimeType
+                                )
+                                pool.recordSuccess(acquired.account.id, model.id)
+                                if (result.blockedBySafety) {
+                                    lane = lane.copy(
+                                        status = SwarmLaneStatus.FILTERED_SAFETY,
+                                        errorNote = "Filtered by safety (${result.finishReason ?: "SAFETY"})",
+                                        durationMillis = clock() - started,
+                                        totalTokens = result.totalTokens ?: 0
+                                    )
+                                    updateLane(lane)
+                                    return SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FILTERED_SAFETY)
+                                }
+                                val sources = result.grounding?.sources.orEmpty().map { source ->
+                                    SwarmGroundingSource(
+                                        title = source.title,
+                                        url = source.uri,
+                                        domain = extractDomain(source.uri).ifBlank { null }
+                                    )
+                                }
+                                appendGrounding(sources)
+                                lane = lane.copy(
+                                    status = SwarmLaneStatus.COMPLETED,
+                                    outputText = result.text,
+                                    durationMillis = clock() - started,
+                                    totalTokens = result.totalTokens ?: 0,
+                                    sourcesCount = sources.size
+                                )
+                                updateLane(lane)
+                                return SwarmWorkerResult(laneId, result.text, sources)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                val failure = requestFailure(error)
+                                val status = failure.status
+                                if (status != null) {
+                                    if (isSafeGeminiFailover(status, failure.errorReason, failure.errorService)) {
+                                        pool.recordFailure(
+                                            acquired.account.id, model.id, status, failure.retryAfterSeconds,
+                                            isInvalidApiKey = isInvalidApiKeyError(status, failure.errorReason, failure.errorService),
+                                            isDailyQuotaExceeded = failure.isDailyQuotaExceeded
+                                        )
+                                        excludedAccountIds.add(acquired.account.id)
+                                        continue@leaseLoop
+                                    }
+                                    lane = lane.copy(
+                                        status = SwarmLaneStatus.FAILED,
+                                        errorNote = explainedMessage(error),
+                                        durationMillis = clock() - started
+                                    )
+                                    updateLane(lane)
+                                    return SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED)
+                                }
+                                if (error is IOException && networkRetries < 1) {
+                                    networkRetries++
+                                    delay(networkRetryDelayMillis)
+                                    continue
+                                }
+                                lane = lane.copy(
+                                    status = SwarmLaneStatus.FAILED,
+                                    errorNote = explainedMessage(error),
+                                    durationMillis = clock() - started
+                                )
+                                updateLane(lane)
+                                return SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED)
+                            }
+                        }
+                    } finally {
+                        apiKey.fill(0)
+                    }
+                } finally {
+                    pool.releaseLease(acquired.lease.leaseId)
+                }
+            }
+        } finally {
+            if (reserved && !acceptedByServer) reservedCalls.decrementAndGet()
+        }
+    }
+
+    private suspend fun runLaneWave(
+        request: SwarmRunRequest,
+        tasks: List<SwarmSubTask>,
+        concurrency: Int,
+        waveIndex: Int,
+        role: SwarmAgentRole,
+        model: SwarmModelDescriptor,
+        wantJson: Boolean = false,
+        featureFlags: (SwarmSubTask) -> ChatFeatureFlags = { ChatFeatureFlags() },
+        effectiveSafetySettings: List<ModelSafetySetting>,
+        chatSystemInstruction: String
+    ): List<SwarmWorkerResult> {
+        val parentRunJob = currentCoroutineContext().job
+        val semaphore = Semaphore(concurrency.coerceAtLeast(1))
+        return supervisorScope {
+            tasks.mapIndexed { index, task ->
+                async {
+                    val laneId = task.id
+                    var laneResult: SwarmWorkerResult? = null
+                    val workerJob = launch(start = CoroutineStart.LAZY) {
+                        if (concurrency > 1 && staggerDelayMillis > 0L && index > 0) {
+                            delay(minOf(index, concurrency) * staggerDelayMillis)
+                        }
+                        semaphore.withPermit {
+                            if (laneId !in skippedLaneIds) {
+                                laneResult = runPooledWorkerLane(
+                                    request, laneId, waveIndex, role, task.title, model,
+                                    task.prompt, wantJson, featureFlags(task),
+                                    effectiveSafetySettings, chatSystemInstruction
+                                )
+                            }
+                        }
+                    }
+                    activeLaneJobs[laneId] = workerJob
+                    if (laneId in skippedLaneIds) {
+                        workerJob.cancel(CancellationException("Lane skipped by user"))
+                    } else {
+                        workerJob.start()
+                    }
+                    try {
+                        workerJob.join()
+                    } finally {
+                        activeLaneJobs.remove(laneId)
+                    }
+                    if (!parentRunJob.isActive) {
+                        currentCoroutineContext().ensureActive()
+                    }
+                    if (laneId in skippedLaneIds) {
+                        val old = currentLane(laneId)
+                        updateLane((old ?: SwarmLaneTrace(
+                            laneId, waveIndex, role, task.title, model.id, "", SwarmLaneStatus.SKIPPED
+                        )).copy(status = SwarmLaneStatus.SKIPPED, errorNote = "Skipped by user"))
+                        SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.SKIPPED)
+                    } else {
+                        laneResult ?: SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    private suspend fun runPooledStreamingJudge(
+        request: SwarmRunRequest,
+        model: SwarmModelDescriptor,
+        prompt: String,
+        effectiveSafetySettings: List<ModelSafetySetting>,
+        onJudgeTextChunk: ((String) -> Unit)?
+    ): Pair<String, GeminiGroundingMetadata?> {
+        val laneId = "judge"
+        val started = clock()
+        var lane = SwarmLaneTrace(
+            laneId, 5, SwarmAgentRole.JUDGE, "Final Judge", model.id, "", SwarmLaneStatus.QUEUED
+        )
+        updateLane(lane)
+        if (!tryReserveCallSlot(reservedCalls, request.config.maxCallsPerRun, reserveTailForJudge = 0)) {
+            lane = lane.copy(status = SwarmLaneStatus.FAILED, errorNote = "Run call budget exhausted before Final Judge")
+            updateLane(lane)
+            throw IllegalStateException("The run call budget was exhausted before final synthesis.")
+        }
+        var acceptedByServer = false
+        var textStarted = false
+        var reserved = true
+        val excludedAccountIds = mutableSetOf<String>()
+        var leaseWaits = 0
+        var networkRetries = 0
+        try {
+            lane = lane.copy(status = SwarmLaneStatus.RUNNING)
+            updateLane(lane)
+            val settings = buildSettingsForRole(
+                SwarmAgentRole.JUDGE, model, request.config,
+                effectiveSafetySettings, request.chatSystemInstruction
+            )
+            leaseLoop@ while (true) {
+                currentCoroutineContext().ensureActive()
+                val acquired = acquireLease(request, model.id, laneId, excludedAccountIds)
+                if (acquired == null) {
+                    if (pool.activeLeaseCount(model.id) > 0 && leaseWaits < maxLeaseWaitAttempts) {
+                        leaseWaits++
+                        delay(leaseWaitRetryDelayMillis)
+                        continue@leaseLoop
+                    }
+                    throw IllegalStateException("No available API key for ${model.id}")
+                }
+                try {
+                    val apiKey = try {
+                        gateway.readApiKey(acquired.account.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (!isRecoverableApiKeyReadFailure(error)) throw error
+                        pool.recordCredentialError(acquired.account.id)
+                        excludedAccountIds.add(acquired.account.id)
+                        continue@leaseLoop
+                    }
+                    try {
+                        lane = lane.copy(accountLabel = acquired.account.accountLabel)
+                        updateLane(lane)
+                        val text = StringBuilder()
+                        var maxTokensReported = 0
+                        var grounding: GeminiGroundingMetadata? = null
+                        var acceptedRecorded = false
+                        try {
+                            gateway.stream(
+                                modelId = model.id,
+                                apiKey = apiKey,
+                                turns = listOf(GeminiTurn("user", prompt)),
+                                settings = settings,
+                                onRequestAccepted = {
+                                    if (!acceptedRecorded) {
+                                        acceptedRecorded = true
+                                        acceptedByServer = true
+                                        gateway.recordRequest(acquired.account.id, model.id)
+                                        acceptedCalls.incrementAndGet()
+                                        updateState { it.copy(totalCalls = acceptedCalls.get()) }
+                                    }
+                                },
+                                featureFlags = ChatFeatureFlags()
+                            ).collect { event ->
+                                if (event.text.isNotEmpty()) {
+                                    textStarted = true
+                                    text.append(event.text)
+                                    updateState { it.copy(streamingJudgeText = text.toString()) }
+                                    onJudgeTextChunk?.invoke(event.text)
+                                }
+                                event.usage?.totalTokenCount?.let { count ->
+                                    if (count > maxTokensReported) maxTokensReported = count
+                                }
+                                event.grounding?.let { grounding = grounding?.merge(it) ?: it }
+                            }
+                            if (text.isBlank()) throw IllegalStateException("Final judge returned an empty response.")
+                            pool.recordSuccess(acquired.account.id, model.id)
+                            val sources = grounding?.sources.orEmpty().map { source ->
+                                SwarmGroundingSource(
+                                    source.title, source.uri, extractDomain(source.uri).ifBlank { null }
+                                )
+                            }
+                            appendGrounding(sources)
+                            lane = lane.copy(
+                                status = SwarmLaneStatus.COMPLETED,
+                                outputText = text.toString(),
+                                durationMillis = clock() - started,
+                                totalTokens = maxTokensReported,
+                                sourcesCount = sources.size
+                            )
+                            updateLane(lane)
+                            return text.toString() to grounding
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            val failure = requestFailure(error)
+                            val status = failure.status
+                            if (status != null &&
+                                isSafeGeminiFailover(status, failure.errorReason, failure.errorService) &&
+                                !textStarted
+                            ) {
+                                pool.recordFailure(
+                                    acquired.account.id, model.id, status, failure.retryAfterSeconds,
+                                    isInvalidApiKey = isInvalidApiKeyError(status, failure.errorReason, failure.errorService),
+                                    isDailyQuotaExceeded = failure.isDailyQuotaExceeded
+                                )
+                                excludedAccountIds.add(acquired.account.id)
+                                continue@leaseLoop
+                            }
+                            if (status == null && error is IOException && networkRetries < 1 && !textStarted) {
+                                networkRetries++
+                                delay(networkRetryDelayMillis)
+                                continue
+                            }
+                            lane = lane.copy(
+                                status = SwarmLaneStatus.FAILED,
+                                errorNote = explainedMessage(error),
+                                outputText = text.toString(),
+                                durationMillis = clock() - started,
+                                totalTokens = maxTokensReported
+                            )
+                            updateLane(lane)
+                            throw error
+                        } finally {
+                            if (maxTokensReported > 0) {
+                                gateway.recordTokenUsage(acquired.account.id, model.id, maxTokensReported)
+                                totalTokens.addAndGet(maxTokensReported)
+                                updateState { it.copy(totalTokens = totalTokens.get()) }
+                            }
+                        }
+                    } finally {
+                        apiKey.fill(0)
+                    }
+                } finally {
+                    pool.releaseLease(acquired.lease.leaseId)
+                }
+            }
+        } finally {
+            if (reserved && !acceptedByServer) reservedCalls.decrementAndGet()
+        }
+    }
+
+    internal suspend fun execute(
+        request: SwarmRunRequest,
+        onJudgeTextChunk: ((String) -> Unit)? = null
+    ): SwarmRunOutcome {
+        reservedCalls.set(0)
+        acceptedCalls.set(0)
+        totalTokens.set(0)
+        synchronized(groundingLock) { allGroundingSources.clear() }
+        val startedAt = clock()
+        updateState {
+            SwarmExecutionState(
+                runId = request.runId,
+                conversationId = request.conversationId,
+                recipe = request.config.recipe,
+                preset = request.config.preset,
+                query = request.query,
+                phase = SwarmExecutionPhase.PLANNING,
+                statusLabel = "Preparing agents",
+                startedAtMillis = startedAt
+            )
+        }
+        try {
+            val resolved = resolveSwarmModels(request.config, request.availableModels, request.activeChatModelId)
+            val searchModel = request.availableModels.firstOrNull { it.id == resolved.searchWorkerModelId }
+                ?: throw IllegalStateException("No compatible search worker model is available.")
+            val workerModel = request.availableModels.firstOrNull { it.id == resolved.nonSearchWorkerModelId }
+                ?: throw IllegalStateException("No compatible worker model is available.")
+            val judgeModel = request.availableModels.firstOrNull { it.id == resolved.judgeModelId }
+                ?: throw IllegalStateException("No compatible judge model is available.")
+            val effectiveSafetySettings = when (request.config.safetyMode) {
+                SwarmSafetyMode.MATCH_CHAT -> request.chatSafetySettings
+                SwarmSafetyMode.CUSTOM -> request.customAgentSafetySettings
+            }
+            val usageBeforePool = usageSnapshotFor(request.accounts, searchModel.id)
+            val readyKeysCount = pool.countReadyAccountsForSwarm(
+                accounts = request.accounts,
+                modelId = searchModel.id,
+                preferredAccountId = request.preferredAccountId,
+                usageByAccountId = usageBeforePool,
+                reservePolicy = reservePolicy(request.config),
+                reserveFraction = request.config.reserveFraction,
+                dailyLimit = ModelCapabilityRegistry.find(searchModel.id)?.requestsPerDay,
+                rpmLimit = ModelCapabilityRegistry.find(searchModel.id)?.requestsPerMinute,
+                tpmLimit = ModelCapabilityRegistry.find(searchModel.id)?.tokensPerMinute
+            )
+            val contextBrief = buildPlannerContextBrief(request.recentChatTurns)
+            val concurrency = computeAdaptiveConcurrency(
+                readyKeysCount, DEFAULT_MOBILE_MAX_CONCURRENCY, request.config.manualConcurrencyCap
+            )
+            updateState {
+                it.copy(
+                    searchCapabilityWarning = resolved.searchCapabilityWarning,
+                    readyKeysCount = readyKeysCount,
+                    plannedConcurrency = concurrency,
+                    statusLabel = "Agents ready"
+                )
+            }
+
+            var skippedFollowUpWave = false
+            var partialSynthesis = false
+            val failedNotes = mutableListOf<String>()
+            val workerOutputs = mutableListOf<Pair<String, String>>()
+            val verifierOutputs = mutableListOf<Pair<String, String>>()
+            var architectOutput = ""
+
+            when (request.config.recipe) {
+                SwarmRecipe.DEEP_RESEARCH -> {
+                    updateState { it.copy(phase = SwarmExecutionPhase.PLANNING, statusLabel = "Planning research angles") }
+                    val planner = runPooledWorkerLane(
+                        request, "planner", 1, SwarmAgentRole.PLANNER, "Research Planner",
+                        workerModel,
+                        buildDeepResearchPlannerPrompt(
+                            request.query, contextBrief,
+                            computeAutoAngleCount(readyKeysCount, request.config.preset, request.config.maxCallsPerRun)
+                        ),
+                        wantJson = true,
+                        featureFlags = ChatFeatureFlags(),
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        chatSystemInstruction = request.chatSystemInstruction
+                    )
+                    val angleCount = computeAutoAngleCount(
+                        readyKeysCount, request.config.preset, request.config.maxCallsPerRun
+                    )
+                    val tasks = parsePlannerSubTasks(planner.text, request.query, angleCount)
+                    if (planner.status != SwarmLaneStatus.COMPLETED) {
+                        failedNotes += "Planner did not return usable output; deterministic research angles were used."
+                    }
+
+                    updateState { it.copy(phase = SwarmExecutionPhase.RESEARCHING, statusLabel = "Researching in parallel") }
+                    val workerTasks = tasks.map {
+                        it.copy(prompt = buildDeepResearchWorkerPrompt(request.query, it))
+                    }
+                    val searchResults = runLaneWave(
+                        request, workerTasks, concurrency, 2, SwarmAgentRole.WEB_SEARCHER, searchModel,
+                        featureFlags = { 
+                            ChatFeatureFlags(
+                                googleSearchEnabled = searchModel.supportsGoogleSearch,
+                                urlContextEnabled = searchModel.supportsUrlContext
+                            )
+                        },
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        chatSystemInstruction = request.chatSystemInstruction
+                    )
+                    workerOutputs += searchResults.filter { it.status == SwarmLaneStatus.COMPLETED }
+                        .mapNotNull { result ->
+                            val title = tasks.firstOrNull { it.id == result.laneId }?.title ?: result.laneId
+                            result.text.takeIf { it.isNotBlank() }?.let { title to it }
+                        }
+                    searchResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                        failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                    }
+                    if (!canProceedWithPartialSynthesis(workerOutputs.size, tasks.size)) {
+                        throw IllegalStateException("No research lane completed successfully; there are no findings to synthesize.")
+                    }
+                    partialSynthesis = searchResults.any { it.status != SwarmLaneStatus.COMPLETED }
+
+                    if (reservedCalls.get() < request.config.maxCallsPerRun - 1) {
+                        updateState { it.copy(phase = SwarmExecutionPhase.DETECTING_GAPS, statusLabel = "Checking research gaps") }
+                        val gap = runPooledWorkerLane(
+                            request, "gap_detector", 3, SwarmAgentRole.GAP_DETECTOR, "Gap Detector",
+                            workerModel,
+                            buildDeepResearchGapPrompt(request.query, workerOutputs),
+                            wantJson = true,
+                            featureFlags = ChatFeatureFlags(),
+                            effectiveSafetySettings = effectiveSafetySettings,
+                            chatSystemInstruction = request.chatSystemInstruction
+                        )
+                        val gapAnalysis = parseGapAnalysis(gap.text)
+                        if (gap.status != SwarmLaneStatus.COMPLETED) {
+                            failedNotes += "Gap analysis unavailable; follow-up verification was skipped."
+                        }
+                        val followUps = gapAnalysis.followUpQuestions
+                        if (gapAnalysis.shouldSkipFollowUpWave ||
+                            reservedCalls.get() >= request.config.maxCallsPerRun - 1
+                        ) {
+                            skippedFollowUpWave = true
+                        } else {
+                            updateState { it.copy(phase = SwarmExecutionPhase.VERIFYING, statusLabel = "Verifying open questions") }
+                            val verifierTasks = followUps.map {
+                                it.copy(prompt = buildDeepResearchVerifierPrompt(
+                                    request.query, it, gapAnalysis.summaryOfGaps
+                                ))
+                            }
+                            val verifierResults = runLaneWave(
+                                request, verifierTasks, minOf(concurrency, 2), 4,
+                                SwarmAgentRole.VERIFIER, searchModel,
+                                featureFlags = {
+                                    ChatFeatureFlags(
+                                        googleSearchEnabled = searchModel.supportsGoogleSearch,
+                                        urlContextEnabled = searchModel.supportsUrlContext
+                                    )
+                                },
+                                effectiveSafetySettings = effectiveSafetySettings,
+                                chatSystemInstruction = request.chatSystemInstruction
+                            )
+                            verifierOutputs += verifierResults.filter { it.status == SwarmLaneStatus.COMPLETED }
+                                .mapNotNull { result ->
+                                    val title = followUps.firstOrNull { it.id == result.laneId }?.title ?: result.laneId
+                                    result.text.takeIf { it.isNotBlank() }?.let { title to it }
+                                }
+                            verifierResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                                failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                            }
+                            if (verifierResults.any { it.status != SwarmLaneStatus.COMPLETED }) partialSynthesis = true
+                        }
+                    } else {
+                        skippedFollowUpWave = true
+                    }
+                }
+
+                SwarmRecipe.WAR_ROOM -> {
+                    updateState { it.copy(phase = SwarmExecutionPhase.ARCHITECTING, statusLabel = "Building baseline architecture") }
+                    val architect = runPooledWorkerLane(
+                        request, "architect", 1, SwarmAgentRole.ARCHITECT, "Architect",
+                        workerModel, buildWarRoomArchitectPrompt(request.query, contextBrief),
+                        wantJson = false, featureFlags = ChatFeatureFlags(),
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        chatSystemInstruction = request.chatSystemInstruction
+                    )
+                    if (architect.status != SwarmLaneStatus.COMPLETED || architect.text.isBlank()) {
+                        throw IllegalStateException(
+                            currentLane("architect")?.errorNote ?: "The Architect lane failed; no baseline solution is available."
+                        )
+                    }
+                    architectOutput = architect.text
+                    updateState { it.copy(phase = SwarmExecutionPhase.CRITIQUING, statusLabel = "Running three independent critics") }
+                    val critics = buildWarRoomCritics(request.query, architectOutput)
+                    val criticResults = runLaneWave(
+                        request, critics, minOf(concurrency, critics.size), 2,
+                        SwarmAgentRole.CRITIC, workerModel,
+                        featureFlags = { ChatFeatureFlags() },
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        chatSystemInstruction = request.chatSystemInstruction
+                    )
+                    workerOutputs += criticResults.filter { it.status == SwarmLaneStatus.COMPLETED }
+                        .mapNotNull { result ->
+                            val title = critics.firstOrNull { it.id == result.laneId }?.title ?: result.laneId
+                            result.text.takeIf { it.isNotBlank() }?.let { title to it }
+                        }
+                    criticResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                        failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                    }
+                    partialSynthesis = criticResults.any { it.status != SwarmLaneStatus.COMPLETED }
+                }
+            }
+
+            updateState {
+                it.copy(
+                    phase = SwarmExecutionPhase.SYNTHESIZING,
+                    statusLabel = "Synthesizing final answer",
+                    partialSynthesis = partialSynthesis,
+                    skippedFollowUpWave = skippedFollowUpWave
+                )
+            }
+            val verifiedSources = deduplicateAndNumberSources(groundingSnapshot())
+            updateState { it.copy(verifiedSources = verifiedSources) }
+            val failedLaneNotes = failedNotes + _state.value.lanes
+                .filter { it.status == SwarmLaneStatus.FAILED || it.status == SwarmLaneStatus.SKIPPED || it.status == SwarmLaneStatus.FILTERED_SAFETY }
+                .map { "${it.title}: ${it.errorNote ?: it.status.name}" }
+            val judgePrompt = when (request.config.recipe) {
+                SwarmRecipe.DEEP_RESEARCH -> buildDeepResearchJudgePrompt(
+                    request.query, workerOutputs, verifierOutputs, verifiedSources, failedLaneNotes.distinct()
+                )
+                SwarmRecipe.WAR_ROOM -> buildWarRoomJudgePrompt(
+                    request.query, architectOutput, workerOutputs, failedLaneNotes.distinct()
+                )
+            }
+            val (finalText, judgeGrounding) = runPooledStreamingJudge(
+                request, judgeModel, judgePrompt, effectiveSafetySettings, onJudgeTextChunk
+            )
+            val finalSources = deduplicateAndNumberSources(groundingSnapshot() + judgeGrounding?.sources.orEmpty().map {
+                SwarmGroundingSource(it.title, it.uri, extractDomain(it.uri).ifBlank { null })
+            })
+            val completedAt = clock()
+            val trace = SwarmRunTrace(
+                runId = request.runId,
+                conversationId = request.conversationId,
+                recipe = request.config.recipe,
+                preset = request.config.preset,
+                query = request.query,
+                startedAtMillis = startedAt,
+                completedAtMillis = completedAt,
+                skippedFollowUpWave = skippedFollowUpWave,
+                partialSynthesis = partialSynthesis,
+                totalCalls = acceptedCalls.get(),
+                totalTokens = totalTokens.get(),
+                lanes = _state.value.lanes,
+                verifiedSources = finalSources
+            )
+            val groundingMetadata = finalSources.takeIf { it.isNotEmpty() }?.let { sources ->
+                GeminiGroundingMetadata(
+                    sources = sources.map {
+                        GroundingSource(title = it.title, uri = it.url, kind = GroundingSourceKind.WEB_SEARCH)
+                    }
+                )
+            }
+            updateState {
+                it.copy(
+                    phase = SwarmExecutionPhase.COMPLETED,
+                    statusLabel = "Completed",
+                    verifiedSources = finalSources,
+                    totalCalls = acceptedCalls.get(),
+                    totalTokens = totalTokens.get(),
+                    completedAtMillis = completedAt,
+                    completedTrace = trace,
+                    partialSynthesis = partialSynthesis
+                )
+            }
+            runCatching { withContext(ioDispatcher) { blackBoxStore?.saveTrace(trace) } }
+            return SwarmRunOutcome(
+                finalText = finalText,
+                trace = trace,
+                groundingMetadata = groundingMetadata,
+                judgeModelId = judgeModel.id,
+                partialSynthesis = partialSynthesis,
+                skippedFollowUpWave = skippedFollowUpWave
+            )
+        } catch (cancelled: CancellationException) {
+            updateState {
+                it.copy(
+                    phase = SwarmExecutionPhase.CANCELLED,
+                    statusLabel = "Cancelled",
+                    completedAtMillis = clock(),
+                    totalCalls = acceptedCalls.get(),
+                    totalTokens = totalTokens.get()
+                )
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            updateState {
+                it.copy(
+                    phase = SwarmExecutionPhase.FAILED,
+                    statusLabel = "Failed",
+                    errorMessage = explainedMessage(error),
+                    completedAtMillis = clock(),
+                    totalCalls = acceptedCalls.get(),
+                    totalTokens = totalTokens.get()
+                )
+            }
+            throw error
+        } finally {
+            activeLaneJobs.clear()
+            skippedLaneIds.clear()
+            pool.releaseAllLeasesForRun(request.runId)
+        }
+    }
+}

@@ -40,6 +40,14 @@ data class GeminiTurn(
     val documents: List<GeminiDocumentPart> = emptyList(),
     val youtubeUrls: List<String> = emptyList()
 )
+internal data class GeminiGenerateDetailedResult(
+    val text: String,
+    val grounding: GeminiGroundingMetadata? = null,
+    val finishReason: String? = null,
+    val totalTokens: Int? = null,
+    val blockedBySafety: Boolean = false
+)
+
 data class GeminiStreamEvent(
     val text: String = "",
     val usage: GeminiUsageMetadata? = null,
@@ -104,6 +112,45 @@ class GeminiGenerateContentClient(
                 onRequestAccepted?.invoke()
                 parseTotalTokenCount(responseText)?.let { onTokenUsage?.invoke(it) }
                 parseCompleteResponse(responseText)
+            } catch (error: IOException) {
+                coroutineContext.ensureActive()
+                throw error
+            }
+        } finally {
+            cancelHandle?.dispose()
+            connection.disconnect()
+        }
+    }
+
+    internal suspend fun generateDetailed(
+        modelId: String,
+        apiKey: ByteArray,
+        turns: List<GeminiTurn>,
+        settings: ModelGenerationSettings = ModelCapabilityRegistry.defaultSettings(modelId),
+        onRequestAccepted: (() -> Unit)? = null,
+        onTokenUsage: ((Int) -> Unit)? = null,
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags(),
+        responseMimeType: String? = null
+    ): GeminiGenerateDetailedResult = withContext(Dispatchers.IO) {
+        val requestBody = buildRequestBody(modelId, apiKey, turns, settings, featureFlags, responseMimeType)
+        val connection = (URL("$BASE_URL/$modelId:generateContent").openConnection() as HttpURLConnection)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
+        try {
+            try {
+                configure(connection, apiKey)
+                connection.readTimeout = readTimeoutMs
+                connection.outputStream.use { output ->
+                    output.write(requestBody.toByteArray(StandardCharsets.UTF_8))
+                }
+                val status = connection.responseCode
+                val responseText = readResponseBody(connection, status)
+                if (status !in 200..299) throw apiException(connection, status, responseText)
+                onRequestAccepted?.invoke()
+                val parsed = parseDetailedResponse(responseText)
+                parsed.totalTokens?.let { onTokenUsage?.invoke(it) }
+                parsed
             } catch (error: IOException) {
                 coroutineContext.ensureActive()
                 throw error
@@ -217,7 +264,8 @@ class GeminiGenerateContentClient(
         apiKey: ByteArray,
         turns: List<GeminiTurn>,
         settings: ModelGenerationSettings,
-        featureFlags: ChatFeatureFlags = ChatFeatureFlags()
+        featureFlags: ChatFeatureFlags = ChatFeatureFlags(),
+        responseMimeType: String? = null
     ): String {
         require(MODEL_ID_PATTERN.matches(modelId)) { "Invalid Gemini model ID" }
         require(apiKey.isNotEmpty()) { "API key is empty" }
@@ -325,6 +373,7 @@ class GeminiGenerateContentClient(
             if (effectiveFlags.urlContextEnabled) tools.put(JSONObject().put("url_context", JSONObject()))
             if (tools.length() > 0) put("tools", tools)
             put("generationConfig", JSONObject().apply {
+                responseMimeType?.trim()?.takeIf { it.isNotEmpty() }?.let { put("responseMimeType", it) }
                 put("maxOutputTokens", validatedSettings.maxOutputTokens)
                 if (capability.supportsThinking) {
                     put("thinkingConfig", JSONObject().apply {
@@ -483,6 +532,51 @@ class GeminiGenerateContentClient(
             JSONObject(responseText).optJSONArray("candidates")?.optJSONObject(0)
         )
     }.getOrNull()
+
+    internal fun parseDetailedResponse(responseText: String): GeminiGenerateDetailedResult {
+        val root = JSONObject(responseText)
+        val totalTokens = parseTotalTokenCount(responseText)
+        val candidates = root.optJSONArray("candidates")
+        if (candidates == null || candidates.length() == 0) {
+            val blockReason = root.optJSONObject("promptFeedback")?.optString("blockReason")
+                ?.takeIf { it.isNotBlank() && it != "BLOCK_REASON_UNSPECIFIED" }
+            if (blockReason != null) {
+                return GeminiGenerateDetailedResult(
+                    text = "",
+                    grounding = null,
+                    finishReason = blockReason,
+                    totalTokens = totalTokens,
+                    blockedBySafety = true
+                )
+            }
+            throw IllegalStateException("Gemini returned no candidates")
+        }
+        val candidate = candidates.getJSONObject(0)
+        val finishReason = candidate.optString("finishReason")
+            .takeIf { it.isNotBlank() && it != "FINISH_REASON_UNSPECIFIED" }
+        val grounding = GeminiGroundingMetadata.extractFromCandidate(candidate)
+        val safetyFinishReasons = setOf("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY")
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+        val text = buildString {
+            if (parts != null) {
+                for (index in 0 until parts.length()) {
+                    val part = parts.optJSONObject(index) ?: continue
+                    if (part.optBoolean("thought", false)) continue
+                    val partText = part.optString("text")
+                    if (partText.isNotEmpty()) append(partText)
+                }
+            }
+        }
+        if (text.isBlank()) {
+            if (finishReason != null && finishReason.uppercase() in safetyFinishReasons) {
+                return GeminiGenerateDetailedResult("", grounding, finishReason, totalTokens, true)
+            }
+            throw IllegalStateException(
+                GeminiErrorExplainer.explainBlockedEmptyFinishReason(finishReason) ?: "Gemini returned no text"
+            )
+        }
+        return GeminiGenerateDetailedResult(text, grounding, finishReason, totalTokens, false)
+    }
 
     internal fun parseCompleteResponse(responseText: String): String {
         val root = JSONObject(responseText)

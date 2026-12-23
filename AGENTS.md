@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (75 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (80 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -111,7 +111,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `GeminiErrorExplainer.kt` — Pure JVM unified error classifier, user-facing message builder, recovery action recommender, and abnormal finishReason explainer.
 - `GeminiFilesClient.kt` — Resumable Gemini Files API upload and remote cleanup client for large document attachments.
 - `GeminiGroundingMetadata.kt` — Parses, sanitizes, merges, and persists Google Search grounding sources and URL context metadata on assistant messages.
-- `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client.
+- `GeminiGenerateContentClient.kt` — Gemini generate-content HTTP client with optional responseMimeType and structured generateDetailed safety isolation and grounding extraction.
 - `GeminiImageAttachmentStore.kt` — Stores and manages image attachments for requests.
 - `GeminiLinkDetector.kt` — Pure JVM detector and canonicalizer for YouTube video URLs and safe HTTP/HTTPS web links in chat drafts.
 - `GeminiImageContextSelector.kt` — Selects image context for chat requests.
@@ -135,8 +135,13 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `TokenBudgetEstimator.kt` — Local pre-flight token estimator, model TPM/context ceiling resolver, severity classifier, and compact formatter.
 - `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
 ### `swarm/` (`com.ahmedbadr.myai.swarm`)
+- `SwarmBlackBoxStore.kt` — Secret-free local trace persistence in filesDir/swarm-traces/ with 250KB capping, messageId promotion, and orphan/stale-temp cleanup.
+- `SwarmExecutionState.kt` — Pure JVM live radar StateFlow models, execution phases, run request/outcome contracts, and partial-findings Markdown formatter.
 - `SwarmModels.kt` — Pure JVM ZunoSwarmEngine domain contracts, configuration, routing descriptors, and secret-free trace models.
 - `SwarmPolicy.kt` — Pure JVM swarm policies for adaptive concurrency, 3-way model/thinking routing, ironclad JSON parsing, fast-exit gap analysis, source deduplication, and trace size capping.
+- `SwarmPreferencesStore.kt` — SharedPreferences persistence for Agent SwarmConfig and standalone custom SafetySettings without Room schema changes.
+- `SwarmPromptBuilder.kt` — Pure JVM clean-room prompt builders for Deep Research and War Room recipes plus ModelCapability descriptor mapping.
+- `ZunoSwarmEngine.kt` — Unified multi-agent orchestrator with Fair-Share leasing, Semaphore + stagger parallelism, per-lane cancellation, safety isolation, Smart Fast-Exit, and hybrid streaming Judge.
 
 ### `security/`
 - `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.
