@@ -140,6 +140,43 @@ class ChatConcurrencyPolicyTest {
                 isLiveVoiceActiveOrConnecting = true
             )
         )
+
+        assertFalse(
+            canStartFork(
+                selectedConversationId = "conv-a",
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                isTranscribing = false,
+                isAnalyzingAudio = false,
+                isLiveVoiceActiveOrConnecting = false,
+                backupBusy = true
+            )
+        )
+        assertFalse(
+            canStartFork(
+                selectedConversationId = "conv-a",
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                isTranscribing = false,
+                isAnalyzingAudio = false,
+                isLiveVoiceActiveOrConnecting = false,
+                isLiveTranscriptionActiveOrConnecting = true
+            )
+        )
+        assertFalse(
+            canStartFork(
+                selectedConversationId = "conv-a",
+                isSending = false,
+                isPreparingSend = false,
+                isForking = false,
+                isTranscribing = false,
+                isAnalyzingAudio = false,
+                isLiveVoiceActiveOrConnecting = false,
+                isCompacting = true
+            )
+        )
     }
 
     @Test
