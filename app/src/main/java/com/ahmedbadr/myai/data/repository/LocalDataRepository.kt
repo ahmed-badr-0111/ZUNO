@@ -274,7 +274,7 @@ class LocalDataRepository(
         return forkedConversation
     }
 
-    suspend fun createCompactedConversation(
+    internal suspend fun createCompactedConversation(
         sourceConversation: ConversationEntity,
         blueprints: List<CompactedMessageBlueprint>,
         clonedAttachmentsBySourceMessageId: Map<String, String?> = emptyMap(),
