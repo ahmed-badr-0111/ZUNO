@@ -7,6 +7,9 @@ import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.gemini.GeminiChatRepository
+import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
+import com.ahmedbadr.myai.gemini.GeminiTurn
+import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
 import com.ahmedbadr.myai.gemini.ErrorRecoveryAction
 import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
@@ -82,6 +85,31 @@ data class PartialResponseUiState(
     }
 }
 
+internal enum class BranchSheetMode { FULL, COMPACT }
+
+internal enum class CompactionGenerationStatus { IDLE, GENERATING, READY, ERROR }
+
+internal data class BranchCompactionSheetState(
+    val conversationId: String,
+    val targetMessageId: String,
+    val targetIsUserMessage: Boolean,
+    val mode: BranchSheetMode = BranchSheetMode.FULL,
+    val keepRecentVerbatim: Boolean = true,
+    val useRecommendedSummarizer: Boolean = true,
+    val activeModelId: String,
+    val recommendedSummarizerModelId: String,
+    val beforeTokens: Int,
+    val messageCountToBranch: Int,
+    val canCompact: Boolean,
+    val compactUnavailableReason: String? = null,
+    val summarizedMessageCount: Int = 0,
+    val preservedVerbatimCount: Int = 0,
+    val status: CompactionGenerationStatus = CompactionGenerationStatus.IDLE,
+    val summaryDraft: String = "",
+    val errorMessage: String? = null,
+    val isCreatingBranch: Boolean = false
+)
+
 internal class GenerationViewModel(
     private val localData: LocalDataRepository,
     private val chatRepository: GeminiChatRepository,
@@ -91,6 +119,12 @@ internal class GenerationViewModel(
     private val apiPool: SmartApiPool? = null
 ) : ViewModel() {
     private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val compactionClient = GeminiGenerateContentClient()
+    private var compactionJob: Job? = null
+    private val compactionGuard = MonotonicOperationGuard()
+
+    val branchCompactionSheet = mutableStateOf<BranchCompactionSheetState?>(null)
+    val isCompacting = mutableStateOf(false)
 
     val selectedConversationId = mutableStateOf<String?>(null)
     val isSending = mutableStateOf(false)
@@ -163,6 +197,7 @@ internal class GenerationViewModel(
     }
 
     fun clearRetryContext() {
+        dismissBranchCompactionSheet()
         generationOwnership.invalidate()
         preparingJob?.cancel()
         preparingJob = null
@@ -178,6 +213,135 @@ internal class GenerationViewModel(
         streamingText.value = ""
         streamingGrounding.value = null
         partialSaved.value = false
+    }
+
+    fun openBranchCompactionSheet(state: BranchCompactionSheetState) {
+        compactionGuard.invalidate()
+        compactionJob?.cancel()
+        compactionJob = null
+        isCompacting.value = false
+        branchCompactionSheet.value = state
+    }
+
+    fun updateBranchCompactionSheet(transform: (BranchCompactionSheetState) -> BranchCompactionSheetState) {
+        branchCompactionSheet.value = branchCompactionSheet.value?.let(transform)
+    }
+
+    fun cancelCompactionSummary() {
+        compactionGuard.invalidate()
+        compactionJob?.cancel()
+        compactionJob = null
+        isCompacting.value = false
+        branchCompactionSheet.value = branchCompactionSheet.value?.copy(
+            status = CompactionGenerationStatus.IDLE,
+            errorMessage = null
+        )
+    }
+
+    fun dismissBranchCompactionSheet() {
+        compactionGuard.invalidate()
+        compactionJob?.cancel()
+        compactionJob = null
+        isCompacting.value = false
+        branchCompactionSheet.value = null
+    }
+
+    fun setBranchCompactionCreating(creating: Boolean) {
+        branchCompactionSheet.value = branchCompactionSheet.value?.copy(isCreatingBranch = creating)
+    }
+
+    fun generateCompactionSummary(
+        preferredAccountId: String,
+        summarizerModelId: String,
+        transcript: String,
+        summarizedMessageCount: Int,
+        preservedVerbatimCount: Int
+    ) {
+        val sheet = branchCompactionSheet.value ?: return
+        if (sheet.isCreatingBranch || isSending.value || isPreparingSend.value || backupBusy.value) return
+
+        val opId = compactionGuard.begin()
+        compactionJob?.cancel()
+        isCompacting.value = true
+        branchCompactionSheet.value = sheet.copy(
+            status = CompactionGenerationStatus.GENERATING,
+            errorMessage = null,
+            summarizedMessageCount = summarizedMessageCount,
+            preservedVerbatimCount = preservedVerbatimCount
+        )
+
+        val job = generationScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val prompt = buildCompactionPrompt(transcript)
+                val summarizerCap = ModelCapabilityRegistry.find(summarizerModelId)
+                val compactionSettings = ModelCapabilityRegistry.defaultSettings(summarizerModelId).copy(
+                    maxOutputTokens = 1536.coerceAtMost(summarizerCap?.maxOutputTokens ?: 1536)
+                )
+                val rawSummary = if (apiPool != null) {
+                    val accounts = localData.observeApiAccounts().first()
+                    runPooledApiRequestWithUsage(
+                        pool = apiPool,
+                        accounts = accounts,
+                        preferredAccountId = preferredAccountId,
+                        modelId = summarizerModelId,
+                        accountRepository = accountRepository,
+                        usageTracker = usageTracker
+                    ) { apiKey, onRequestAccepted, onTokenUsage ->
+                        compactionClient.generate(
+                            modelId = summarizerModelId,
+                            apiKey = apiKey,
+                            turns = listOf(GeminiTurn("user", prompt)),
+                            settings = compactionSettings,
+                            onRequestAccepted = onRequestAccepted,
+                            onTokenUsage = onTokenUsage
+                        )
+                    }.first
+                } else {
+                    var key: ByteArray? = null
+                    try {
+                        key = accountRepository.readApiKey(preferredAccountId)
+                        compactionClient.generate(
+                            modelId = summarizerModelId,
+                            apiKey = key,
+                            turns = listOf(GeminiTurn("user", prompt)),
+                            settings = compactionSettings,
+                            onRequestAccepted = { usageTracker.recordRequest(preferredAccountId, summarizerModelId) },
+                            onTokenUsage = { tokens ->
+                                usageTracker.recordTokenUsage(preferredAccountId, summarizerModelId, tokens)
+                            }
+                        )
+                    } finally {
+                        key?.fill(0)
+                    }
+                }
+                val cleaned = rawSummary.trim()
+                require(cleaned.isNotEmpty()) { "Summary response was empty. Please retry." }
+                if (compactionGuard.isCurrent(opId)) {
+                    branchCompactionSheet.value = branchCompactionSheet.value?.copy(
+                        status = CompactionGenerationStatus.READY,
+                        summaryDraft = cleaned,
+                        errorMessage = null
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (compactionGuard.isCurrent(opId)) {
+                    val explained = explainGeminiErrorDetails(error, GeminiOperation.CHAT).message
+                    branchCompactionSheet.value = branchCompactionSheet.value?.copy(
+                        status = CompactionGenerationStatus.ERROR,
+                        errorMessage = explained
+                    )
+                }
+            } finally {
+                if (compactionGuard.isCurrent(opId)) {
+                    isCompacting.value = false
+                    compactionJob = null
+                }
+            }
+        }
+        compactionJob = job
+        job.start()
     }
 
     fun startStreaming(
