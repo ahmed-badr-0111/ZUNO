@@ -138,7 +138,7 @@ internal data class SwarmRequestFailure(
     val isDailyQuotaExceeded: Boolean
 )
 
-internal private fun formatLaneAccountLabel(account: ApiAccountEntity): String {
+private fun formatLaneAccountLabel(account: ApiAccountEntity): String {
     val acc = account.accountLabel.trim()
     val proj = account.projectLabel.trim()
     return if (proj.isNotBlank() && !proj.equals(acc, ignoreCase = true)) {
@@ -148,7 +148,7 @@ internal private fun formatLaneAccountLabel(account: ApiAccountEntity): String {
     }
 }
 
-class ZunoSwarmEngine(
+internal class ZunoSwarmEngine(
     private val pool: SmartApiPool,
     private val gateway: SwarmRuntimeGateway,
     private val blackBoxStore: SwarmBlackBoxStore? = null,
