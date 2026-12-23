@@ -169,7 +169,7 @@ class ChatConcurrencyPolicyTest {
         )
         assertEquals(
             emptyList<ChatItem>(),
-            filterItemsForConversation("conv-b", emptyList()) { it.conversationId }
+            filterItemsForConversation("conv-b", emptyList<ChatItem>()) { it.conversationId }
         )
     }
 
