@@ -28,6 +28,8 @@ import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
 import com.ahmedbadr.myai.swarm.SwarmExecutionState
 import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.SwarmPlanCancelledException
+import com.ahmedbadr.myai.swarm.SwarmSubTask
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
 import com.ahmedbadr.myai.swarm.ZunoSwarmEngine
 import com.ahmedbadr.myai.swarm.buildPartialFindingsMarkdown
@@ -156,6 +158,8 @@ internal class GenerationViewModel(
     val swarmState = mutableStateOf(SwarmExecutionState())
     val isSwarmRunning = mutableStateOf(false)
     val pendingSwarmPartial = mutableStateOf<PendingSwarmPartial?>(null)
+    val pendingPlanDrafts = mutableStateOf<List<SwarmSubTask>>(emptyList())
+    private var initializedPlanDraftRunId: String? = null
     val lastPersistedSwarmTrace = mutableStateOf<SwarmRunTrace?>(null)
     val pendingReturnToChatAfterSwarm = mutableStateOf(false)
 
@@ -275,7 +279,42 @@ internal class GenerationViewModel(
     internal fun skipSwarmLane(laneId: String): Boolean =
         activeSwarmEngine?.skipLane(laneId) ?: false
 
+    internal fun updatePendingPlanAngle(index: Int, title: String, prompt: String) {
+        val drafts = pendingPlanDrafts.value
+        if (index !in drafts.indices) return
+        pendingPlanDrafts.value = drafts.toMutableList().also { items ->
+            items[index] = items[index].copy(title = title, prompt = prompt)
+        }
+    }
+
+    internal fun removePendingPlanAngle(index: Int) {
+        val drafts = pendingPlanDrafts.value
+        if (drafts.size > 1 && index in drafts.indices) {
+            pendingPlanDrafts.value = drafts.filterIndexed { itemIndex, _ -> itemIndex != index }
+        }
+    }
+
+    internal fun addPendingPlanAngle(title: String = "", prompt: String = "") {
+        val drafts = pendingPlanDrafts.value
+        if (drafts.size < 6) {
+            pendingPlanDrafts.value = drafts + SwarmSubTask(
+                id = "custom-${UUID.randomUUID().toString().take(8)}",
+                title = title,
+                prompt = prompt
+            )
+        }
+    }
+
+    internal fun approvePendingPlan(): Boolean =
+        activeSwarmEngine?.approvePendingPlan(pendingPlanDrafts.value) ?: false
+
+    internal fun cancelPendingPlan(): Boolean =
+        activeSwarmEngine?.cancelPendingPlan() ?: false
+
     internal fun stopSwarmRun() {
+        if (activeSwarmEngine?.state?.value?.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL &&
+            activeSwarmEngine?.cancelPendingPlan() == true
+        ) return
         swarmUserStopRequested = true
         swarmJob?.cancel()
     }
@@ -355,7 +394,22 @@ internal class GenerationViewModel(
                 )
                 val stateCollector = launch {
                     engine.state.collect { latest ->
-                        if (swarmGuard.isCurrent(token)) swarmState.value = latest
+                        if (swarmGuard.isCurrent(token)) {
+                            swarmState.value = latest
+                            if (latest.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL &&
+                                latest.pendingPlanAngles.isNotEmpty()
+                            ) {
+                                if (initializedPlanDraftRunId != latest.runId) {
+                                    initializedPlanDraftRunId = latest.runId
+                                    pendingPlanDrafts.value = latest.pendingPlanAngles
+                                }
+                            } else if (latest.phase != SwarmExecutionPhase.AWAITING_PLAN_APPROVAL &&
+                                (initializedPlanDraftRunId != null || pendingPlanDrafts.value.isNotEmpty())
+                            ) {
+                                pendingPlanDrafts.value = emptyList()
+                                initializedPlanDraftRunId = null
+                            }
+                        }
                     }
                 }
                 val outcome = try {
@@ -381,10 +435,22 @@ internal class GenerationViewModel(
                 lastPersistedSwarmTrace.value = promotedTrace
                 swarmState.value = engine.state.value.copy(completedTrace = promotedTrace)
                 if (config.oneShotReturnToChat) pendingReturnToChatAfterSwarm.value = true
+            } catch (_: SwarmPlanCancelledException) {
+                pendingPlanDrafts.value = emptyList()
+                initializedPlanDraftRunId = null
+                if (swarmGuard.isCurrent(token)) {
+                    swarmState.value = (activeSwarmEngine?.state?.value ?: swarmState.value).copy(
+                        phase = SwarmExecutionPhase.CANCELLED,
+                        statusLabel = "Plan cancelled",
+                        pendingPlanAngles = emptyList()
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 val convId = targetConversationId
-                if (swarmUserStopRequested && convId != null) {
-                    val snap = activeSwarmEngine?.state?.value ?: swarmState.value
+                val snap = activeSwarmEngine?.state?.value ?: swarmState.value
+                if (swarmUserStopRequested && convId != null &&
+                    snap.phase != SwarmExecutionPhase.AWAITING_PLAN_APPROVAL
+                ) {
                     val partialMd = buildPartialFindingsMarkdown(
                         trimmed, snap.lanes, snap.verifiedSources, snap.streamingJudgeText
                     )
@@ -426,10 +492,15 @@ internal class GenerationViewModel(
                         )
                     }
                 }
+                if (snap.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL) {
+                    pendingPlanDrafts.value = emptyList()
+                    initializedPlanDraftRunId = null
+                }
                 if (swarmGuard.isCurrent(token)) {
                     swarmState.value = (activeSwarmEngine?.state?.value ?: swarmState.value).copy(
                         phase = SwarmExecutionPhase.CANCELLED,
-                        statusLabel = "Swarm stopped"
+                        statusLabel = "Swarm stopped",
+                        pendingPlanAngles = emptyList()
                     )
                 }
                 throw cancelled

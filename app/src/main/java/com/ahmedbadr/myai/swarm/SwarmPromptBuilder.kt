@@ -84,6 +84,47 @@ internal fun buildDeepResearchJudgePrompt(
     appendLine(formatVerifiedSourcesForJudge(verifiedSources).ifBlank { "No verified numbered sources supplied." })
 }
 
+internal fun buildBestOfNContestantPrompt(
+    query: String,
+    contextBrief: String,
+    profile: TournamentContestantProfile,
+    contestantNumber: Int,
+    totalContestants: Int
+): String = buildString {
+    appendLine("You are an independent tournament contestant: Contestant $contestantNumber of $totalContestants — ${profile.label}.")
+    appendLine("Solve the user's question independently and completely in the user's language.")
+    appendLine(profile.focusDirective)
+    appendLine("Use careful reasoning and provide a complete, actionable answer. Do not fabricate live web facts, citations, sources, or URLs; rely only on the question, supplied context, and stable knowledge.")
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) { appendLine(); appendLine("CONTEXT:"); appendLine(contextBrief.trim()) }
+}
+
+internal fun buildBestOfNJudgePrompt(
+    query: String,
+    contextBrief: String,
+    contestantOutputs: List<Pair<String, String>>,
+    failedLaneNotes: List<String> = emptyList()
+): String = buildString {
+    appendLine("Act as the final, impartial tournament Judge. Compare all candidate solutions rigorously.")
+    appendLine("Expose and correct contradictions or errors in arithmetic, code, reasoning, and logic. Synthesize or select the single strongest verified solution; do not average incompatible claims.")
+    appendLine("Answer completely in the user's language. End with a concise closing note explaining which candidate elements won and any remaining caveats.")
+    appendLine("Do not invent live facts, citations, sources, or URLs.")
+    if (failedLaneNotes.isNotEmpty()) {
+        appendLine()
+        appendLine("FAILED OR SKIPPED CONTESTANTS:")
+        failedLaneNotes.forEach { appendLine("- $it") }
+    }
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) { appendLine(); appendLine("CONTEXT:"); appendLine(contextBrief.trim()) }
+    appendLine()
+    appendLine("CANDIDATE SOLUTIONS:")
+    contestantOutputs.forEach { (title, output) -> appendLine("### $title"); appendLine(output) }
+}
+
 internal fun buildWarRoomArchitectPrompt(query: String, contextBrief: String): String = buildString {
     appendLine("Act as an objective systems architect. Produce a complete, actionable baseline solution, architecture, or plan.")
     appendLine("Cover goals, assumptions, components, interfaces, implementation sequence, validation, and trade-offs. Prefer a simple robust design.")
