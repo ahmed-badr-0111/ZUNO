@@ -1,9 +1,9 @@
 package com.ahmedbadr.myai.swarm
 
 internal enum class WorkspaceWorld { CHAT, AGENT }
-internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM }
+internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM, BEST_OF_N }
 internal enum class SwarmPreset { TURBO, BALANCED, GOD_MODE }
-internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE }
+internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE, CONTESTANT }
 internal enum class SwarmReserveMode { SOFT, STRICT }
 internal enum class SwarmSafetyMode { MATCH_CHAT, CUSTOM }
 internal enum class SwarmJudgeStyleMode { CLEAN_NEUTRAL, CUSTOM_AGENT, BORROW_CHAT_STYLE }
@@ -40,7 +40,14 @@ internal data class SwarmConfig(
     val safetyMode: SwarmSafetyMode = SwarmSafetyMode.MATCH_CHAT,
     val judgeStyleMode: SwarmJudgeStyleMode = SwarmJudgeStyleMode.CLEAN_NEUTRAL,
     val customJudgeInstruction: String = "",
-    val oneShotReturnToChat: Boolean = false
+    val oneShotReturnToChat: Boolean = false,
+    val requirePlanApproval: Boolean = false
+)
+
+internal data class TournamentContestantProfile(
+    val label: String,
+    val focusDirective: String,
+    val temperature: Double
 )
 
 internal data class ResolvedSwarmModels(

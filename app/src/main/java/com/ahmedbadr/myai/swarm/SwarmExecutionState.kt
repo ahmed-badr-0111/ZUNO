@@ -6,7 +6,7 @@ import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 
 internal enum class SwarmExecutionPhase {
-    IDLE, PLANNING, RESEARCHING, DETECTING_GAPS, VERIFYING,
+    IDLE, PLANNING, AWAITING_PLAN_APPROVAL, RESEARCHING, SOLVING, DETECTING_GAPS, VERIFYING,
     ARCHITECTING, CRITIQUING, SYNTHESIZING, COMPLETED, CANCELLED, FAILED
 }
 
@@ -31,12 +31,15 @@ internal data class SwarmExecutionState(
     val startedAtMillis: Long = 0L,
     val completedAtMillis: Long = 0L,
     val errorMessage: String? = null,
-    val completedTrace: SwarmRunTrace? = null
+    val completedTrace: SwarmRunTrace? = null,
+    val pendingPlanAngles: List<SwarmSubTask> = emptyList()
 ) {
     val isRunning: Boolean
         get() = phase in setOf(
             SwarmExecutionPhase.PLANNING,
+            SwarmExecutionPhase.AWAITING_PLAN_APPROVAL,
             SwarmExecutionPhase.RESEARCHING,
+            SwarmExecutionPhase.SOLVING,
             SwarmExecutionPhase.DETECTING_GAPS,
             SwarmExecutionPhase.VERIFYING,
             SwarmExecutionPhase.ARCHITECTING,

@@ -45,6 +45,29 @@ internal fun computeAutoAngleCount(readyKeyCount: Int, preset: SwarmPreset, maxC
     return base.coerceIn(2, upper)
 }
 
+internal fun computeTournamentContestantCount(
+    readyKeyCount: Int,
+    preset: SwarmPreset,
+    maxCallsPerRun: Int
+): Int {
+    val base = when (preset) {
+        SwarmPreset.TURBO -> if (readyKeyCount <= 1) 2 else 3
+        SwarmPreset.BALANCED -> 3
+        SwarmPreset.GOD_MODE -> if (readyKeyCount <= 1) 3 else 4
+    }
+    return base.coerceAtMost((maxCallsPerRun - 1).coerceIn(2, 4))
+}
+
+internal fun tournamentContestantProfiles(count: Int): List<TournamentContestantProfile> {
+    val profiles = listOf(
+        TournamentContestantProfile("Analytical Rigor", "Use strict step-by-step reasoning; verify calculations, logic, and constraints rigorously.", 0.20),
+        TournamentContestantProfile("Pragmatic Direct", "Deliver the clearest, most actionable, well-structured real-world solution without unnecessary complexity.", 0.45),
+        TournamentContestantProfile("Edge-Case Hunter", "Stress-test assumptions and surface subtle edge cases, counterexamples, and failure modes.", 0.65),
+        TournamentContestantProfile("Alternative Perspective", "Explore a genuinely different valid framing or strategy to eliminate blind spots.", 0.80)
+    )
+    return profiles.take(count.coerceIn(1, 4))
+}
+
 internal fun estimatePreFlightSwarm(
     recipe: SwarmRecipe,
     readyKeyCount: Int,
@@ -66,6 +89,11 @@ internal fun estimatePreFlightSwarm(
             angles = 3
             parallel = computeAdaptiveConcurrency(readyKeyCount, 3, manualConcurrencyCap)
             calls = (1 + 3 + 1).coerceAtMost(maxCallsPerRun.coerceAtLeast(3))
+        }
+        SwarmRecipe.BEST_OF_N -> {
+            angles = computeTournamentContestantCount(readyKeyCount, preset, maxCallsPerRun)
+            parallel = computeAdaptiveConcurrency(readyKeyCount, angles, manualConcurrencyCap)
+            calls = (angles + 1).coerceAtMost(maxCallsPerRun.coerceAtLeast(3))
         }
     }
     return SwarmPreFlightEstimate(calls, parallel, angles, readyKeyCount.coerceAtLeast(0))
@@ -167,14 +195,14 @@ internal fun workerTemperatureForRole(role: SwarmAgentRole): Double = when (role
     SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR, SwarmAgentRole.VERIFIER -> 0.2
     SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.CRITIC -> 0.35
     SwarmAgentRole.ARCHITECT -> 0.4
-    SwarmAgentRole.JUDGE -> 0.45
+    SwarmAgentRole.JUDGE, SwarmAgentRole.CONTESTANT -> 0.45
 }
 
 internal fun workerMaxOutputTokensForRole(role: SwarmAgentRole, modelMaxOutputTokens: Int): Int {
     val desired = when (role) {
         SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR -> 900
         SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.VERIFIER, SwarmAgentRole.CRITIC -> 1_200
-        SwarmAgentRole.ARCHITECT -> 1_800
+        SwarmAgentRole.ARCHITECT, SwarmAgentRole.CONTESTANT -> 1_800
         SwarmAgentRole.JUDGE -> 4_096
     }
     return desired.coerceAtMost(modelMaxOutputTokens)
