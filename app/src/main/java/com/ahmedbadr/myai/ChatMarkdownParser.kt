@@ -10,6 +10,7 @@ sealed interface MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Code(val language: String, val text: String, val isClosed: Boolean = true) : MarkdownBlock
+    data class Math(val rawLatex: String, val formatted: String, val isClosed: Boolean = true) : MarkdownBlock
     data class BulletList(
         val ordered: Boolean,
         val items: List<String>,
@@ -37,6 +38,7 @@ internal object ChatMarkdownParser {
         fun isListLine(line: String) = LIST_PATTERN.containsMatchIn(line)
         fun isBlockStart(line: String): Boolean =
             fenceOpening(line) != null ||
+                line.trimStart().startsWith(36.toChar().toString().repeat(2)) || line.trimStart().startsWith("\\[") ||
                 HEADING_PATTERN.containsMatchIn(line) ||
                 line.startsWith(">") ||
                 isListLine(line) ||
@@ -68,6 +70,32 @@ internal object ChatMarkdownParser {
                     index++
                 }
                 blocks += MarkdownBlock.Code(language, code.joinToString("\n"), closed)
+                continue
+            }
+
+            val trimmedMathLine = line.trim()
+            if (trimmedMathLine.startsWith(36.toChar().toString().repeat(2)) || trimmedMathLine.startsWith("\\[")) {
+                val isDollar = trimmedMathLine.startsWith(36.toChar().toString().repeat(2))
+                val open = if (isDollar) 36.toChar().toString().repeat(2) else "\\["
+                val close = if (isDollar) 36.toChar().toString().repeat(2) else "\\]"
+                if (trimmedMathLine.length > open.length + close.length && trimmedMathLine.endsWith(close)) {
+                    val raw = trimmedMathLine.substring(open.length, trimmedMathLine.length - close.length)
+                    if (raw.isNotBlank()) blocks += MarkdownBlock.Math(raw, ChatMathFormatter.formatLatexToUnicode(raw), true)
+                    index++
+                    continue
+                }
+                val content = mutableListOf<String>()
+                val remainder = trimmedMathLine.removePrefix(open)
+                if (remainder.isNotBlank()) content += remainder
+                index++
+                var closed = false
+                while (index < lines.size) {
+                    if (lines[index].trim() == close) { closed = true; index++; break }
+                    content += lines[index]
+                    index++
+                }
+                val raw = content.joinToString("\n")
+                blocks += MarkdownBlock.Math(raw, ChatMathFormatter.formatLatexToUnicode(raw), closed)
                 continue
             }
 
@@ -238,6 +266,7 @@ internal enum class InlineMarkdownStyle { BOLD, ITALIC, BOLD_ITALIC, STRIKETHROU
 internal sealed interface InlineMarkdownNode {
     data class Text(val text: String) : InlineMarkdownNode
     data class Code(val text: String) : InlineMarkdownNode
+    data class Math(val rawLatex: String, val displayText: String) : InlineMarkdownNode
     data class Link(val label: String, val url: String) : InlineMarkdownNode
     data class Styled(val style: InlineMarkdownStyle, val children: List<InlineMarkdownNode>) : InlineMarkdownNode
 }
@@ -264,28 +293,22 @@ private fun parseInline(source: String, depth: Int): List<InlineMarkdownNode> {
             text.setLength(0)
         }
     }
-    fun escaped(character: Char) = character in charArrayOf('\\', '*', '_', '`', '~', '[', ']', '(', ')', '|')
+    fun escaped(character: Char) = character in charArrayOf('\\', '*', '_', 96.toChar(), '~', '[', ']', '(', ')', '|')
     var index = 0
     while (index < source.length) {
         val current = source[index]
         if (current == '\\' && index + 1 < source.length && escaped(source[index + 1])) {
-            text.append(source[index + 1])
-            index += 2
-            continue
+            text.append(source[index + 1]); index += 2; continue
         }
-
-        if (current == '`') {
-            val delimiterLength = if (index + 1 < source.length && source[index + 1] == '`') 2 else 1
-            val delimiter = "`".repeat(delimiterLength)
-            val end = source.indexOf(delimiter, index + delimiterLength)
+        if (current.code == 96) {
+            val size = if (index + 1 < source.length && source[index + 1].code == 96) 2 else 1
+            val delimiter = 96.toChar().toString().repeat(size)
+            val end = source.indexOf(delimiter, index + size)
             if (end >= 0) {
-                flush()
-                nodes += InlineMarkdownNode.Code(source.substring(index + delimiterLength, end))
-                index = end + delimiterLength
-                continue
+                flush(); nodes += InlineMarkdownNode.Code(source.substring(index + size, end))
+                index = end + size; continue
             }
         }
-
         if (current == '[') {
             val labelEnd = source.indexOf(']', index + 1)
             if (labelEnd > index && labelEnd + 1 < source.length && source[labelEnd + 1] == '(') {
@@ -293,23 +316,21 @@ private fun parseInline(source: String, depth: Int): List<InlineMarkdownNode> {
                 if (urlEnd > labelEnd) {
                     val url = source.substring(labelEnd + 2, urlEnd).trim()
                     if (isSafeMarkdownLinkUrl(url)) {
-                        flush()
-                        nodes += InlineMarkdownNode.Link(source.substring(index + 1, labelEnd), url)
-                        index = urlEnd + 1
-                        continue
+                        flush(); nodes += InlineMarkdownNode.Link(source.substring(index + 1, labelEnd), url)
+                        index = urlEnd + 1; continue
                     }
                 }
             }
         }
-
+        val mathMatch = if (current == '$' || (current == '\\' && index + 1 < source.length && source[index + 1] == '(')) ChatMathFormatter.findInlineMathEnd(source, index) else null
+        if (mathMatch != null) {
+            flush()
+            nodes += InlineMarkdownNode.Math(mathMatch.content, ChatMathFormatter.formatInlineMathForDisplay(mathMatch.content))
+            index = mathMatch.endExclusive; continue
+        }
         if (depth < 4) {
-            val delimiters = listOf(
-                "***" to InlineMarkdownStyle.BOLD_ITALIC,
-                "**" to InlineMarkdownStyle.BOLD,
-                "~~" to InlineMarkdownStyle.STRIKETHROUGH,
-                "*" to InlineMarkdownStyle.ITALIC,
-                "_" to InlineMarkdownStyle.ITALIC
-            )
+            val delimiters = listOf("***" to InlineMarkdownStyle.BOLD_ITALIC, "**" to InlineMarkdownStyle.BOLD,
+                "~~" to InlineMarkdownStyle.STRIKETHROUGH, "*" to InlineMarkdownStyle.ITALIC, "_" to InlineMarkdownStyle.ITALIC)
             var matched = false
             for ((delimiter, style) in delimiters) {
                 if (!source.startsWith(delimiter, index)) continue
@@ -318,17 +339,12 @@ private fun parseInline(source: String, depth: Int): List<InlineMarkdownNode> {
                 if (end <= index + delimiter.length) continue
                 if (delimiter == "_" && end + 1 < source.length && source[end + 1].isLetterOrDigit()) continue
                 val inner = source.substring(index + delimiter.length, end)
-                flush()
-                nodes += InlineMarkdownNode.Styled(style, parseInline(inner, depth + 1))
-                index = end + delimiter.length
-                matched = true
-                break
+                flush(); nodes += InlineMarkdownNode.Styled(style, parseInline(inner, depth + 1))
+                index = end + delimiter.length; matched = true; break
             }
             if (matched) continue
         }
-
-        text.append(current)
-        index++
+        text.append(current); index++
     }
     flush()
     return nodes
