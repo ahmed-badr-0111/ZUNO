@@ -84,3 +84,36 @@ internal fun streamingMarkdownThrottleMillis(textLength: Int): Long {
         else -> 110L
     }
 }
+
+
+internal enum class ComposerPrimaryActionMode {
+    STOP,
+    SEND,
+    JUMP_TO_BOTTOM,
+    DISABLED
+}
+
+internal fun resolveComposerPrimaryActionMode(
+    isStopActionActive: Boolean,
+    canSubmit: Boolean,
+    showJumpToBottom: Boolean,
+    showWelcome: Boolean,
+    isSending: Boolean,
+    isSwarmRunning: Boolean,
+    isEditing: Boolean,
+    hasDraftText: Boolean,
+    hasStagedAttachments: Boolean
+): ComposerPrimaryActionMode {
+    return when {
+        isStopActionActive -> ComposerPrimaryActionMode.STOP
+        canSubmit -> ComposerPrimaryActionMode.SEND
+        showJumpToBottom &&
+            !showWelcome &&
+            !isSending &&
+            !isSwarmRunning &&
+            !isEditing &&
+            !hasDraftText &&
+            !hasStagedAttachments -> ComposerPrimaryActionMode.JUMP_TO_BOTTOM
+        else -> ComposerPrimaryActionMode.DISABLED
+    }
+}

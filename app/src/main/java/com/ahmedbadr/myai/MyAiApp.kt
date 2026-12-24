@@ -4,21 +4,14 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 
 import androidx.compose.ui.platform.LocalDensity
 
-import androidx.compose.ui.graphics.Color
 
-import androidx.compose.ui.Alignment
 
 import androidx.compose.runtime.derivedStateOf
 
-import androidx.compose.material3.Surface
 
-import androidx.compose.material3.Icon
 
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 
-import androidx.compose.material.icons.Icons
 
-import androidx.compose.foundation.shape.CircleShape
 
 import androidx.compose.foundation.layout.PaddingValues
 
@@ -28,17 +21,11 @@ import androidx.compose.foundation.gestures.scrollBy
 
 import androidx.compose.foundation.gestures.animateScrollBy
 
-import androidx.compose.foundation.BorderStroke
 
-import androidx.compose.animation.scaleOut
 
-import androidx.compose.animation.scaleIn
 
-import androidx.compose.animation.fadeOut
 
-import androidx.compose.animation.fadeIn
 
-import androidx.compose.animation.AnimatedVisibility
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -123,7 +110,6 @@ import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
 import com.ahmedbadr.myai.gemini.GeminiTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiTtsClient
-import com.ahmedbadr.myai.gemini.GeminiTtsException
 import com.ahmedbadr.myai.gemini.GeminiLiveTranscriptionClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceClient
 import com.ahmedbadr.myai.gemini.GeminiLiveVoiceContextBuilder
@@ -3239,18 +3225,6 @@ fun MyAiApp(
                                     }
                                 }
                             }
-                            ChatJumpToBottomButton(
-                                visible = showJumpToBottom && !showWelcome,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                                onClick = {
-                                    autoFollowStreaming = true
-                                    bottomChatItemIndex?.let { idx ->
-                                        scope.launch {
-                                            scrollChatToBottom(listState, idx, animate = true)
-                                        }
-                                    }
-                                }
-                            )
                         }
                         LaunchedEffect(
                             showStreaming,
@@ -3609,6 +3583,15 @@ fun MyAiApp(
                                             tokenVerifyJob = null
                                         }
                                     }
+                                }
+                            },
+                            showJumpToBottom = showJumpToBottom,
+                            showWelcome = showWelcome,
+                            hasStagedAttachments = selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty(),
+                            onJumpToBottom = {
+                                autoFollowStreaming = true
+                                bottomChatItemIndex?.let { idx ->
+                                    scope.launch { scrollChatToBottom(listState, idx, animate = true) }
                                 }
                             },
                             swarmUiState = SwarmComposerUiState(
@@ -4045,39 +4028,3 @@ private suspend fun scrollChatToBottom(
         }
     }
 }
-
-@Composable
-private fun ChatJumpToBottomButton(
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-        exit = fadeOut() + scaleOut(targetScale = 0.85f)
-    ) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = Color(0xEE101B2B),
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
-            ),
-            shadowElevation = 6.dp,
-            modifier = Modifier.size(40.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Jump to latest message",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-    }
-}
-

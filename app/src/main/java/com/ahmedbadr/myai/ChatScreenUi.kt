@@ -1,5 +1,13 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.material.icons.rounded.ArrowDownward
+
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.animation.core.animateFloatAsState
+
+import androidx.compose.animation.Crossfade
+
 import androidx.compose.foundation.BorderStroke
 import com.ahmedbadr.myai.gemini.formatCompactTokenCount
 import com.ahmedbadr.myai.gemini.TokenBudgetSeverity
@@ -70,6 +78,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -83,7 +92,6 @@ import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmPreFlightEstimate
-import com.ahmedbadr.myai.swarm.SwarmPreset
 import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.WorkspaceWorld
 
@@ -556,7 +564,11 @@ internal fun ChatComposer(
     showCompactAction: Boolean = false,
     canCompact: Boolean = false,
     onCompact: () -> Unit = {},
-    swarmUiState: SwarmComposerUiState? = null
+    swarmUiState: SwarmComposerUiState? = null,
+    showJumpToBottom: Boolean = false,
+    showWelcome: Boolean = false,
+    hasStagedAttachments: Boolean = false,
+    onJumpToBottom: () -> Unit = {}
 ) {
     val inAgentWorld = swarmUiState?.world == WorkspaceWorld.AGENT
     if (swarmUiState != null) {
@@ -698,31 +710,88 @@ internal fun ChatComposer(
                     )
                 }
                 val launchEnabled = swarmUiState.canLaunchSwarm && draft.isNotBlank()
+                val agentActionMode = resolveComposerPrimaryActionMode(
+                    isStopActionActive = swarmUiState.isSwarmRunning,
+                    canSubmit = launchEnabled,
+                    showJumpToBottom = showJumpToBottom,
+                    showWelcome = showWelcome,
+                    isSending = isSending,
+                    isSwarmRunning = swarmUiState.isSwarmRunning,
+                    isEditing = isEditing,
+                    hasDraftText = draft.isNotBlank(),
+                    hasStagedAttachments = hasStagedAttachments
+                )
+                val agentColor = when (agentActionMode) {
+                    ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.error
+                    ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.tertiary
+                    ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.20f)
+                    ComposerPrimaryActionMode.DISABLED -> MaterialTheme.colorScheme.surfaceContainerHighest
+                }
+                val agentContentColor = when (agentActionMode) {
+                    ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.onError
+                    ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.onTertiary
+                    ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> MaterialTheme.colorScheme.tertiary
+                    ComposerPrimaryActionMode.DISABLED ->
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                }
+                val agentBorder = if (agentActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
+                } else null
+                val agentEnabled = agentActionMode != ComposerPrimaryActionMode.DISABLED
+                val agentClick = when (agentActionMode) {
+                    ComposerPrimaryActionMode.STOP, ComposerPrimaryActionMode.SEND ->
+                        swarmUiState.onLaunchOrStopSwarm
+                    ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> onJumpToBottom
+                    ComposerPrimaryActionMode.DISABLED -> ({})
+                }
                 Surface(
                     modifier = Modifier.size(42.dp),
                     shape = CircleShape,
-                    color = if (swarmUiState.isSwarmRunning) MaterialTheme.colorScheme.error
-                        else if (launchEnabled) MaterialTheme.colorScheme.tertiary
-                        else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = if (swarmUiState.isSwarmRunning) MaterialTheme.colorScheme.onError
-                        else if (launchEnabled) MaterialTheme.colorScheme.onTertiary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    color = agentColor,
+                    contentColor = agentContentColor,
+                    border = agentBorder
                 ) {
                     IconButton(
                         modifier = Modifier.fillMaxSize(),
-                        enabled = if (swarmUiState.isSwarmRunning) true else launchEnabled,
-                        onClick = swarmUiState.onLaunchOrStopSwarm
+                        enabled = agentEnabled,
+                        onClick = agentClick
                     ) {
-                        Icon(
-                            if (swarmUiState.isSwarmRunning) Icons.Rounded.Stop else Icons.Rounded.AutoAwesome,
-                            contentDescription = if (swarmUiState.isSwarmRunning) "Stop Swarm" else "Launch Swarm",
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Crossfade(targetState = agentActionMode, label = "agentPrimaryActionIcon") { mode ->
+                            val (imageVector, description) = when (mode) {
+                                ComposerPrimaryActionMode.STOP -> Icons.Rounded.Stop to "Stop Swarm"
+                                ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
+                                    Icons.Rounded.ArrowDownward to "Jump to latest message"
+                                ComposerPrimaryActionMode.SEND, ComposerPrimaryActionMode.DISABLED ->
+                                    Icons.Rounded.AutoAwesome to "Launch Swarm"
+                            }
+                            Icon(
+                                imageVector = imageVector,
+                                contentDescription = description,
+                                modifier = Modifier.size(20.dp),
+                                tint = agentContentColor
+                            )
+                        }
                     }
                 }
             }
         }
     } else {
+    val chatActionMode = resolveComposerPrimaryActionMode(
+        isStopActionActive = isSending,
+        canSubmit = canSend,
+        showJumpToBottom = showJumpToBottom,
+        showWelcome = showWelcome,
+        isSending = isSending,
+        isSwarmRunning = swarmUiState?.isSwarmRunning == true,
+        isEditing = isEditing,
+        hasDraftText = draft.isNotBlank(),
+        hasStagedAttachments = hasStagedAttachments
+    )
+    val chatArrowRotation by animateFloatAsState(
+        targetValue = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM) 180f else 0f,
+        label = "chatPrimaryActionRotation"
+    )
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
     if (isEditing) {
@@ -936,29 +1005,59 @@ internal fun ChatComposer(
                     maxLines = 5
                 )
             }
-            val sendColor = when {
-                isSending -> MaterialTheme.colorScheme.error
-                canSend -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.surfaceContainerHighest
+            val sendColor = when (chatActionMode) {
+                ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.error
+                ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.primary
+                ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                ComposerPrimaryActionMode.DISABLED -> MaterialTheme.colorScheme.surfaceContainerHighest
             }
-            val sendContentColor = when {
-                isSending -> Color.White
-                canSend -> MaterialTheme.colorScheme.onPrimary
-                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            val sendContentColor = when (chatActionMode) {
+                ComposerPrimaryActionMode.STOP -> Color.White
+                ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.onPrimary
+                ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> MaterialTheme.colorScheme.primary
+                ComposerPrimaryActionMode.DISABLED ->
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            }
+            val sendBorder = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+            } else null
+            val sendEnabled = chatActionMode != ComposerPrimaryActionMode.DISABLED
+            val sendClick = when (chatActionMode) {
+                ComposerPrimaryActionMode.STOP, ComposerPrimaryActionMode.SEND -> onSendOrStop
+                ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> onJumpToBottom
+                ComposerPrimaryActionMode.DISABLED -> ({})
             }
             Surface(
                 modifier = Modifier.size(42.dp),
                 shape = CircleShape,
                 color = sendColor,
-                contentColor = sendContentColor
+                contentColor = sendContentColor,
+                border = sendBorder
             ) {
-                IconButton(modifier = Modifier.fillMaxSize(), enabled = canSend, onClick = onSendOrStop) {
-                    Icon(
-                        if (isSending) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-                        contentDescription = if (isSending) "Stop response" else "Send message",
-                        modifier = Modifier.size(20.dp),
-                        tint = sendContentColor
-                    )
+                IconButton(
+                    modifier = Modifier.fillMaxSize(),
+                    enabled = sendEnabled,
+                    onClick = sendClick
+                ) {
+                    if (chatActionMode == ComposerPrimaryActionMode.STOP) {
+                        Icon(
+                            Icons.Rounded.Stop,
+                            contentDescription = "Stop response",
+                            modifier = Modifier.size(20.dp),
+                            tint = sendContentColor
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.ArrowUpward,
+                            contentDescription = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM)
+                                "Jump to latest message" else "Send message",
+                            modifier = Modifier.size(20.dp).graphicsLayer {
+                                rotationZ = chatArrowRotation
+                            },
+                            tint = sendContentColor
+                        )
+                    }
                 }
             }
         }
