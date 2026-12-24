@@ -1,6 +1,7 @@
 package com.ahmedbadr.myai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,8 +34,67 @@ class ChatMathFormatterTest {
         val value = ChatMathFormatter.formatInlineMathForDisplay("7 \\times 8")
         assertEquals(ChatMathFormatter.LRI, value.first())
         assertEquals(ChatMathFormatter.PDI, value.last())
-        assertEquals("7 × 8", value.substring(1, value.lastIndex))
+        assertEquals("7${ChatMathFormatter.NBSP}×${ChatMathFormatter.NBSP}8", value.substring(1, value.lastIndex))
     }
+    @Test
+    fun protectsSpacesInsideShortInlineEquations() {
+        listOf("7 \\times 7 + 7 = 56", "7 \\times 8").forEach { latex ->
+            val value = ChatMathFormatter.formatInlineMathForDisplay(latex)
+            val content = value.substring(1, value.lastIndex)
+            assertTrue(content.contains(ChatMathFormatter.NBSP))
+            assertTrue(' ' !in content)
+            assertTrue(value.startsWith(ChatMathFormatter.LRI))
+            assertTrue(value.endsWith(ChatMathFormatter.PDI))
+        }
+    }
+
+    @Test
+    fun protectsSlashAndHyphenWithoutAddingBoundaryJoiners() {
+        listOf("\\frac{1}{2}", "\\frac{a+b}{c+d}", "-5", "a - b").forEach { latex ->
+            val formatted = ChatMathFormatter.formatInlineMathForDisplay(latex)
+            val content = formatted.substring(1, formatted.lastIndex)
+            assertTrue(content.contains(ChatMathFormatter.WORD_JOINER))
+            assertTrue(content.first() != ChatMathFormatter.WORD_JOINER)
+            assertTrue(content.last() != ChatMathFormatter.WORD_JOINER)
+            assertTrue(
+                content.indices.filter { content[it] == '/' || content[it] == '-' }.all { index ->
+                    index > 0 && index < content.lastIndex &&
+                        content[index - 1] == ChatMathFormatter.WORD_JOINER &&
+                        content[index + 1] == ChatMathFormatter.WORD_JOINER
+                }
+            )
+        }
+        assertEquals("1/2", ChatMathFormatter.formatLatexToUnicode("\\frac{1}{2}"))
+        assertEquals("(a + b)/(c + d)", ChatMathFormatter.formatLatexToUnicode("\\frac{a+b}{c+d}"))
+        assertEquals("-5", ChatMathFormatter.formatLatexToUnicode("-5"))
+        assertEquals("a - b", ChatMathFormatter.formatLatexToUnicode("a - b"))
+    }
+
+    @Test
+    fun protectsTheExactTwentyFourCharacterBoundaryOnly() {
+        val atBoundary = "aaaa + bb + cc + dd + ee"
+        val overBoundary = "aaaaa + bb + cc + dd + ee"
+        assertEquals(24, ChatMathFormatter.formatLatexToUnicode(atBoundary).length)
+        assertEquals(25, ChatMathFormatter.formatLatexToUnicode(overBoundary).length)
+        val protected = ChatMathFormatter.formatInlineMathForDisplay(atBoundary)
+        assertTrue(protected.contains(ChatMathFormatter.NBSP))
+        assertFalse(protected.contains(' '))
+        val unchanged = ChatMathFormatter.formatInlineMathForDisplay(overBoundary)
+        assertTrue(unchanged.contains(' '))
+        assertFalse(unchanged.contains(ChatMathFormatter.NBSP))
+        assertFalse(unchanged.contains(ChatMathFormatter.WORD_JOINER))
+    }
+
+    @Test
+    fun leavesLongInlineEquationsFullyBreakable() {
+        val latex = "a + b + c + d + e + f + g = 100"
+        val formatted = ChatMathFormatter.formatInlineMathForDisplay(latex)
+        val content = formatted.substring(1, formatted.lastIndex)
+        assertTrue(content.contains(' '))
+        assertFalse(content.contains(ChatMathFormatter.NBSP))
+        assertFalse(content.contains(ChatMathFormatter.WORD_JOINER))
+    }
+
     @Test fun currencyAndEscapedDollarSignsAreNotMath() {
         listOf("\$50", "Costs \$5 to \$10", "\$5-\$10", "(\$5, \$10)", "\\\$7 \\times 8\\\$").forEach { value ->
             assertNull(ChatMathFormatter.findInlineMathEnd(value, value.indexOf('\$').coerceAtLeast(0)))

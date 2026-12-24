@@ -173,7 +173,7 @@ class ChatMarkdownParserTest {
         val doubleDollar = parseInlineMarkdown("التعقيد \$\$O(1)\$\$ ممتاز")
         assertEquals(1, doubleDollar.filterIsInstance<InlineMarkdownNode.Math>().size)
         val subscript = parseInlineMarkdown("\$a_1 + a_2\$")
-        assertEquals("a₁ + a₂", subscript.filterIsInstance<InlineMarkdownNode.Math>().single().displayText.removeSurrounding(ChatMathFormatter.LRI.toString(), ChatMathFormatter.PDI.toString()))
+        assertEquals("a₁${ChatMathFormatter.NBSP}+${ChatMathFormatter.NBSP}a₂", subscript.filterIsInstance<InlineMarkdownNode.Math>().single().displayText.removeSurrounding(ChatMathFormatter.LRI.toString(), ChatMathFormatter.PDI.toString()))
     }
     @Test
     fun mathRemainsVerbatimInsideFencedAndInlineCode() {
