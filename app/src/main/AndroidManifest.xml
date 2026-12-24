@@ -48,7 +48,7 @@
         </activity>
         <service
             android:name=".ZunoQuickSettingsTileService"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@drawable/ic_zuno_tile"
             android:label="ZUNO"

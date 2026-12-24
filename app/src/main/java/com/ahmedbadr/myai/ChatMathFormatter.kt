@@ -5,6 +5,9 @@ internal data class InlineMathMatch(val content: String, val endExclusive: Int)
 internal object ChatMathFormatter {
     const val LRI = '\u2066'
     const val PDI = '\u2069'
+    const val NBSP = '\u00A0'
+    const val WORD_JOINER = '\u2060'
+    internal const val SHORT_INLINE_MATH_MAX_LENGTH = 24
 
     private val symbols = mapOf(
         "times" to "×", "cdot" to "·", "div" to "÷", "pm" to "±", "mp" to "∓", "ast" to "∗", "star" to "★", "circ" to "∘",
@@ -105,8 +108,30 @@ internal object ChatMathFormatter {
             character == '\u00B2' || character == '\u00B3' || character == '\u00B9' ||
             character == '(' || character == '[' || character == '√'
 
-    fun formatInlineMathForDisplay(rawLatex: String): String =
-        LRI.toString() + formatLatexToUnicode(rawLatex).replace("\n", " ") + PDI
+    fun formatInlineMathForDisplay(rawLatex: String): String {
+        val singleLine = formatLatexToUnicode(rawLatex).replace('\n', ' ')
+        val protected = if (singleLine.length <= SHORT_INLINE_MATH_MAX_LENGTH) {
+            protectShortInlineMathBreaks(singleLine)
+        } else {
+            singleLine
+        }
+        return LRI.toString() + protected + PDI
+    }
+
+    private fun protectShortInlineMathBreaks(singleLine: String): String =
+        buildString(singleLine.length + 8) {
+            singleLine.forEachIndexed { index, ch ->
+                when {
+                    ch == ' ' -> append(NBSP)
+                    ch == '-' || ch == '/' -> {
+                        if (isNotEmpty() && last() != WORD_JOINER) append(WORD_JOINER)
+                        append(ch)
+                        if (index < singleLine.lastIndex) append(WORD_JOINER)
+                    }
+                    else -> append(ch)
+                }
+            }
+        }
 
     fun findInlineMathEnd(text: String, startIndex: Int): InlineMathMatch? {
         if (startIndex !in text.indices) return null

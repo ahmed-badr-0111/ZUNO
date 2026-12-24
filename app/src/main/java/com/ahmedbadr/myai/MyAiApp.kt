@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.Manifest
 import android.app.Activity
-import android.app.StatusBarManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -174,29 +173,6 @@ fun MyAiApp(
     onConsumeIncomingShare: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val quickSettingsTileSupported = remember { QuickSettingsTileManager.isSupported() }
-    val quickSettingsTileSupportsOneTapAdd = remember {
-        QuickSettingsTileManager.supportsOneTapAddPrompt()
-    }
-    var quickSettingsTileEnabled by remember(context) {
-        mutableStateOf(QuickSettingsTileManager.isEnabled(context))
-    }
-    val triggerRequestAddQuickSettingsTile: () -> Unit = {
-        QuickSettingsTileManager.requestAddTile(context) { resultCode ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val feedback = when (resultCode) {
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                        "ZUNO tile added to Quick Settings."
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                        "ZUNO tile is already in Quick Settings."
-                    else -> null
-                }
-                if (feedback != null) {
-                    Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
     val clipboardManager = LocalClipboardManager.current
     val database = remember(context) { MyAiDatabase.getInstance(context) }
     val localData = remember(database) { LocalDataRepository(database) }
@@ -2935,24 +2911,6 @@ fun MyAiApp(
                             compactUserMessages = enabled
                             conversationPreferences.edit().putBoolean("compact_user_messages", enabled).apply()
                         },
-                        quickSettingsTileSupported = quickSettingsTileSupported,
-                        quickSettingsTileEnabled = quickSettingsTileEnabled,
-                        quickSettingsTileSupportsOneTapAdd = quickSettingsTileSupportsOneTapAdd,
-                        onQuickSettingsTileEnabledChange = { enabled ->
-                            QuickSettingsTileManager.setEnabled(context, enabled)
-                            quickSettingsTileEnabled = QuickSettingsTileManager.isEnabled(context)
-                            if (enabled && quickSettingsTileSupportsOneTapAdd) {
-                                triggerRequestAddQuickSettingsTile()
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    if (enabled) "Quick Settings Tile enabled."
-                                    else "Quick Settings Tile disabled.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        onRequestAddQuickSettingsTile = triggerRequestAddQuickSettingsTile,
                         ttsVoice = ttsVoice,
                         onTtsVoiceChange = { chosen ->
                             val resolved = GeminiTtsClient.resolveVoice(chosen)

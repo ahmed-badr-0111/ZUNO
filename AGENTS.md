@@ -39,7 +39,7 @@
 - Never hardcode, print, or ask the user to paste raw signing keystores/passwords into chat. Keep signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`) out of untrusted/PR build paths when touching CI.
 - `SmartApiPool` is a local request scheduler, NOT a quota bypass.
 - Tap-to-verify `:countTokens` uses `SmartApiPool` failover and zeroes API keys/inline buffers without incrementing generation RPD/TPM usage counters.
-- Android Share Sheet ingestion reuses the same MIME, size, and capability validators as the in-app pickers with zero auto-send; the Quick Settings Tile defaults to disabled in the manifest and is toggled exclusively by the user in Settings.
+- Android Share Sheet ingestion reuses the same MIME, size, and capability validators as the in-app pickers with zero auto-send; the Quick Settings Tile is enabled by default in the manifest (always-on), automatically resets a previously disabled component to its manifest default during app startup after upgrades, and has no Settings toggle card.
 - Chat composer supports image attachments plus capability-gated document attachments (text/code for all models, PDF for Gemini models with supportsPdf, and Office/OpenDocument files for models with supportsOfficeDocuments such as Hydrogen/Helium); audio uses dedicated tools, and video file upload is not implemented.
 - Web tools (`google_search` grounding on free-tier `gemini-2.5-flash-lite` and `url_context` on Gemini models) are strictly capability-gated via `ModelCapabilityRegistry.sanitizeFeatureFlags`; returned source URLs are restricted to `http`/`https` schemes and persisted in assistant `generationSettingsJson` with zero Room schema changes.
 - YouTube video URLs are capability-gated via `supportsYouTubeUrl`, capped at 2 per request, serialized as `fileData.fileUri` on the latest user turn only to protect free-tier TPM, and automatically included in `:countTokens` checks.
@@ -76,7 +76,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ShareIntentHandler.kt` — Android ACTION_SEND / ACTION_SEND_MULTIPLE parser, MIME classifier, and shared-content prompt presets.
 - `SettingsScreen.kt` — Settings screen and API-account/model configuration dialogs.
 - `TtsAudioPlayer.kt` — Text-to-speech audio playback controller.
-- `ZunoQuickSettingsTileService.kt` — Default-disabled Quick Settings Tile service (API 24+) and PackageManager / one-tap add controller (API 33+).
+- `ZunoQuickSettingsTileService.kt` — Always-on Quick Settings Tile service (API 24+) and PackageManager upgrade-reset helper.
 
 ### `data/`
 #### `data/backup/`
