@@ -38,10 +38,11 @@ internal object ChatMathFormatter {
             .replace(SPACING_COMMAND_REGEX, " ").replace("""\!""", "")
             .replace("""\|""", "‖").replace("""\%""", "%")
             .replace("""\$""", "$").replace("""\\""", "; ")
-        val withoutGroupingBraces = buildString(cleaned.length) {
-            cleaned.forEach { if (it != '{' && it != '}') append(it) }
+        val scripted = convertScripts(cleaned)
+        val withoutGroupingBraces = buildString(scripted.length) {
+            scripted.forEach { if (it != '{' && it != '}') append(it) }
         }
-        return restoreEscapedBraces(normalizeWhitespace(normalizeBinaryPlusMinus(convertScripts(withoutGroupingBraces))))
+        return restoreEscapedBraces(normalizeWhitespace(normalizeBinaryPlusMinus(withoutGroupingBraces)))
     }
 
     private fun preserveEscapedBraces(input: String): String {
