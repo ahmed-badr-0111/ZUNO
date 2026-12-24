@@ -50,7 +50,7 @@ class ChatMathFormatterTest {
 
     @Test
     fun protectsSlashAndHyphenWithoutAddingBoundaryJoiners() {
-        listOf("\\frac{1}{2}", "\\frac{a+b}{c+d}", "-5", "a - b").forEach { latex ->
+        listOf("\\frac{1}{2}", "\\frac{a+b}{c+d}", "a - b").forEach { latex ->
             val formatted = ChatMathFormatter.formatInlineMathForDisplay(latex)
             val content = formatted.substring(1, formatted.lastIndex)
             assertTrue(content.contains(ChatMathFormatter.WORD_JOINER))
@@ -64,6 +64,10 @@ class ChatMathFormatterTest {
                 }
             )
         }
+        val negative = ChatMathFormatter.formatInlineMathForDisplay("-5")
+        assertEquals(ChatMathFormatter.LRI, negative.first())
+        assertEquals(ChatMathFormatter.PDI, negative.last())
+        assertEquals("-${ChatMathFormatter.WORD_JOINER}5", negative.substring(1, negative.lastIndex))
         assertEquals("1/2", ChatMathFormatter.formatLatexToUnicode("\\frac{1}{2}"))
         assertEquals("(a + b)/(c + d)", ChatMathFormatter.formatLatexToUnicode("\\frac{a+b}{c+d}"))
         assertEquals("-5", ChatMathFormatter.formatLatexToUnicode("-5"))
