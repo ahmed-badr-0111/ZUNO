@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Image
 
 import androidx.compose.material.icons.rounded.BrokenImage
 
-import androidx.compose.ui.geometry.Offset
 
 import androidx.compose.ui.unit.LayoutDirection
 
@@ -63,7 +62,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -303,6 +301,22 @@ internal fun MessageBubble(
     }
     var previewImage by remember { mutableStateOf<StoredGeminiImage?>(null) }
     var previewDocument by remember { mutableStateOf<StoredGeminiDocument?>(null) }
+    val images = remember(message.attachmentsJson) {
+        if (message.attachmentsJson.isNullOrBlank()) {
+            emptyList<StoredGeminiImage>()
+        } else {
+            runCatching { imageStore.decodeMetadata(message.attachmentsJson) }
+                .getOrDefault(emptyList<StoredGeminiImage>())
+        }
+    }
+    val documents = remember(message.attachmentsJson) {
+        if (message.attachmentsJson.isNullOrBlank()) {
+            emptyList<StoredGeminiDocument>()
+        } else {
+            runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson) }
+                .getOrDefault(emptyList<StoredGeminiDocument>())
+        }
+    }
     val activeHighlightQuery = if (isSearchMatch || isActiveSearchMatch) highlightQuery else ""
     var copiedMessage by remember(message.id, message.content) { mutableStateOf(false) }
     LaunchedEffect(copiedMessage) {
@@ -313,79 +327,74 @@ internal fun MessageBubble(
     }
 
     @Composable
-    fun MessageBody(modifier: Modifier) {
-        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!message.attachmentsJson.isNullOrBlank()) {
-                val images = remember(message.attachmentsJson) {
-                    runCatching { imageStore.decodeMetadata(message.attachmentsJson) }.getOrDefault(emptyList())
+    fun MessageAttachments() {
+        if (images.isNotEmpty()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                images.forEach { image ->
+                    ImageAttachmentThumbnail(
+                        image = image,
+                        store = imageStore,
+                        onClick = { previewImage = image }
+                    )
                 }
-                if (images.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            }
+        }
+        if (documents.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                documents.forEach { doc ->
+                    Surface(
+                        modifier = if (documentStore != null) {
+                            Modifier.clip(RoundedCornerShape(12.dp)).clickable { previewDocument = doc }
+                        } else Modifier,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
                     ) {
-                        images.forEach { image ->
-                            ImageAttachmentThumbnail(
-                                image = image,
-                                store = imageStore,
-                                onClick = { previewImage = image }
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    doc.category.badgeLabel,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Text(
+                                doc.displayName,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                formatBytes(doc.sizeBytes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
-                val documents = remember(message.attachmentsJson) {
-                    runCatching {
-                        GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson)
-                    }.getOrDefault(emptyList())
-                }
-                if (documents.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        documents.forEach { doc ->
-                            Surface(
-                                modifier = if (documentStore != null) {
-                                    Modifier.clip(RoundedCornerShape(12.dp)).clickable { previewDocument = doc }
-                                } else Modifier,
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Text(
-                                            doc.category.badgeLabel,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    Text(
-                                        doc.displayName,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        formatBytes(doc.sizeBytes),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
+        }
+    }
+
+    @Composable
+    fun MessageBody(modifier: Modifier, includeAttachments: Boolean = true) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (includeAttachments) MessageAttachments()
 
             if (message.content.isNotBlank()) {
                 if (!isUser || !compactUserMessages) {
@@ -494,8 +503,19 @@ internal fun MessageBubble(
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        if (isUser && (images.isNotEmpty() || documents.isNotEmpty())) {
+            Column(
+                modifier = Modifier.widthIn(max = 310.dp).padding(
+                    bottom = if (message.content.isNotBlank()) 4.dp else 0.dp
+                ),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MessageAttachments()
+            }
+        }
         when {
-            isUser -> Surface(
+            isUser && (message.content.isNotBlank() || (images.isEmpty() && documents.isEmpty())) -> Surface(
                 modifier = Modifier.widthIn(max = 310.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = RoundedCornerShape(
@@ -510,9 +530,12 @@ internal fun MessageBubble(
                     else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                 }
             ) {
-                MessageBody(Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                MessageBody(
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    includeAttachments = false
+                )
             }
-            isActiveSearchMatch || isSearchMatch -> Surface(
+            !isUser && (isActiveSearchMatch || isSearchMatch) -> Surface(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.primary.copy(
@@ -525,12 +548,15 @@ internal fun MessageBubble(
                     )
                 )
             ) {
-                MessageBody(Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                MessageBody(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), includeAttachments = true)
             }
-            else -> MessageBody(
-                Modifier.widthIn(max = 680.dp).fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-            )
+            else -> if (!isUser) {
+                MessageBody(
+                    Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    includeAttachments = true
+                )
+            }
         }
 
         Row(
