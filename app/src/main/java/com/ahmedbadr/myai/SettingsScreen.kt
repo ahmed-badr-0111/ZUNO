@@ -23,11 +23,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,10 +45,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -196,11 +190,6 @@ internal fun SettingsScreen(
     onClearMemories: () -> Unit,
     compactUserMessages: Boolean = true,
     onCompactUserMessagesChange: (Boolean) -> Unit = {},
-    quickSettingsTileSupported: Boolean = false,
-    quickSettingsTileEnabled: Boolean = false,
-    quickSettingsTileSupportsOneTapAdd: Boolean = false,
-    onQuickSettingsTileEnabledChange: (Boolean) -> Unit = {},
-    onRequestAddQuickSettingsTile: () -> Unit = {},
     onDismissModelSettingsError: (() -> Unit)? = null,
     onResetModelSettings: (() -> Unit)? = null,
     ttsVoice: String = GeminiTtsClient.DEFAULT_VOICE,
@@ -242,50 +231,6 @@ internal fun SettingsScreen(
                 subtitle = if (smartApiPoolEnabled) "Automatically rotates eligible accounts per request." else "Uses the manually selected API account.",
                 trailing = { Switch(checked = smartApiPoolEnabled, onCheckedChange = onSmartApiPoolEnabledChange, colors = zunoSwitchColors()) }
             )
-        }
-
-        if (quickSettingsTileSupported) {
-            ZunoSettingsCard {
-                ZunoSectionHeader(
-                    icon = Icons.Rounded.Bolt,
-                    title = "Quick Settings Tile",
-                    subtitle = if (quickSettingsTileEnabled) {
-                        "Enabled in Android Quick Settings for instant access to ZUNO."
-                    } else {
-                        "Off by default. Enable to launch ZUNO from Android's Quick Settings shade."
-                    },
-                    trailing = {
-                        Switch(
-                            checked = quickSettingsTileEnabled,
-                            onCheckedChange = onQuickSettingsTileEnabledChange,
-                            colors = zunoSwitchColors()
-                        )
-                    }
-                )
-                if (quickSettingsTileEnabled && quickSettingsTileSupportsOneTapAdd) {
-                    OutlinedButton(
-                        onClick = onRequestAddQuickSettingsTile,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                        )
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add ZUNO tile to Quick Settings")
-                    }
-                } else if (quickSettingsTileEnabled) {
-                    Text(
-                        "Swipe down twice from the top of your screen, tap Edit, and drag ZUNO into your Quick Settings tiles.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
         }
 
         ZunoSettingsCard {
