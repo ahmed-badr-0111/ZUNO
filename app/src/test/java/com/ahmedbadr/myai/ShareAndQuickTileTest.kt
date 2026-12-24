@@ -1,5 +1,6 @@
 package com.ahmedbadr.myai
 
+import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,13 +60,26 @@ class ShareAndQuickTileTest {
     fun quickSettingsTileSdkGuardsMatchAndroidApiLevels() {
         assertFalse(QuickSettingsTileManager.isSupported(23))
         assertTrue(QuickSettingsTileManager.isSupported(24))
-        assertFalse(QuickSettingsTileManager.supportsOneTapAddPrompt(32))
-        assertTrue(QuickSettingsTileManager.supportsOneTapAddPrompt(33))
     }
 
     @Test
-    fun manifestAndDefaultsKeepQuickSettingsTileDisabledByDefaultContract() {
+    fun quickSettingsTileAlwaysOnContractAndMigrationResetGuard() {
         assertEquals(3, SharedPromptPreset.entries.size)
         assertTrue(ZunoQuickSettingsTileService.ACTION_LAUNCH_FROM_QUICK_TILE.isNotBlank())
+        assertTrue(
+            QuickSettingsTileManager.shouldResetQuickTileComponentState(
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            )
+        )
+        assertTrue(
+            !QuickSettingsTileManager.shouldResetQuickTileComponentState(
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            )
+        )
+        assertTrue(
+            !QuickSettingsTileManager.shouldResetQuickTileComponentState(
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            )
+        )
     }
 }
