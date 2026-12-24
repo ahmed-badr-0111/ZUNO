@@ -143,9 +143,9 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `SwarmPolicy.kt` — Pure JVM swarm policies for adaptive concurrency, 3-way model/thinking routing, ironclad JSON parsing, fast-exit gap analysis, source deduplication, and trace size capping.
 - `SwarmPreferencesStore.kt` — SharedPreferences persistence for Agent SwarmConfig and standalone custom SafetySettings without Room schema changes.
 - `SwarmPromptBuilder.kt` — Pure JVM clean-room prompt builders for Deep Research and War Room recipes plus ModelCapability descriptor mapping.
-- `SwarmRadarAndTraceUi.kt` — AMOLED Live Swarm Radar card (Live Peek, Skip Stuck Lane, Stop), Partial Findings banner, and Inspect Swarm trace viewer sheet.
-- `SwarmSettingsSheet.kt` — Standalone Context-Aware Agent Swarm settings bottom sheet (models, adaptive thinking, presets, quota guardrails, isolated judge style, safety, One-Shot, and Pool Health shortcut).
-- `ZunoSwarmEngine.kt` — Unified multi-agent orchestrator with Fair-Share leasing, Semaphore + stagger parallelism, per-lane cancellation, safety isolation, Smart Fast-Exit, and hybrid streaming Judge.
+- `SwarmRadarAndTraceUi.kt` — AMOLED Live Swarm Radar card (Live Peek, Skip Stuck Lane, Stop), Partial Findings banner, inline Pre-Flight Plan Approval editor, and Inspect Swarm trace viewer sheet.
+- `SwarmSettingsSheet.kt` — Standalone Context-Aware Agent Swarm settings bottom sheet (models, adaptive thinking, presets, quota guardrails, isolated judge style, safety, Review Plan Before Launch toggle, One-Shot, and Pool Health shortcut).
+- `ZunoSwarmEngine.kt` — Unified multi-agent orchestrator with Best-of-N tournament, Pre-Flight Plan Approval pause/resume gate, Fair-Share leasing, Semaphore + stagger parallelism, per-lane cancellation, safety isolation, Smart Fast-Exit, and hybrid streaming Judge.
 
 ### `security/`
 - `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.

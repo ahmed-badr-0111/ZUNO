@@ -3353,9 +3353,17 @@ fun MyAiApp(
                                     (swarmState.conversationId.isEmpty() || swarmState.conversationId == selectedConversationId)
                                 if (showSwarmRadar) {
                                     item(key = "swarm-live-radar", contentType = "swarm-live-radar") {
-                                        SwarmLiveRadarCard(state = swarmState,
+                                        SwarmLiveRadarCard(
+                                            state = swarmState,
                                             onSkipLane = { laneId -> generationOwner.skipSwarmLane(laneId) },
-                                            onStopRun = { generationOwner.stopSwarmRun() })
+                                            onStopRun = { generationOwner.stopSwarmRun() },
+                                            pendingPlanDrafts = generationOwner.pendingPlanDrafts.value,
+                                            onUpdatePlanAngle = generationOwner::updatePendingPlanAngle,
+                                            onRemovePlanAngle = generationOwner::removePendingPlanAngle,
+                                            onAddPlanAngle = { generationOwner.addPendingPlanAngle() },
+                                            onApprovePlan = { generationOwner.approvePendingPlan() },
+                                            onCancelPlan = { generationOwner.cancelPendingPlan() }
+                                        )
                                     }
                                     if (swarmState.streamingJudgeText.isNotBlank()) {
                                         item(key = "swarm-judge-stream", contentType = "streaming-response") {
@@ -3756,6 +3764,11 @@ fun MyAiApp(
                                 config = swarmConfig,
                                 onSelectRecipe = { newRecipe ->
                                     val updated = swarmConfig.copy(recipe = newRecipe); swarmConfig = updated
+                                    scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+                                },
+                                onToggleRequirePlanApproval = {
+                                    val updated = swarmConfig.copy(requirePlanApproval = !swarmConfig.requirePlanApproval)
+                                    swarmConfig = updated
                                     scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
                                 },
                                 onCyclePreset = {

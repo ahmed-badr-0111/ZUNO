@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -29,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -200,6 +202,138 @@ class ZunoSwarmEngineTest {
             chatSafetySettings = listOf(ModelSafetySetting("HARM_CATEGORY_HARASSMENT", "BLOCK_LOW_AND_ABOVE"))
         ))
         assertTrue(gemmaGateway.calls.filter { it.modelId.startsWith("gemma") }.all { it.settings.safetySettings.isEmpty() })
+    }
+
+
+    @Test
+    fun bestOfNRunsIndependentContestantsThenJudgesEveryCandidateWithoutWebToolsAndPersistsTrace() = runBlocking {
+        val gateway = FakeSwarmGateway()
+        gateway.behavior = { call ->
+            when {
+                call.prompt.contains("Contestant 1 of 3") -> GeminiGenerateDetailedResult("Candidate output one")
+                call.prompt.contains("Contestant 2 of 3") -> GeminiGenerateDetailedResult("Candidate output two")
+                call.prompt.contains("Contestant 3 of 3") -> GeminiGenerateDetailedResult("Candidate output three")
+                else -> null
+            }
+        }
+        val dir = java.nio.file.Files.createTempDirectory("swarm-best-of-n-trace").toFile()
+        try {
+            val store = SwarmBlackBoxStore(dir)
+            val engine = engine(gateway, store)
+            val outcome = withTimeout(5_000L) {
+                async(Dispatchers.Default) {
+                    engine.execute(
+                        request(
+                            recipe = SwarmRecipe.BEST_OF_N,
+                            accounts = accounts(8),
+                            config = SwarmConfig(
+                                recipe = SwarmRecipe.BEST_OF_N,
+                                preset = SwarmPreset.BALANCED,
+                                workerModelOverrideId = "gemma-4-26b-a4b-it",
+                                judgeModelOverrideId = judgeId
+                            )
+                        )
+                    )
+                }.await()
+            }
+
+            val contestants = gateway.calls.filter { it.prompt.contains("independent tournament contestant") }
+            assertEquals(3, contestants.size)
+            assertEquals(3, contestants.map { it.accountId }.distinct().size)
+            assertEquals(listOf(0.20, 0.45, 0.65), contestants.map { requireNotNull(it.settings.temperature) }.sorted())
+            assertTrue(contestants.all { it.modelId == "gemma-4-26b-a4b-it" })
+            val judgePrompt = gateway.streamCalls.single().prompt
+            assertTrue(judgePrompt.contains("Candidate output one"))
+            assertTrue(judgePrompt.contains("Candidate output two"))
+            assertTrue(judgePrompt.contains("Candidate output three"))
+            assertTrue(judgePrompt.contains("final, impartial tournament Judge"))
+            assertEquals(1, outcome.trace.lanes.filter { it.role == SwarmAgentRole.CONTESTANT }.first().waveIndex)
+            assertEquals(3, outcome.trace.lanes.count { it.role == SwarmAgentRole.CONTESTANT })
+            assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.JUDGE && it.waveIndex == 2 })
+            assertEquals(SwarmRecipe.BEST_OF_N, outcome.trace.recipe)
+            assertEquals(SwarmRecipe.BEST_OF_N, store.loadTracesForConversation("conv").single().recipe)
+            assertEquals(0, enginePool(engine).activeLeaseCount("gemma-4-26b-a4b-it"))
+            assertWebToolsDisabled(gateway)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun preFlightPlanApprovalResumesOnlyEditedApprovedAnglesAfterReleasingPlannerLease() = runBlocking {
+        val gateway = FakeSwarmGateway()
+        val engine = engine(gateway)
+        val run = async(Dispatchers.Default) {
+            engine.execute(
+                request(
+                    accounts = accounts(4),
+                    config = SwarmConfig(
+                        recipe = SwarmRecipe.DEEP_RESEARCH,
+                        preset = SwarmPreset.TURBO,
+                        workerModelOverrideId = workerId,
+                        judgeModelOverrideId = judgeId,
+                        requirePlanApproval = true
+                    )
+                )
+            )
+        }
+
+        val paused = withTimeout(5_000L) {
+            engine.state.first { it.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL }
+        }
+        assertTrue(paused.pendingPlanAngles.isNotEmpty())
+        assertEquals(0, enginePool(engine).activeLeaseCount(workerId))
+        val approved = listOf(
+            SwarmSubTask("edited-angle", "Edited approved angle", "Inspect the edited scope only"),
+            SwarmSubTask("added-angle", "Added approved angle", "Inspect the newly added scope")
+        )
+        assertTrue(engine.approvePendingPlan(approved))
+
+        val outcome = withTimeout(5_000L) { run.await() }
+        val waveTwoCalls = gateway.calls.filter { it.prompt.contains("Angle:") }
+        assertEquals(2, waveTwoCalls.size)
+        assertTrue(waveTwoCalls.any { it.prompt.contains("Angle: Edited approved angle") })
+        assertTrue(waveTwoCalls.any { it.prompt.contains("Angle: Added approved angle") })
+        assertFalse(waveTwoCalls.any { it.prompt.contains("Angle: Operations") })
+        assertEquals(SwarmExecutionPhase.COMPLETED, engine.state.value.phase)
+        assertEquals(SwarmRecipe.DEEP_RESEARCH, outcome.trace.recipe)
+        assertEquals(0, enginePool(engine).activeLeaseCount(workerId))
+        assertWebToolsDisabled(gateway)
+    }
+
+    @Test
+    fun preFlightPlanApprovalCancelStopsBeforeWaveTwoAndReleasesAllLeases() = runBlocking {
+        val gateway = FakeSwarmGateway()
+        val engine = engine(gateway)
+        val run = async(Dispatchers.Default) {
+            engine.execute(
+                request(
+                    accounts = accounts(4),
+                    config = SwarmConfig(
+                        recipe = SwarmRecipe.DEEP_RESEARCH,
+                        workerModelOverrideId = workerId,
+                        judgeModelOverrideId = judgeId,
+                        requirePlanApproval = true
+                    )
+                )
+            )
+        }
+
+        withTimeout(5_000L) {
+            engine.state.first { it.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL }
+        }
+        assertEquals(0, enginePool(engine).activeLeaseCount(workerId))
+        assertTrue(engine.cancelPendingPlan())
+        try {
+            run.await()
+            fail("Expected plan cancellation to abort the run")
+        } catch (_: SwarmPlanCancelledException) {
+            // Expected: cancellation must not launch the approved-angle worker wave.
+        }
+        assertFalse(gateway.calls.any { it.prompt.contains("Angle:") })
+        assertEquals(SwarmExecutionPhase.CANCELLED, engine.state.value.phase)
+        assertEquals(0, enginePool(engine).activeLeaseCount(workerId))
+        assertWebToolsDisabled(gateway)
     }
 
     private fun assertWebToolsDisabled(gateway: FakeSwarmGateway) {

@@ -17,12 +17,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -39,7 +45,13 @@ internal fun SwarmLiveRadarCard(
     state: SwarmExecutionState,
     onSkipLane: (String) -> Unit,
     onStopRun: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingPlanDrafts: List<SwarmSubTask> = emptyList(),
+    onUpdatePlanAngle: (index: Int, title: String, prompt: String) -> Unit = { _, _, _ -> },
+    onRemovePlanAngle: (Int) -> Unit = {},
+    onAddPlanAngle: () -> Unit = {},
+    onApprovePlan: () -> Unit = {},
+    onCancelPlan: () -> Unit = {}
 ) {
     val expandedLanes = remember(state.runId) { mutableStateMapOf<String, Boolean>() }
     Surface(
@@ -52,8 +64,10 @@ internal fun SwarmLiveRadarCard(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadarBadge(if (state.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Analysis" else "War Room", true)
+                        RadarBadge(when (state.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N" }, true)
                         RadarBadge(state.preset.name.replace('_', ' '), false)
+                        if (state.phase == SwarmExecutionPhase.SOLVING) RadarBadge("Solving", true, tint = Color(0xFF64B5F6))
+                        if (state.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL) RadarBadge("Review Plan", true, tint = Color(0xFFFFB74D))
                     }
                     Text(
                         state.statusLabel.ifBlank { state.phase.name.replace('_', ' ') },
@@ -89,6 +103,57 @@ internal fun SwarmLiveRadarCard(
                 Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFCC80))
             }
 
+
+            if (state.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL) {
+                val validCount = pendingPlanDrafts.count { it.title.isNotBlank() || it.prompt.isNotBlank() }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF10100A),
+                    shape = RoundedCornerShape(15.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.7f))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Pre-Flight Plan Approval", style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold, color = Color(0xFFFFCC80))
+                        Text("Planner finished (0 API keys locked). Edit, remove, or add angles before launching workers.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        pendingPlanDrafts.forEachIndexed { index, angle ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(), color = Color(0xFF080808),
+                                shape = RoundedCornerShape(11.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            ) {
+                                Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Angle ${index + 1}", modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        IconButton(onClick = { onRemovePlanAngle(index) }, enabled = pendingPlanDrafts.size > 1) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete angle")
+                                        }
+                                    }
+                                    OutlinedTextField(value = angle.title,
+                                        onValueChange = { onUpdatePlanAngle(index, it, angle.prompt) },
+                                        modifier = Modifier.fillMaxWidth(), label = { Text("Title") },
+                                        singleLine = true, textStyle = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(value = angle.prompt,
+                                        onValueChange = { onUpdatePlanAngle(index, angle.title, it) },
+                                        modifier = Modifier.fillMaxWidth(), label = { Text("Focus / Prompt") },
+                                        maxLines = 3, textStyle = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = onAddPlanAngle, enabled = pendingPlanDrafts.size < 6,
+                            modifier = Modifier.fillMaxWidth()) { Text("+ Add angle") }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = onCancelPlan, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                            Button(onClick = onApprovePlan, enabled = validCount > 0,
+                                modifier = Modifier.weight(1f)) { Text("Approve & Launch ($validCount)") }
+                        }
+                    }
+                }
+            }
+
             state.lanes.forEach { lane ->
                 val expanded = expandedLanes[lane.laneId] == true
                 Surface(
@@ -102,7 +167,7 @@ internal fun SwarmLiveRadarCard(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else lane.role.name.replace('_', ' ')} · Wave ${lane.waveIndex} · ${lane.modelId}",
+                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else if (lane.role == SwarmAgentRole.CONTESTANT) "SOLVER" else lane.role.name.replace('_', ' ')} · Wave ${lane.waveIndex} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -230,7 +295,7 @@ internal fun SwarmTraceViewerSheet(
         ) {
             Text("Swarm Run Trace", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "${if (trace.recipe == SwarmRecipe.DEEP_RESEARCH) "Deep Analysis" else "War Room"} · ${trace.preset.name.replace('_', ' ')}",
+                "${when (trace.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N" }} · ${trace.preset.name.replace('_', ' ')}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -257,7 +322,7 @@ internal fun SwarmTraceViewerSheet(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else lane.role.name.replace('_', ' ')} · ${lane.modelId}",
+                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else if (lane.role == SwarmAgentRole.CONTESTANT) "SOLVER" else lane.role.name.replace('_', ' ')} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

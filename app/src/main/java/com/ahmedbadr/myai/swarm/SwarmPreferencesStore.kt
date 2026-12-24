@@ -57,7 +57,8 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
                 safetyMode = enumValue(json.optNullableString("safetyMode"), SwarmSafetyMode.MATCH_CHAT),
                 judgeStyleMode = enumValue(json.optNullableString("judgeStyleMode"), SwarmJudgeStyleMode.CLEAN_NEUTRAL),
                 customJudgeInstruction = json.optString("customJudgeInstruction", ""),
-                oneShotReturnToChat = json.optBoolean("oneShotReturnToChat", false)
+                oneShotReturnToChat = json.optBoolean("oneShotReturnToChat", false),
+                requirePlanApproval = json.optBoolean("requirePlanApproval", false)
             )
         }.getOrDefault(SwarmConfig())
     }
@@ -78,6 +79,7 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
             put("judgeStyleMode", config.judgeStyleMode.name)
             put("customJudgeInstruction", config.customJudgeInstruction)
             put("oneShotReturnToChat", config.oneShotReturnToChat)
+            put("requirePlanApproval", config.requirePlanApproval)
         }
         store.putString(configKey, json.toString())
     }

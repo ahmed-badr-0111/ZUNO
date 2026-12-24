@@ -153,6 +153,95 @@ class SwarmBlackBoxAndPromptTest {
         }
     }
 
+
+    @Test
+    fun bestOfNTraceRoundTripsRecipeAndContestantRole() {
+        val dir = Files.createTempDirectory("zuno-best-of-n-trace-test").toFile()
+        try {
+            val store = SwarmBlackBoxStore(dir)
+            val contestant = SwarmLaneTrace(
+                laneId = "contestant-1",
+                waveIndex = 1,
+                role = SwarmAgentRole.CONTESTANT,
+                title = "Analytical Rigor",
+                modelId = "gemini-3.5-flash-lite",
+                accountLabel = "Account A",
+                status = SwarmLaneStatus.COMPLETED,
+                outputText = "Independent candidate answer"
+            )
+            val judge = contestant.copy(
+                laneId = "judge",
+                waveIndex = 2,
+                role = SwarmAgentRole.JUDGE,
+                title = "Final Judge",
+                outputText = "Selected verified answer"
+            )
+            val trace = SwarmRunTrace(
+                runId = "best-of-n-run",
+                conversationId = "best-of-n-conversation",
+                recipe = SwarmRecipe.BEST_OF_N,
+                preset = SwarmPreset.BALANCED,
+                query = "Compare candidate answers",
+                startedAtMillis = 10L,
+                completedAtMillis = 20L,
+                totalCalls = 2,
+                lanes = listOf(contestant, judge)
+            )
+
+            assertTrue(store.saveTrace(trace))
+            val restored = store.loadTracesForConversation("best-of-n-conversation").single()
+            assertEquals(SwarmRecipe.BEST_OF_N, restored.recipe)
+            assertEquals(listOf(SwarmAgentRole.CONTESTANT, SwarmAgentRole.JUDGE), restored.lanes.map { it.role })
+            assertEquals(trace, restored)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun bestOfNPromptBuildersIncludePersonaContextAndEveryCandidateOutput() {
+        val profile = tournamentContestantProfiles(1).single()
+        val contestant = buildBestOfNContestantPrompt(
+            query = "How should a queue recover?",
+            contextBrief = "The queue is local-first and must survive process death.",
+            profile = profile,
+            contestantNumber = 1,
+            totalContestants = 3
+        )
+        assertTrue(contestant.contains(profile.focusDirective))
+        assertTrue(contestant.contains("The queue is local-first and must survive process death."))
+        assertTrue(contestant.contains("How should a queue recover?"))
+
+        val judge = buildBestOfNJudgePrompt(
+            query = "How should a queue recover?",
+            contextBrief = "The queue is local-first.",
+            contestantOutputs = listOf(
+                "Analytical Rigor" to "Candidate alpha output",
+                "Pragmatic Direct" to "Candidate beta output"
+            )
+        )
+        assertTrue(judge.contains("final, impartial tournament Judge"))
+        assertTrue(judge.contains("The queue is local-first."))
+        assertTrue(judge.contains("Candidate alpha output"))
+        assertTrue(judge.contains("Candidate beta output"))
+    }
+
+    @Test
+    fun preferencesStoreRoundTripsBestOfNAndPlanApprovalAndDefaultsLegacyApprovalToFalse() {
+        val fake = FakeSwarmPrefsStore()
+        val store = SwarmPreferencesStore(fake)
+        val config = SwarmConfig(recipe = SwarmRecipe.BEST_OF_N, requirePlanApproval = true)
+
+        store.saveConfig(config)
+        assertEquals(config, store.loadConfig())
+
+        fake.values["swarm_config"] =
+            """{"recipe":"BEST_OF_N","preset":"BALANCED","maxCallsPerRun":12}"""
+        val legacy = store.loadConfig()
+        assertEquals(SwarmRecipe.BEST_OF_N, legacy.recipe)
+        assertFalse(legacy.requirePlanApproval)
+    }
+
     @Test
     fun preferencesStoreRoundTripClampsBoundsPreservesNullOverridesAndHandlesCorruptJson() {
         val fake = FakeSwarmPrefsStore()

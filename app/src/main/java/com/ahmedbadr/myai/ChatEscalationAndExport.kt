@@ -70,6 +70,8 @@ internal fun buildEscalationPayload(
             "Use War Room to verify and stress-test the initial chat reply. Catch errors, blind spots, and calculation flaws, then deliver a verified, corrected final answer in the same language as the user."
         SwarmRecipe.DEEP_RESEARCH ->
             "Use Deep Analysis to go much deeper than the initial chat reply, uncover missed dimensions, and deliver a comprehensive, structured analysis in the same language as the user."
+        SwarmRecipe.BEST_OF_N ->
+            "Run Best-of-N with independent contestants solving and verifying the original question. Catch flaws and calculation or logic errors in the initial chat reply. The Final Judge must synthesize or select the strongest verified answer in the same language as the user."
     }
     val engineQuery = buildString {
         append(instruction)
@@ -88,6 +90,7 @@ internal fun buildEscalationPayload(
     val prefix = when (recipe) {
         SwarmRecipe.WAR_ROOM -> "Verify in War Room"
         SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis escalation"
+        SwarmRecipe.BEST_OF_N -> "Best-of-N escalation"
     }
     val persistedUserContent = when {
         focusNote.isNotBlank() -> prefix + ": " + focusNote.trim().take(180)
@@ -143,6 +146,7 @@ internal fun formatSwarmRecipeDisplayLabel(recipe: SwarmRecipe): String =
     when (recipe) {
         SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"
         SwarmRecipe.WAR_ROOM -> "War Room"
+        SwarmRecipe.BEST_OF_N -> "Best-of-N"
     }
 
 internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
@@ -154,6 +158,7 @@ internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
         SwarmAgentRole.ARCHITECT -> "ARCHITECT"
         SwarmAgentRole.CRITIC -> "CRITIC"
         SwarmAgentRole.JUDGE -> "JUDGE"
+        SwarmAgentRole.CONTESTANT -> "CONTESTANT"
     }
 
 private fun escapeDetailsCloseTag(text: String): String {

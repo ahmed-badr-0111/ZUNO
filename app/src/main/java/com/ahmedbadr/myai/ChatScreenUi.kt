@@ -101,6 +101,7 @@ internal data class SwarmComposerUiState(
     internal val onSelectWorld: (WorkspaceWorld) -> Unit = {},
     internal val config: SwarmConfig = SwarmConfig(),
     internal val onSelectRecipe: (SwarmRecipe) -> Unit = {},
+    internal val onToggleRequirePlanApproval: () -> Unit = {},
     internal val onCyclePreset: () -> Unit = {},
     internal val onOpenAgentSettings: () -> Unit = {},
     internal val preFlightEstimate: SwarmPreFlightEstimate = SwarmPreFlightEstimate(0, 1, 2, 0),
@@ -649,6 +650,10 @@ internal fun ChatComposer(
             }
             AgentChip("Deep Analysis", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
             AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
+            AgentChip("Best-of-N", { swarmUiState.onSelectRecipe(SwarmRecipe.BEST_OF_N) }, swarmUiState.config.recipe == SwarmRecipe.BEST_OF_N)
+            if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
+                AgentChip("Review plan", swarmUiState.onToggleRequirePlanApproval, swarmUiState.config.requirePlanApproval)
+            }
             AgentChip(swarmUiState.config.preset.name.replace('_', ' '), swarmUiState.onCyclePreset)
             val estimate = swarmUiState.preFlightEstimate
             Surface(

@@ -174,6 +174,43 @@ class ChatEscalationAndExportTest {
         assertEquals("Start with a verified plan.", warRoom.targetReplyPreview)
     }
 
+
+    @Test
+    fun bestOfNEscalationPersistsRecipePrefixAndContestantJudgeInstructions() {
+        val messages = listOf(
+            message("question", "user", "Solve this carefully"),
+            message("assistant-target", "assistant", "Initial answer")
+        )
+        val payload = buildEscalationPayload(messages, "assistant-target", SwarmRecipe.BEST_OF_N)
+
+        assertNotNull(payload)
+        assertEquals("Best-of-N escalation — Solve this carefully", payload!!.persistedUserContent)
+        assertTrue(payload.engineQuery.contains("independent contestants"))
+        assertTrue(payload.engineQuery.contains("Final Judge"))
+        assertTrue(payload.engineQuery.contains("INITIAL CHAT REPLY:"))
+    }
+
+    @Test
+    fun bestOfNMarkdownRendersRecipeAndContestantRoleInsideTraceDetails() {
+        val contestant = lane(
+            "contestant-1", 1, SwarmAgentRole.CONTESTANT, "Analytical Rigor", "Candidate answer"
+        )
+        val runTrace = trace(listOf(contestant), SwarmRecipe.BEST_OF_N)
+        val markdown = formatMessageToMarkdown(
+            "Tournament",
+            message("assistant-target", "assistant", "Judged answer"),
+            runTrace,
+            includeTrace = true,
+            timeZone = utc
+        )
+        assertTrue(markdown.contains("- Mode: Agent · Best-of-N"))
+        assertTrue(markdown.contains("<details>"))
+        assertTrue(markdown.contains("<summary>Agent Swarm Trace — Best-of-N"))
+        assertTrue(markdown.contains("#### CONTESTANT — Analytical Rigor"))
+        assertTrue(markdown.contains("Candidate answer"))
+        assertTrue(markdown.endsWith("</details>"))
+    }
+
     @Test
     fun escalationReturnsNullForMissingUserOrBlankAssistantTargets() {
         val messages = listOf(
