@@ -18,19 +18,91 @@ internal object ChatMathFormatter {
     private val blackboard = mapOf("R" to "ℝ", "N" to "ℕ", "Z" to "ℤ", "Q" to "ℚ", "C" to "ℂ")
     private val superscripts = mapOf('0' to '⁰','1' to '¹','2' to '²','3' to '³','4' to '⁴','5' to '⁵','6' to '⁶','7' to '⁷','8' to '⁸','9' to '⁹','+' to '⁺','-' to '⁻','=' to '⁼','(' to '⁽',')' to '⁾','n' to 'ⁿ','i' to 'ⁱ')
     private val subscripts = mapOf('0' to '₀','1' to '₁','2' to '₂','3' to '₃','4' to '₄','5' to '₅','6' to '₆','7' to '₇','8' to '₈','9' to '₉','+' to '₊','-' to '₋','=' to '₌','(' to '₍',')' to '₎','a' to 'ₐ','e' to 'ₑ','o' to 'ₒ','x' to 'ₓ','h' to 'ₕ','k' to 'ₖ','l' to 'ₗ','m' to 'ₘ','n' to 'ₙ','p' to 'ₚ','s' to 'ₛ','t' to 'ₜ')
-    private val BINARY_PLUS_MINUS_REGEX =
-        Regex("""(?<=[\p{L}\p{N})\u2070-\u209F\u00B2\u00B3\u00B9])[ \t]*([+-])[ \t]*(?=[\p{L}\p{N}(√])""")
+    private const val ESCAPED_OPEN_BRACE = '\uE000'
+    private const val ESCAPED_CLOSE_BRACE = '\uE001'
+    private const val MAX_RECURSION_DEPTH = 32
 
-    fun formatLatexToUnicode(rawLatex: String): String {
-        val expanded = expandCommands(rawLatex.trim().replace(Regex("""\^\s*\{?\\circ}?"""), "°"))
-        val cleaned = expanded.replace(Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b"""), "")
-            .replace(Regex("""\\(?:,|;|:|quad|qquad)"""), " ").replace("""\!""", "")
-            .replace("""\{""", "{").replace("""\}""", "}").replace("""\|""", "‖")
-            .replace("""\%""", "%").replace("""\$""", "$").replace("""\\""", "; ")
-        return convertScripts(cleaned).replace(Regex("""(?<!\\)[{}]"""), "")
-            .replace(BINARY_PLUS_MINUS_REGEX, " $1 ")
-            .replace(Regex("[ \\t]{2,}"), " ").replace(Regex(" *\\n *"), "\n").trim()
+    private val DEGREE_REGEX = Regex("""\^\s*(?:\{\s*\\circ\s*\}|\\circ)""")
+    private val SIZE_COMMAND_REGEX = Regex("""\\(?:left|right|big|Big|bigg|Bigg)\b""")
+    private val SPACING_COMMAND_REGEX = Regex("""\\(?:,|;|:|quad|qquad)""")
+    private val REPEATED_HORIZONTAL_SPACE_REGEX = Regex("[ \\t]{2,}")
+    private val SPACES_AROUND_NEWLINES_REGEX = Regex(" *\\n *")
+
+    fun formatLatexToUnicode(rawLatex: String): String = formatLatexToUnicode(rawLatex, 0)
+
+    private fun formatLatexToUnicode(rawLatex: String, depth: Int): String {
+        if (depth >= MAX_RECURSION_DEPTH) return rawLatex.trim()
+        val preserved = preserveEscapedBraces(rawLatex.trim())
+        val expanded = expandCommands(preserved.replace(DEGREE_REGEX, "°"), depth)
+        val cleaned = expanded.replace(SIZE_COMMAND_REGEX, "")
+            .replace(SPACING_COMMAND_REGEX, " ").replace("""\!""", "")
+            .replace("""\|""", "‖").replace("""\%""", "%")
+            .replace("""\$""", "$").replace("""\\""", "; ")
+        val withoutGroupingBraces = buildString(cleaned.length) {
+            cleaned.forEach { if (it != '{' && it != '}') append(it) }
+        }
+        return restoreEscapedBraces(normalizeWhitespace(normalizeBinaryPlusMinus(convertScripts(withoutGroupingBraces))))
     }
+
+    private fun preserveEscapedBraces(input: String): String {
+        val out = StringBuilder(input.length)
+        var index = 0
+        while (index < input.length) {
+            if (input[index] == '\\' && index + 1 < input.length &&
+                (input[index + 1] == '{' || input[index + 1] == '}')) {
+                out.append(if (input[index + 1] == '{') ESCAPED_OPEN_BRACE else ESCAPED_CLOSE_BRACE)
+                index += 2
+            } else {
+                out.append(input[index])
+                index++
+            }
+        }
+        return out.toString()
+    }
+
+    private fun restoreEscapedBraces(input: String): String =
+        input.replace(ESCAPED_OPEN_BRACE, '{').replace(ESCAPED_CLOSE_BRACE, '}')
+
+    private fun normalizeWhitespace(input: String): String =
+        SPACES_AROUND_NEWLINES_REGEX.replace(REPEATED_HORIZONTAL_SPACE_REGEX.replace(input, " "), "\n").trim()
+
+    private fun normalizeBinaryPlusMinus(input: String): String {
+        val out = StringBuilder(input.length + 8)
+        var index = 0
+        while (index < input.length) {
+            val operator = input[index]
+            if (operator != '+' && operator != '-') {
+                out.append(operator)
+                index++
+                continue
+            }
+            var previous = index - 1
+            while (previous >= 0 && input[previous].isWhitespace()) previous--
+            var next = index + 1
+            while (next < input.length && input[next].isWhitespace()) next++
+            val binary = previous >= 0 && next < input.length &&
+                isMathOperandBefore(input[previous]) && isMathOperandAfter(input[next])
+            if (!binary) {
+                out.append(operator)
+                index++
+                continue
+            }
+            while (out.isNotEmpty() && out.last().isWhitespace()) out.setLength(out.length - 1)
+            out.append(' ').append(operator).append(' ')
+            index = next
+        }
+        return out.toString()
+    }
+
+    private fun isMathOperandBefore(character: Char): Boolean =
+        character.isLetterOrDigit() || character in '\u2070'..'\u209F' ||
+            character == '\u00B2' || character == '\u00B3' || character == '\u00B9' ||
+            character == ')' || character == ']' || character == '}'
+
+    private fun isMathOperandAfter(character: Char): Boolean =
+        character.isLetterOrDigit() || character in '\u2070'..'\u209F' ||
+            character == '\u00B2' || character == '\u00B3' || character == '\u00B9' ||
+            character == '(' || character == '[' || character == '√'
 
     fun formatInlineMathForDisplay(rawLatex: String): String =
         LRI.toString() + formatLatexToUnicode(rawLatex).replace("\n", " ") + PDI
@@ -81,7 +153,7 @@ internal object ChatMathFormatter {
         return count % 2 == 1
     }
 
-    private fun expandCommands(source: String): String {
+    private fun expandCommands(source: String, depth: Int): String {
         val out = StringBuilder()
         var i = 0
         while (i < source.length) {
@@ -98,15 +170,15 @@ internal object ChatMathFormatter {
                     }
                     val first = readBrace(source, cursor)
                     if (first != null) {
-                        val a = formatLatexToUnicode(first.first)
+                        val a = formatLatexToUnicode(first.first, depth + 1)
                         if (command in setOf("frac", "dfrac", "tfrac")) {
                             val second = readBrace(source, first.second)
                             if (second != null) {
-                                out.append(wrapFractionPart(a)).append('/').append(wrapFractionPart(formatLatexToUnicode(second.first)))
+                                out.append(wrapFractionPart(a)).append('/').append(wrapFractionPart(formatLatexToUnicode(second.first, depth + 1)))
                                 i = second.second; continue
                             }
                         } else if (command == "sqrt") {
-                            val degreeText = degree?.let { formatLatexToUnicode(it) }
+                            val degreeText = degree?.let { formatLatexToUnicode(it, depth + 1) }
                             val root = if (degreeText == null) "√" else degreeText.mapNotNull { superscripts[it] }.joinToString("").ifBlank { "($degreeText)" } + "√"
                             out.append(root).append(if (first.first.any { it in "+- " }) "($a)" else a)
                             i = first.second; continue
