@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -67,7 +68,8 @@ internal fun ChatHistoryDrawerContent(
     messageSearchHits: List<MessageSearchHit> = emptyList(),
     isSearchingMessages: Boolean = false,
     onSelectMessageHit: (conversationId: String, messageId: String) -> Unit = { _, _ -> },
-    backupActionsEnabled: Boolean = true
+    backupActionsEnabled: Boolean = true,
+    onExportMarkdown: (String) -> Unit = {}
 ) {
     val filtered = conversations.filter { it.title.contains(searchQuery.trim(), ignoreCase = true) }
     Column(
@@ -136,6 +138,7 @@ internal fun ChatHistoryDrawerContent(
                         onSelect = { onSelect(conversation.id) },
                         onRename = { onRename(conversation.id) },
                         onExport = { onExport(conversation.id) },
+                        onExportMarkdown = { onExportMarkdown(conversation.id) },
                         onDelete = { onDelete(conversation.id) },
                         backupActionsEnabled = backupActionsEnabled
                     )
@@ -208,6 +211,7 @@ private fun ConversationDrawerRow(
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onExport: () -> Unit,
+    onExportMarkdown: () -> Unit,
     onDelete: () -> Unit,
     backupActionsEnabled: Boolean
 ) {
@@ -268,10 +272,16 @@ private fun ConversationDrawerRow(
                         onClick = { menuExpanded = false; onRename() }
                     )
                     DropdownMenuItem(
-                        text = { Text("Export conversation") },
+                        text = { Text("Export backup (.zip)") },
                         leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
                         enabled = backupActionsEnabled,
                         onClick = { menuExpanded = false; onExport() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export Markdown (.md)") },
+                        leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                        enabled = backupActionsEnabled,
+                        onClick = { menuExpanded = false; onExportMarkdown() }
                     )
                     DropdownMenuItem(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
