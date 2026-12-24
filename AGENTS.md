@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (83 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (85 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -60,6 +60,8 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `BranchCompactionSheet.kt` — AMOLED Material 3 bottom sheet for Full Branch and Summarize & Branch compaction with live token savings and editable summary preview.
 - `ChatCodeHighlighter.kt` — Lightweight zero-dependency O(N) syntax highlighter tokenizer for Markdown code blocks.\n- `ChatMathFormatter.kt` — Lightweight pure-Kotlin LaTeX-to-Unicode math formatter with LRI/PDI BiDi isolation and currency-safe inline math detection.\n- `ChatConcurrencyPolicy.kt` — Pure JVM concurrency guards for dual-world Chat/Agent execution, Swarm send/fork exclusion, conversation-switch ghosting prevention, deletion cleanup, and auto-scroll state transitions.\n- `ChatAttachmentOverlays.kt` — Full-screen pinch-to-zoom image lightbox and AMOLED document preview dialogs.
 - `ChatDrawerComponents.kt` — Chat-history drawer components.
+- `ChatEscalationAndExport.kt` — Pure Kotlin escalation-context builder, safe Markdown filename sanitizer, and message/conversation/Swarm-trace Markdown formatters.
+- `ChatEscalationAndExportSheets.kt` — AMOLED Escalate to Agent and Markdown export sheets with SAF Save and FileProvider Share helpers.
 - `ChatMarkdownParser.kt` — Parses Markdown content into renderable chat blocks.
 - `ChatMarkdownRenderer.kt` — Renders parsed Markdown blocks in chat messages.
 - `ChatMediaPanels.kt` — Selected media, transcription, and live-session panels and related state helpers.
@@ -158,6 +160,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `drawable/zuno_robot.xml` — App launcher icon and welcome mascot vector drawable.
 - `values/themes.xml` — Base AMOLED black `Theme.Zuno` cold-start window theme.
 - `values-v31/themes.xml` — Android 12+ AMOLED black splash screen theme attributes.
+- `xml/file_paths.xml` — Restricts the Markdown export FileProvider to `cacheDir/exports/`.
 
 ## Tracking & Batching Rules
 - Do NOT maintain a giant narrative audit file in the repo. Track active work strictly in `docs/BACKLOG.md` (one short line per item).
