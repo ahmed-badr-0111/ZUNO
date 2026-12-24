@@ -72,15 +72,32 @@ internal fun EscalateToAgentSheet(
                 Text(targetReplyPreview, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = selectedRecipe == SwarmRecipe.WAR_ROOM,
-                    onClick = { selectedRecipe = SwarmRecipe.WAR_ROOM }, label = { Text("War Room") })
-                FilterChip(selected = selectedRecipe == SwarmRecipe.DEEP_RESEARCH,
-                    onClick = { selectedRecipe = SwarmRecipe.DEEP_RESEARCH }, label = { Text("Deep Analysis") })
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selectedRecipe == SwarmRecipe.WAR_ROOM,
+                    onClick = { selectedRecipe = SwarmRecipe.WAR_ROOM },
+                    label = { Text("War Room") }
+                )
+                FilterChip(
+                    selected = selectedRecipe == SwarmRecipe.DEEP_RESEARCH,
+                    onClick = { selectedRecipe = SwarmRecipe.DEEP_RESEARCH },
+                    label = { Text("Deep Analysis") }
+                )
+                FilterChip(
+                    selected = selectedRecipe == SwarmRecipe.BEST_OF_N,
+                    onClick = { selectedRecipe = SwarmRecipe.BEST_OF_N },
+                    label = { Text("Best-of-N") }
+                )
             }
             Text(
-                if (selectedRecipe == SwarmRecipe.WAR_ROOM) "Challenge the reply, verify claims, and correct weak points."
-                else "Explore the topic deeply and uncover missed dimensions.",
+                when (selectedRecipe) {
+                    SwarmRecipe.WAR_ROOM -> "Challenge the reply, verify claims, and correct weak points."
+                    SwarmRecipe.DEEP_RESEARCH -> "Explore the topic deeply and uncover missed dimensions."
+                    SwarmRecipe.BEST_OF_N -> "Compare parallel solvers & pick the strongest answer"
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
@@ -96,7 +113,13 @@ internal fun EscalateToAgentSheet(
             )
             Button(onClick = { onLaunch(selectedRecipe, focusNote.trim()) }, enabled = canLaunch,
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                Text(if (selectedRecipe == SwarmRecipe.WAR_ROOM) "Launch War Room" else "Launch Deep Analysis")
+                Text(
+                    when (selectedRecipe) {
+                        SwarmRecipe.WAR_ROOM -> "Launch War Room"
+                        SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
+                        SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
+                    }
+                )
             }
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(13.dp)) { Text("Cancel") }
