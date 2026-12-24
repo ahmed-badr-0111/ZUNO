@@ -167,6 +167,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
+private data class PendingMarkdownExport(
+    val fileName: String,
+    val subtitle: String,
+    val markdownWithoutTrace: String,
+    val markdownWithTrace: String,
+    val hasTrace: Boolean,
+    val traceCount: Int
+)
+
 @Composable
 fun MyAiApp(
     incomingShare: IncomingSharePayload? = null,
@@ -247,6 +256,10 @@ fun MyAiApp(
     var showAgentSettingsSheet by remember { mutableStateOf(false) }
     var inspectedSwarmTrace by remember { mutableStateOf<SwarmRunTrace?>(null) }
     var conversationSwarmTraces by remember { mutableStateOf<Map<String, SwarmRunTrace>>(emptyMap()) }
+    var escalateTargetMessageId by remember { mutableStateOf<String?>(null) }
+    var pendingMarkdownExport by remember { mutableStateOf<PendingMarkdownExport?>(null) }
+    var pendingMarkdownSaveContent by remember { mutableStateOf<String?>(null) }
+    var markdownExportLoading by remember { mutableStateOf(false) }
     var swarmReadyKeysCount by remember { mutableStateOf(0) }
     val currentView = LocalView.current
     DisposableEffect(currentView, isSwarmRunning) {
@@ -666,6 +679,7 @@ fun MyAiApp(
 
     LaunchedEffect(selectedConversationId) {
         stopTtsPlayback()
+        escalateTargetMessageId = null
     }
     DisposableEffect(ttsPlayer) { onDispose { ttsPlayer.release() } }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -685,6 +699,29 @@ fun MyAiApp(
         }
     }
     val scope = rememberCoroutineScope()
+    val markdownExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        if (uri == null) {
+            pendingMarkdownSaveContent = null
+        } else {
+            val content = pendingMarkdownSaveContent
+            pendingMarkdownSaveContent = null
+            if (content != null) scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: throw IllegalStateException("Unable to create the selected Markdown file.")
+                        output.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "Markdown exported successfully.", Toast.LENGTH_SHORT).show()
+                }.onFailure { error ->
+                    Toast.makeText(context, error.message ?: "Unable to export Markdown file.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(ChatBackupArchive.MIME_TYPE)
     ) { uri ->
@@ -1681,6 +1718,19 @@ fun MyAiApp(
     }
     val interruptedUserMessage = findInterruptedUserMessage(messages)
     val listState = rememberLazyListState()
+    var autoFollowStreaming by remember(selectedConversationId) { mutableStateOf(true) }
+    val canLaunchSwarmNow = canStartSwarm(
+        hasAccount = accountHydration.effectiveSelectedAccountId != null,
+        isSending = isSending,
+        isPreparingSend = isPreparingSend,
+        isForking = isForking,
+        isCompacting = isBranchOrCompactionBusy,
+        backupBusy = backupBusy,
+        isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
+        isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
+        isAnalyzingAudio = isAnalyzingAudio,
+        isSwarmRunning = isSwarmRunning
+    )
 
     var verifiedTokenCount by remember { mutableStateOf<Int?>(null) }
     var verifiedIncludesLargeFileEstimate by remember { mutableStateOf(false) }
@@ -2737,7 +2787,62 @@ fun MyAiApp(
                                 selectedConversationId = convId
                                 scope.launch { drawerState.close() }
                             },
-                            backupActionsEnabled = canRunBackup
+                            backupActionsEnabled = canRunBackup,
+                            onExportMarkdown = { convId ->
+                                if (!markdownExportLoading) {
+                                    val conversation = conversationList.firstOrNull { it.id == convId }
+                                    if (conversation == null) {
+                                        Toast.makeText(context, "Conversation no longer exists.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        markdownExportLoading = true
+                                        scope.launch {
+                                            try {
+                                                val snapshot = withContext(Dispatchers.IO) {
+                                                    val storedMessages = localData.observeMessages(convId).first()
+                                                    val traces = swarmBlackBoxStore.loadTracesForConversation(convId)
+                                                    val attachmentLabels = storedMessages.mapNotNull { item ->
+                                                        val json = item.attachmentsJson?.takeIf { it.isNotBlank() }
+                                                            ?: return@mapNotNull null
+                                                        val imageNames = runCatching {
+                                                            imageStore.decodeMetadata(json).map { it.displayName }
+                                                        }.getOrDefault(emptyList())
+                                                        val documentNames = runCatching {
+                                                            GeminiDocumentAttachmentStore.decodeDocumentMetadata(json).map { it.displayName }
+                                                        }.getOrDefault(emptyList())
+                                                        val labels = (imageNames + documentNames).distinct()
+                                                        if (labels.isEmpty()) null else item.id to labels
+                                                    }.toMap()
+                                                    Triple(storedMessages, traces, attachmentLabels)
+                                                }
+                                                val tracesByMessageId = snapshot.second.mapNotNull { trace ->
+                                                    trace.messageId?.let { messageId -> messageId to trace }
+                                                }.toMap()
+                                                val markdownWithoutTrace = formatConversationToMarkdown(
+                                                    conversation, snapshot.first, tracesByMessageId,
+                                                    snapshot.third, includeTraces = false
+                                                )
+                                                val markdownWithTrace = formatConversationToMarkdown(
+                                                    conversation, snapshot.first, tracesByMessageId,
+                                                    snapshot.third, includeTraces = true
+                                                )
+                                                drawerState.close()
+                                                pendingMarkdownExport = PendingMarkdownExport(
+                                                    fileName = buildSafeMarkdownFileName(conversation.title),
+                                                    subtitle = "${snapshot.first.size} messages · ${snapshot.second.size} saved trace(s)",
+                                                    markdownWithoutTrace = markdownWithoutTrace,
+                                                    markdownWithTrace = markdownWithTrace,
+                                                    hasTrace = snapshot.second.isNotEmpty(),
+                                                    traceCount = snapshot.second.size
+                                                )
+                                            } catch (error: Exception) {
+                                                Toast.makeText(context, error.message ?: "Unable to prepare Markdown export.", Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                markdownExportLoading = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -3018,10 +3123,82 @@ fun MyAiApp(
                         val bottomChatItemIndex = resolveChatBottomItemIndex(
                             messages.size, showWelcome, showStreaming
                         )
-                        val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
-                        var autoFollowStreaming by remember(selectedConversationId) {
-                            mutableStateOf(true)
+                        escalateTargetMessageId?.let { targetId ->
+                            val defaultRecipe = if (conversationSwarmTraces[targetId]?.recipe == SwarmRecipe.WAR_ROOM) {
+                                SwarmRecipe.DEEP_RESEARCH
+                            } else SwarmRecipe.WAR_ROOM
+                            val preview = buildEscalationPayload(messages, targetId, defaultRecipe)
+                            EscalateToAgentSheet(
+                                targetMessageId = targetId,
+                                targetQuestionPreview = preview?.targetQuestionPreview.orEmpty(),
+                                targetReplyPreview = preview?.targetReplyPreview.orEmpty(),
+                                priorTurnsCount = preview?.priorContextTurns?.size ?: 0,
+                                defaultRecipe = defaultRecipe,
+                                canLaunch = canLaunchSwarmNow,
+                                onDismiss = { escalateTargetMessageId = null },
+                                onLaunch = { chosenRecipe, focusNote ->
+                                    val payload = buildEscalationPayload(messages, targetId, chosenRecipe, focusNote)
+                                    if (payload == null) {
+                                        escalateTargetMessageId = null
+                                        Toast.makeText(context, "The selected assistant reply is no longer available.", Toast.LENGTH_SHORT).show()
+                                    } else if (!canLaunchSwarmNow) {
+                                        Toast.makeText(context, "Agent Swarm is currently unavailable.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        escalateTargetMessageId = null
+                                        generationOwner.startSwarmRun(
+                                            conversationId = selectedConversationId,
+                                            query = payload.engineQuery,
+                                            config = swarmConfig.copy(recipe = chosenRecipe),
+                                            accounts = accounts,
+                                            preferredAccountId = selectedAccountId,
+                                            activeChatModelId = selectedModelId,
+                                            recentChatTurns = payload.priorContextTurns,
+                                            chatSystemInstruction = currentModelSettings?.systemInstruction.orEmpty(),
+                                            chatSafetySettings = currentModelSettings?.safetySettings.orEmpty(),
+                                            customAgentSafetySettings = customAgentSafetySettings,
+                                            onConversationCreated = { newId -> selectedConversationId = newId },
+                                            persistedUserContent = payload.persistedUserContent
+                                        )
+                                        autoFollowStreaming = true
+                                        bottomChatItemIndex?.let { index ->
+                                            scope.launch { scrollChatToBottom(listState, index, animate = true) }
+                                        }
+                                    }
+                                }
+                            )
                         }
+                        pendingMarkdownExport?.let { export ->
+                            MarkdownExportSheet(
+                                fileName = export.fileName,
+                                subtitle = export.subtitle,
+                                hasTrace = export.hasTrace,
+                                traceCount = export.traceCount,
+                                onDismiss = { pendingMarkdownExport = null },
+                                onSaveFile = { includeTrace ->
+                                    pendingMarkdownSaveContent = if (includeTrace) export.markdownWithTrace else export.markdownWithoutTrace
+                                    pendingMarkdownExport = null
+                                    markdownExportLauncher.launch(export.fileName)
+                                },
+                                onShareFile = { includeTrace ->
+                                    if (!markdownExportLoading) {
+                                        markdownExportLoading = true
+                                        val content = if (includeTrace) export.markdownWithTrace else export.markdownWithoutTrace
+                                        scope.launch {
+                                            runCatching {
+                                                val uri = withContext(Dispatchers.IO) {
+                                                    writeMarkdownFileToCache(context.applicationContext, export.fileName, content)
+                                                }
+                                                launchShareMarkdownIntent(context, export.fileName, uri)
+                                            }.onFailure { error ->
+                                                Toast.makeText(context, error.message ?: "Unable to share Markdown file.", Toast.LENGTH_LONG).show()
+                                            }
+                                            markdownExportLoading = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
                         val jumpOverflowThresholdPx = with(LocalDensity.current) { 56.dp.roundToPx() }
                         val showJumpToBottom by remember(totalChatItems, jumpOverflowThresholdPx) {
                             derivedStateOf {
@@ -3144,7 +3321,21 @@ fun MyAiApp(
                                         documentStore = documentStore,
                                         highlightQuery = if (inChatSearchOpen) inChatSearchQuery else "",
                                          hasSwarmTrace = message.role != "user" && conversationSwarmTraces.containsKey(message.id),
-                                         onInspectSwarm = { conversationSwarmTraces[message.id]?.let { inspectedSwarmTrace = it } }
+                                         onInspectSwarm = { conversationSwarmTraces[message.id]?.let { inspectedSwarmTrace = it } },
+                                        canEscalateToAgent = canLaunchSwarmNow && message.role != "user" && message.content.isNotBlank(),
+                                        onEscalateToAgent = { escalateTargetMessageId = message.id },
+                                        onExportMarkdown = {
+                                            val title = conversationList.firstOrNull { it.id == message.conversationId }?.title
+                                            val trace = conversationSwarmTraces[message.id]
+                                            pendingMarkdownExport = PendingMarkdownExport(
+                                                fileName = buildSafeMarkdownFileName(title),
+                                                subtitle = "Single assistant message · ${message.modelId.orEmpty().ifBlank { "Chat" }}",
+                                                markdownWithoutTrace = formatMessageToMarkdown(title, message, trace, includeTrace = false),
+                                                markdownWithTrace = formatMessageToMarkdown(title, message, trace, includeTrace = true),
+                                                hasTrace = trace != null,
+                                                traceCount = if (trace == null) 0 else 1
+                                            )
+                                        }
                                     )
                                 }
                                 if (showStreaming) {
@@ -3402,14 +3593,6 @@ fun MyAiApp(
                             isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
                             isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
                             isAnalyzingAudio = isAnalyzingAudio
-                        )
-                        val canLaunchSwarmNow = canStartSwarm(
-                            hasAccount = accountHydration.effectiveSelectedAccountId != null,
-                            isSending = isSending, isPreparingSend = isPreparingSend, isForking = isForking,
-                            isCompacting = isBranchOrCompactionBusy, backupBusy = backupBusy,
-                            isLiveVoiceActiveOrConnecting = liveVoiceSession != null || isLiveVoiceConnecting,
-                            isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
-                            isAnalyzingAudio = isAnalyzingAudio, isSwarmRunning = isSwarmRunning
                         )
                         val preFlight = estimatePreFlightSwarm(
                             recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,

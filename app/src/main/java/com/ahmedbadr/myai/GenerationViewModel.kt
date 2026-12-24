@@ -291,9 +291,11 @@ internal class GenerationViewModel(
         chatSystemInstruction: String,
         chatSafetySettings: List<ModelSafetySetting>,
         customAgentSafetySettings: List<ModelSafetySetting>,
-        onConversationCreated: ((String) -> Unit)? = null
+        onConversationCreated: ((String) -> Unit)? = null,
+        persistedUserContent: String = query
     ) {
         val trimmed = query.trim()
+        val displayUserText = persistedUserContent.trim().ifBlank { trimmed }
         if (trimmed.isBlank()) return
         if (apiPool == null) {
             errorText.value = "Smart API Pool is unavailable."
@@ -313,7 +315,7 @@ internal class GenerationViewModel(
             try {
                 if (targetConversationId == null) {
                     val created = localData.createConversation(
-                        title = trimmed.take(80),
+                        title = displayUserText.take(80),
                         selectedModelId = activeChatModelId
                     )
                     targetConversationId = created.id
@@ -324,7 +326,7 @@ internal class GenerationViewModel(
                 localData.appendMessage(
                     conversationId = resolvedConversationId,
                     role = "user",
-                    content = trimmed
+                    content = displayUserText
                 )
 
                 val gateway = DefaultSwarmRuntimeGateway(

@@ -22,6 +22,8 @@ import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Description
 
 import androidx.compose.material.icons.rounded.Image
 
@@ -293,7 +295,10 @@ internal fun MessageBubble(
     documentStore: GeminiDocumentAttachmentStore? = null,
     highlightQuery: String = "",
     hasSwarmTrace: Boolean = false,
-    onInspectSwarm: () -> Unit = {}
+    onInspectSwarm: () -> Unit = {},
+    canEscalateToAgent: Boolean = false,
+    onEscalateToAgent: () -> Unit = {},
+    onExportMarkdown: () -> Unit = {}
 ) {
     val isUser = message.role == "user"
     val grounding = if (isUser) null else remember(message.generationSettingsJson) {
@@ -608,6 +613,20 @@ internal fun MessageBubble(
                     description = "Inspect Swarm",
                     enabled = true,
                     onClick = onInspectSwarm
+                )
+            }
+            if (!isUser) {
+                MessageActionIconButton(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    description = "Escalate to Agent",
+                    enabled = canEscalateToAgent && message.content.isNotBlank(),
+                    onClick = onEscalateToAgent
+                )
+                MessageActionIconButton(
+                    imageVector = Icons.Rounded.Description,
+                    description = "Export Markdown (.md)",
+                    enabled = message.content.isNotBlank(),
+                    onClick = onExportMarkdown
                 )
             }
             if (!isUser) {
