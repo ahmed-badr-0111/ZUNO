@@ -226,7 +226,7 @@ class ChatEscalationAndExportTest {
 
     @Test
     fun messageMarkdownPreservesRawLatexAndMarkdownWithoutBiDiOrNbspCharacters() {
-        val raw = "Equation: \\$x^2 + \\frac{1}{2}$\n\n**bold** and [link](https://example.com)"
+        val raw = "Equation: \$x^2 + \\frac{1}{2}\$\n\n**bold** and [link](https://example.com)"
         val markdown = formatMessageToMarkdown(
             conversationTitle = "Math notes",
             message = message("assistant-target", "assistant", raw, modelId = "gemini-test"),
