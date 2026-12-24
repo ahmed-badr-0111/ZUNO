@@ -253,4 +253,47 @@ internal class SwarmPolicyAndFairShareTest {
         val tiny = capSwarmRunTraceForStorage(trace, 17)
         assertTrue(tiny.lanes.sumOf { it.outputText.length } <= 17)
     }
+    @Test
+    fun bestOfNTournamentSizingPreservesJudgeBudgetAcrossKeysPresetsAndSmallBudgets() {
+        assertEquals(2, computeTournamentContestantCount(1, SwarmPreset.TURBO, 12))
+        assertEquals(3, computeTournamentContestantCount(1, SwarmPreset.BALANCED, 12))
+        assertEquals(3, computeTournamentContestantCount(1, SwarmPreset.GOD_MODE, 12))
+        assertEquals(3, computeTournamentContestantCount(8, SwarmPreset.TURBO, 12))
+        assertEquals(3, computeTournamentContestantCount(8, SwarmPreset.BALANCED, 12))
+        assertEquals(4, computeTournamentContestantCount(8, SwarmPreset.GOD_MODE, 12))
+
+        listOf(SwarmPreset.TURBO, SwarmPreset.BALANCED, SwarmPreset.GOD_MODE).forEach { preset ->
+            val contestants = computeTournamentContestantCount(8, preset, 3)
+            assertEquals(2, contestants)
+            assertTrue(contestants + 1 <= 3)
+        }
+        assertEquals(3, computeTournamentContestantCount(8, SwarmPreset.GOD_MODE, 4))
+    }
+
+    @Test
+    fun bestOfNPreflightEstimatesContestantsCallsAndParallelismForEightKeys() {
+        val turbo = estimatePreFlightSwarm(SwarmRecipe.BEST_OF_N, 8, SwarmPreset.TURBO, null, 12)
+        val balanced = estimatePreFlightSwarm(SwarmRecipe.BEST_OF_N, 8, SwarmPreset.BALANCED, null, 12)
+        val godMode = estimatePreFlightSwarm(SwarmRecipe.BEST_OF_N, 8, SwarmPreset.GOD_MODE, null, 12)
+
+        assertEquals(3, turbo.plannedAngles)
+        assertEquals(4, turbo.estimatedCalls)
+        assertEquals(3, turbo.maxParallelLanes)
+        assertEquals(3, balanced.plannedAngles)
+        assertEquals(4, balanced.estimatedCalls)
+        assertEquals(3, balanced.maxParallelLanes)
+        assertEquals(4, godMode.plannedAngles)
+        assertEquals(5, godMode.estimatedCalls)
+        assertEquals(4, godMode.maxParallelLanes)
+    }
+
+    @Test
+    fun tournamentContestantProfilesUseDistinctGraduatedTemperaturesAndRespectCount() {
+        val profiles = tournamentContestantProfiles(4)
+        assertEquals(listOf(0.20, 0.45, 0.65, 0.80), profiles.map { it.temperature })
+        assertEquals(4, profiles.map { it.label }.distinct().size)
+        assertEquals(2, tournamentContestantProfiles(2).size)
+        assertEquals(4, tournamentContestantProfiles(9).size)
+    }
+
 }
