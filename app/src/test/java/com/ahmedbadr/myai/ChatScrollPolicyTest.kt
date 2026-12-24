@@ -168,4 +168,120 @@ class ChatScrollPolicyTest {
         assertEquals(110L, streamingMarkdownThrottleMillis(2_001))
         assertEquals(110L, streamingMarkdownThrottleMillis(10_000))
     }
+    @Test
+    fun composerPrimaryActionStopAlwaysWinsInChatAndAgentWorlds() {
+        // Chat streaming remains stoppable even when the user is scrolled up with an empty draft.
+        assertEquals(
+            ComposerPrimaryActionMode.STOP,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = true,
+                canSubmit = false,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = true,
+                isSwarmRunning = false,
+                isEditing = false,
+                hasDraftText = false,
+                hasStagedAttachments = false
+            )
+        )
+        // Agent Swarm running remains stoppable under the same empty-draft, scrolled-up state.
+        assertEquals(
+            ComposerPrimaryActionMode.STOP,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = true,
+                canSubmit = false,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = false,
+                isSwarmRunning = true,
+                isEditing = false,
+                hasDraftText = false,
+                hasStagedAttachments = false
+            )
+        )
+    }
+
+    @Test
+    fun composerPrimaryActionValidSubmitAlwaysWinsOverJumpInBothWorlds() {
+        // Chat text submit.
+        assertEquals(
+            ComposerPrimaryActionMode.SEND,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = false,
+                canSubmit = true,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = false,
+                isSwarmRunning = false,
+                isEditing = false,
+                hasDraftText = true,
+                hasStagedAttachments = false
+            )
+        )
+        // Chat attachment submit.
+        assertEquals(
+            ComposerPrimaryActionMode.SEND,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = false,
+                canSubmit = true,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = false,
+                isSwarmRunning = false,
+                isEditing = false,
+                hasDraftText = false,
+                hasStagedAttachments = true
+            )
+        )
+        // Agent launch.
+        assertEquals(
+            ComposerPrimaryActionMode.SEND,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = false,
+                canSubmit = true,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = false,
+                isSwarmRunning = false,
+                isEditing = false,
+                hasDraftText = true,
+                hasStagedAttachments = false
+            )
+        )
+    }
+
+    @Test
+    fun composerPrimaryActionJumpsOnlyWhenScrolledUpAndEveryGuardIsClear() {
+        assertEquals(
+            ComposerPrimaryActionMode.JUMP_TO_BOTTOM,
+            resolveComposerPrimaryActionMode(
+                isStopActionActive = false,
+                canSubmit = false,
+                showJumpToBottom = true,
+                showWelcome = false,
+                isSending = false,
+                isSwarmRunning = false,
+                isEditing = false,
+                hasDraftText = false,
+                hasStagedAttachments = false
+            )
+        )
+    }
+
+    @Test
+    fun composerPrimaryActionDisablesJumpWhenAnyGuardBlocksIt() {
+        val blockedModes = listOf(
+            resolveComposerPrimaryActionMode(false, false, false, false, false, false, false, false, false),
+            resolveComposerPrimaryActionMode(false, false, true, true, false, false, false, false, false),
+            resolveComposerPrimaryActionMode(false, false, true, false, true, false, false, false, false),
+            resolveComposerPrimaryActionMode(false, false, true, false, false, true, false, false, false),
+            resolveComposerPrimaryActionMode(false, false, true, false, false, false, true, false, false),
+            resolveComposerPrimaryActionMode(false, false, true, false, false, false, false, true, false),
+            resolveComposerPrimaryActionMode(false, false, true, false, false, false, false, false, true)
+        )
+        blockedModes.forEach { mode ->
+            assertEquals(ComposerPrimaryActionMode.DISABLED, mode)
+        }
+    }
 }
