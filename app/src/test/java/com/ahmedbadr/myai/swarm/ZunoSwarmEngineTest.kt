@@ -240,7 +240,7 @@ class ZunoSwarmEngineTest {
             val contestants = gateway.calls.filter { it.prompt.contains("independent tournament contestant") }
             assertEquals(3, contestants.size)
             assertEquals(3, contestants.map { it.accountId }.distinct().size)
-            assertEquals(listOf(0.20, 0.45, 0.65), contestants.map { it.settings.temperature }.sorted())
+            assertEquals(listOf(0.20, 0.45, 0.65), contestants.map { requireNotNull(it.settings.temperature) }.sorted())
             assertTrue(contestants.all { it.modelId == "gemma-4-26b-a4b-it" })
             val judgePrompt = gateway.streamCalls.single().prompt
             assertTrue(judgePrompt.contains("Candidate output one"))
