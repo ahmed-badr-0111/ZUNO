@@ -375,6 +375,91 @@ class ZunoSwarmEngineTest {
         field.isAccessible = true
         return field.get(engine) as SmartApiPool
     }
+
+    @Test
+    fun customSquadParallelSpecialistsRunWithMemberTemperaturesAndCustomJudgeInstructions() = runBlocking {
+        val gateway = FakeSwarmGateway()
+        val directory = java.nio.file.Files.createTempDirectory("custom-squad-parallel").toFile()
+        try {
+            val store = SwarmBlackBoxStore(directory)
+            val squad = CustomSquad(
+                id = "parallel-test", name = "Parallel Review",
+                pattern = CustomSquadPattern.PARALLEL_SPECIALISTS,
+                members = listOf(
+                    CustomSquadMember("a", "Architecture", "Review architecture", 0.20),
+                    CustomSquadMember("b", "Performance", "Review performance", 0.45),
+                    CustomSquadMember("c", "Security", "Review security", 0.75)
+                ),
+                judgeInstruction = "Prioritize actionable risks and give exact fixes."
+            )
+            val outcome = withTimeout(5_000L) {
+                engine(gateway, store).execute(
+                    request(
+                        recipe = SwarmRecipe.CUSTOM_SQUAD,
+                        accounts = accounts(4),
+                        config = SwarmConfig(workerModelOverrideId = "gemma-4-26b-a4b-it", judgeModelOverrideId = judgeId)
+                    ).copy(customSquad = squad)
+                )
+            }
+            assertEquals(3, outcome.trace.lanes.count { it.waveIndex == 1 && it.role == SwarmAgentRole.SPECIALIST })
+            val specialistCalls = gateway.calls.filter { call ->
+                call.prompt.contains("Architecture") || call.prompt.contains("Performance") || call.prompt.contains("Security")
+            }
+            assertEquals(3, specialistCalls.size)
+            assertEquals(listOf(0.20, 0.45, 0.75), specialistCalls.map { it.settings.temperature }.sorted())
+            val judgePrompt = gateway.streamCalls.single().prompt
+            assertTrue(judgePrompt.contains("Architecture"))
+            assertTrue(judgePrompt.contains("Performance"))
+            assertTrue(judgePrompt.contains("Security"))
+            assertTrue(judgePrompt.contains("SQUAD JUDGE INSTRUCTIONS:"))
+            assertTrue(judgePrompt.contains("Prioritize actionable risks and give exact fixes."))
+            assertEquals(SwarmRecipe.CUSTOM_SQUAD, outcome.trace.recipe)
+            assertEquals(squad.name, outcome.trace.customSquadName)
+            assertEquals(squad.name, store.loadTraceForMessage("conv", "run-1")?.customSquadName)
+            assertWebToolsDisabled(gateway)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun customSquadLeadAndCriticsRunSequentialWavesAndJudgeReceivesAllOutputs() = runBlocking {
+        val gateway = FakeSwarmGateway()
+        val squad = CustomSquad(
+            id = "lead-critics-test", name = "Lead Critic Squad",
+            pattern = CustomSquadPattern.LEAD_AND_CRITICS,
+            members = listOf(
+                CustomSquadMember("lead", "Lead Architect", "Create the proposal", 0.20),
+                CustomSquadMember("critic-a", "Risk Critic", "Find risks", 0.45),
+                CustomSquadMember("critic-b", "Clarity Critic", "Improve clarity", 0.75)
+            ),
+            judgeInstruction = "Return a concise final plan with explicit trade-offs."
+        )
+        val outcome = withTimeout(5_000L) {
+            engine(gateway).execute(
+                request(recipe = SwarmRecipe.CUSTOM_SQUAD, accounts = accounts(4)).copy(customSquad = squad)
+            )
+        }
+        val lead = outcome.trace.lanes.single { it.role == SwarmAgentRole.ARCHITECT }
+        val critics = outcome.trace.lanes.filter { it.role == SwarmAgentRole.CRITIC }
+        assertEquals(1, lead.waveIndex)
+        assertEquals(2, critics.size)
+        assertTrue(critics.all { it.waveIndex == 2 })
+        val criticCalls = gateway.calls.filter { it.prompt.contains("LEAD PROPOSAL (Lead Architect):") }
+        assertEquals(2, criticCalls.size)
+        assertTrue(criticCalls.all { it.prompt.contains("Worker finding") })
+        val judge = gateway.streamCalls.single()
+        assertTrue(judge.prompt.contains("LEAD PROPOSAL (Lead Architect):"))
+        assertTrue(judge.prompt.contains("MEMBER OUTPUTS:"))
+        assertTrue(judge.prompt.contains("Risk Critic"))
+        assertTrue(judge.prompt.contains("Clarity Critic"))
+        assertTrue(judge.prompt.contains("SQUAD JUDGE INSTRUCTIONS:"))
+        assertTrue(judge.prompt.contains("Return a concise final plan with explicit trade-offs."))
+        assertEquals(squad.name, outcome.trace.customSquadName)
+        assertEquals(3, outcome.trace.lanes.single { it.role == SwarmAgentRole.JUDGE }.waveIndex)
+        assertWebToolsDisabled(gateway)
+    }
+
 }
 
 private class SwarmEngineTestPoolStore : PoolKeyValueStore {
