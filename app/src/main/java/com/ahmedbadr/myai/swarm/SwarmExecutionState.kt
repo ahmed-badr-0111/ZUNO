@@ -32,7 +32,8 @@ internal data class SwarmExecutionState(
     val completedAtMillis: Long = 0L,
     val errorMessage: String? = null,
     val completedTrace: SwarmRunTrace? = null,
-    val pendingPlanAngles: List<SwarmSubTask> = emptyList()
+    val pendingPlanAngles: List<SwarmSubTask> = emptyList(),
+    val customSquadName: String? = null
 ) {
     val isRunning: Boolean
         get() = phase in setOf(
@@ -61,7 +62,8 @@ internal data class SwarmRunRequest(
     val chatSafetySettings: List<ModelSafetySetting> = emptyList(),
     val customAgentSafetySettings: List<ModelSafetySetting> = emptyList(),
     val availableModels: List<SwarmModelDescriptor> =
-        ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() }
+        ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() },
+    val customSquad: CustomSquad? = null
 )
 
 internal data class SwarmRunOutcome(
