@@ -61,7 +61,7 @@ internal fun EscalateToAgentSheet(
     }
     val activeSquad = availableCustomSquads.firstOrNull { it.id == selectedCustomSquadId }
         ?: availableCustomSquads.firstOrNull()
-    var focusNote by remember(targetMessageId) { mutableStateOf("")
+    var focusNote by remember(targetMessageId) { mutableStateOf("") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF000000),
