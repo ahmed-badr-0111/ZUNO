@@ -2,7 +2,11 @@ package com.ahmedbadr.myai
 
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
-import com.ahmedbadr.myai.swarm.*
+import com.ahmedbadr.myai.swarm.CustomSquad
+import com.ahmedbadr.myai.swarm.SwarmAgentRole
+import com.ahmedbadr.myai.swarm.SwarmLaneStatus
+import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.SwarmRunTrace
 
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,7 +26,8 @@ internal fun buildEscalationPayload(
     messages: List<MessageEntity>,
     targetMessageId: String,
     recipe: SwarmRecipe,
-    focusNote: String = ""
+    focusNote: String = "",
+    customSquad: CustomSquad? = null
 ): EscalationPayload? {
     val targetIndex = messages.indexOfFirst { it.id == targetMessageId }
     if (targetIndex < 0 || messages[targetIndex].role == "user" ||
@@ -65,6 +70,7 @@ internal fun buildEscalationPayload(
     val targetQuestionPreview = question?.let { singleLine(it, 140) }.orEmpty()
     val targetReplyPreview = singleLine(targetMessage.content, 180)
 
+    val squadLabel = customSquad?.name?.trim()?.ifBlank { null } ?: "Custom Squad"
     val instruction = when (recipe) {
         SwarmRecipe.WAR_ROOM ->
             "Use War Room to verify and stress-test the initial chat reply. Catch errors, blind spots, and calculation flaws, then deliver a verified, corrected final answer in the same language as the user."
@@ -72,6 +78,8 @@ internal fun buildEscalationPayload(
             "Use Deep Analysis to go much deeper than the initial chat reply, uncover missed dimensions, and deliver a comprehensive, structured analysis in the same language as the user."
         SwarmRecipe.BEST_OF_N ->
             "Run Best-of-N with independent contestants solving and verifying the original question. Catch flaws and calculation or logic errors in the initial chat reply. The Final Judge must synthesize or select the strongest verified answer in the same language as the user."
+        SwarmRecipe.CUSTOM_SQUAD ->
+            "Use the $squadLabel custom squad to analyze, verify, and improve the initial chat reply. Each squad member should evaluate the question and reply strictly from their assigned role, and the Final Judge must deliver a verified, well-structured final answer in the same language as the user."
     }
     val engineQuery = buildString {
         append(instruction)
@@ -91,6 +99,7 @@ internal fun buildEscalationPayload(
         SwarmRecipe.WAR_ROOM -> "Verify in War Room"
         SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis escalation"
         SwarmRecipe.BEST_OF_N -> "Best-of-N escalation"
+        SwarmRecipe.CUSTOM_SQUAD -> "Squad ($squadLabel)"
     }
     val persistedUserContent = when {
         focusNote.isNotBlank() -> prefix + ": " + focusNote.trim().take(180)
@@ -142,11 +151,12 @@ internal fun buildSafeMarkdownFileName(
     return baseName + ".md"
 }
 
-internal fun formatSwarmRecipeDisplayLabel(recipe: SwarmRecipe): String =
+internal fun formatSwarmRecipeDisplayLabel(recipe: SwarmRecipe, customSquadName: String? = null): String =
     when (recipe) {
         SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"
         SwarmRecipe.WAR_ROOM -> "War Room"
         SwarmRecipe.BEST_OF_N -> "Best-of-N"
+        SwarmRecipe.CUSTOM_SQUAD -> customSquadName?.trim()?.ifBlank { null }?.let { "Squad · $it" } ?: "Custom Squad"
     }
 
 internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
@@ -159,6 +169,7 @@ internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
         SwarmAgentRole.CRITIC -> "CRITIC"
         SwarmAgentRole.JUDGE -> "JUDGE"
         SwarmAgentRole.CONTESTANT -> "CONTESTANT"
+        SwarmAgentRole.SPECIALIST -> "SPECIALIST"
     }
 
 private fun escapeDetailsCloseTag(text: String): String {
@@ -180,7 +191,7 @@ private fun escapeDetailsCloseTag(text: String): String {
 internal fun formatSwarmTraceDetailsMarkdown(trace: SwarmRunTrace): String = buildString {
     append("<details>\n")
     append("<summary>Agent Swarm Trace — ")
-    append(formatSwarmRecipeDisplayLabel(trace.recipe))
+    append(formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName))
     append(" (")
     append(trace.preset.name.replace('_', ' '))
     append(" · ")
