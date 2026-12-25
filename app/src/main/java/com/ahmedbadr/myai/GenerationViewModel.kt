@@ -22,6 +22,7 @@ import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.gemini.GroundingSource
 import com.ahmedbadr.myai.gemini.GroundingSourceKind
+import com.ahmedbadr.myai.swarm.CustomSquad
 import com.ahmedbadr.myai.swarm.DefaultSwarmRuntimeGateway
 import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
@@ -331,7 +332,8 @@ internal class GenerationViewModel(
         chatSafetySettings: List<ModelSafetySetting>,
         customAgentSafetySettings: List<ModelSafetySetting>,
         onConversationCreated: ((String) -> Unit)? = null,
-        persistedUserContent: String = query
+        persistedUserContent: String = query,
+        customSquad: CustomSquad? = null
     ) {
         val trimmed = query.trim()
         val displayUserText = persistedUserContent.trim().ifBlank { trimmed }
@@ -390,7 +392,8 @@ internal class GenerationViewModel(
                     recentChatTurns = recentChatTurns,
                     chatSystemInstruction = chatSystemInstruction,
                     chatSafetySettings = chatSafetySettings,
-                    customAgentSafetySettings = customAgentSafetySettings
+                    customAgentSafetySettings = customAgentSafetySettings,
+                    customSquad = customSquad
                 )
                 val stateCollector = launch {
                     engine.state.collect { latest ->
