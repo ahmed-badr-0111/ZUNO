@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (85 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (87 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -138,6 +138,7 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
 ### `swarm/` (`com.ahmedbadr.myai.swarm`)
 - `SwarmBlackBoxStore.kt` — Secret-free local trace persistence in filesDir/swarm-traces/ with 250KB capping, messageId promotion, and orphan/stale-temp cleanup.
+- `CustomSquadStore.kt` — Local JSON persistence for user-owned Custom Squads, three built-in starter templates, clone/CRUD operations, and input sanitization without Room migrations.
 - `SwarmExecutionState.kt` — Pure JVM live radar StateFlow models, execution phases, run request/outcome contracts, and partial-findings Markdown formatter.
 - `SwarmModels.kt` — Pure JVM ZunoSwarmEngine domain contracts, configuration, routing descriptors, and secret-free trace models.
 - `SwarmPolicy.kt` — Pure JVM swarm policies for adaptive concurrency, 3-way model/thinking routing, ironclad JSON parsing, fast-exit gap analysis, source deduplication, and trace size capping.
@@ -145,7 +146,8 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `SwarmPromptBuilder.kt` — Pure JVM clean-room prompt builders for Deep Research and War Room recipes plus ModelCapability descriptor mapping.
 - `SwarmRadarAndTraceUi.kt` — AMOLED Live Swarm Radar card (Live Peek, Skip Stuck Lane, Stop), Partial Findings banner, inline Pre-Flight Plan Approval editor, and Inspect Swarm trace viewer sheet.
 - `SwarmSettingsSheet.kt` — Standalone Context-Aware Agent Swarm settings bottom sheet (models, adaptive thinking, presets, quota guardrails, isolated judge style, safety, Review Plan Before Launch toggle, One-Shot, and Pool Health shortcut).
-- `ZunoSwarmEngine.kt` — Unified multi-agent orchestrator with Best-of-N tournament, Pre-Flight Plan Approval pause/resume gate, Fair-Share leasing, Semaphore + stagger parallelism, per-lane cancellation, safety isolation, Smart Fast-Exit, and hybrid streaming Judge.
+- `CustomSquadSheets.kt` — AMOLED My Squads builder and editor sheets for starter templates, custom member roles, temperatures, and execution patterns.
+- `ZunoSwarmEngine.kt` — Unified multi-agent orchestrator with Custom Squad Builder execution (Parallel Specialists + Judge and Lead + Critics + Judge), Best-of-N tournament, Pre-Flight Plan Approval, Fair-Share leasing, per-lane cancellation, safety isolation, Smart Fast-Exit, and hybrid streaming Judge; Custom Squads use zero web tools and require no Room migration.
 
 ### `security/`
 - `ApiKeyVault.kt` — Encrypts and securely stores API keys using Android Keystore.
