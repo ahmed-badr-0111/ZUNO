@@ -732,6 +732,13 @@ internal class ZunoSwarmEngine(
         acceptedCalls.set(0)
         totalTokens.set(0)
         synchronized(groundingLock) { allGroundingSources.clear() }
+        val activeCustomSquad = if (request.config.recipe == SwarmRecipe.CUSTOM_SQUAD) {
+            request.customSquad?.takeIf { it.members.isNotEmpty() }?.let {
+                sanitizeCustomSquad(it, forceUserOwned = !it.isBuiltIn)
+            } ?: builtInCustomSquads().first()
+        } else {
+            null
+        }
         val startedAt = clock()
         updateState {
             SwarmExecutionState(
@@ -742,7 +749,8 @@ internal class ZunoSwarmEngine(
                 query = request.query,
                 phase = SwarmExecutionPhase.PLANNING,
                 statusLabel = "Preparing agents",
-                startedAtMillis = startedAt
+                startedAtMillis = startedAt,
+                customSquadName = activeCustomSquad?.name
             )
         }
         try {
@@ -776,6 +784,14 @@ internal class ZunoSwarmEngine(
                 SwarmRecipe.DEEP_RESEARCH -> computeAutoAngleCount(
                     readyKeysCount, request.config.preset, request.config.maxCallsPerRun
                 )
+                SwarmRecipe.CUSTOM_SQUAD -> activeCustomSquad?.let {
+                    val count = it.members.size.coerceIn(MIN_CUSTOM_SQUAD_MEMBERS, MAX_CUSTOM_SQUAD_MEMBERS)
+                    if (it.pattern == CustomSquadPattern.LEAD_AND_CRITICS) {
+                        (count - 1).coerceAtLeast(1)
+                    } else {
+                        count
+                    }
+                } ?: MIN_CUSTOM_SQUAD_MEMBERS
             }
             var concurrency = computeAdaptiveConcurrency(
                 readyKeysCount, plannedLaneCount, request.config.manualConcurrencyCap
@@ -796,6 +812,8 @@ internal class ZunoSwarmEngine(
             val contestantOutputs = mutableListOf<Pair<String, String>>()
             val verifierOutputs = mutableListOf<Pair<String, String>>()
             var architectOutput = ""
+            var customSquadLeadOutput: Pair<String, String>? = null
+            val customSquadMemberOutputs = mutableListOf<Pair<String, String>>()
 
             when (request.config.recipe) {
                 SwarmRecipe.DEEP_RESEARCH -> {
@@ -994,6 +1012,139 @@ internal class ZunoSwarmEngine(
                     }
                     partialSynthesis = criticResults.any { it.status != SwarmLaneStatus.COMPLETED }
                 }
+
+                SwarmRecipe.CUSTOM_SQUAD -> {
+                    val squad = activeCustomSquad ?: builtInCustomSquads().first()
+                    val members = squad.members.take(MAX_CUSTOM_SQUAD_MEMBERS)
+                    when (squad.pattern) {
+                        CustomSquadPattern.PARALLEL_SPECIALISTS -> {
+                            updateState {
+                                it.copy(
+                                    phase = SwarmExecutionPhase.SOLVING,
+                                    statusLabel = "Running ${squad.name} (${members.size} specialists)"
+                                )
+                            }
+                            val tasks = members.mapIndexed { index, member ->
+                                SwarmSubTask(
+                                    id = "squad-specialist-${index + 1}-${member.id}",
+                                    title = member.name,
+                                    prompt = buildCustomSquadSpecialistPrompt(
+                                        request.query, contextBrief, squad, member, index + 1, members.size
+                                    )
+                                )
+                            }
+                            val temperaturesByTaskId = members.mapIndexed { index, member ->
+                                "squad-specialist-${index + 1}-${member.id}" to member.temperature
+                            }.toMap()
+                            val results = runLaneWave(
+                                request,
+                                tasks,
+                                minOf(concurrency, tasks.size),
+                                waveIndex = 1,
+                                role = SwarmAgentRole.SPECIALIST,
+                                model = workerModel,
+                                wantJson = false,
+                                featureFlags = { ChatFeatureFlags() },
+                                temperatureOverride = { task -> temperaturesByTaskId[task.id] },
+                                effectiveSafetySettings = effectiveSafetySettings,
+                                chatSystemInstruction = request.chatSystemInstruction
+                            )
+                            customSquadMemberOutputs += results
+                                .filter { it.status == SwarmLaneStatus.COMPLETED }
+                                .mapNotNull { result ->
+                                    val title = tasks.firstOrNull { it.id == result.laneId }?.title ?: result.laneId
+                                    result.text.takeIf { it.isNotBlank() }?.let { title to it }
+                                }
+                            results.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                                failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                            }
+                            partialSynthesis = results.any { it.status != SwarmLaneStatus.COMPLETED }
+                        }
+
+                        CustomSquadPattern.LEAD_AND_CRITICS -> {
+                            val lead = members.first()
+                            val critics = members.drop(1)
+                            updateState {
+                                it.copy(
+                                    phase = SwarmExecutionPhase.ARCHITECTING,
+                                    statusLabel = "${squad.name}: ${lead.name}"
+                                )
+                            }
+                            val leadResult = runPooledWorkerLane(
+                                request,
+                                laneId = "squad-lead",
+                                waveIndex = 1,
+                                role = SwarmAgentRole.ARCHITECT,
+                                title = lead.name,
+                                model = workerModel,
+                                prompt = buildCustomSquadLeadPrompt(request.query, contextBrief, squad, lead),
+                                wantJson = false,
+                                featureFlags = ChatFeatureFlags(),
+                                effectiveSafetySettings = effectiveSafetySettings,
+                                chatSystemInstruction = request.chatSystemInstruction,
+                                temperatureOverride = lead.temperature
+                            )
+                            if (leadResult.status == SwarmLaneStatus.COMPLETED && leadResult.text.isNotBlank()) {
+                                customSquadLeadOutput = lead.name to leadResult.text
+                            } else {
+                                failedNotes += "squad-lead: ${currentLane("squad-lead")?.errorNote ?: leadResult.status.name}"
+                                partialSynthesis = true
+                            }
+
+                            if (critics.isNotEmpty()) {
+                                updateState {
+                                    it.copy(
+                                        phase = SwarmExecutionPhase.CRITIQUING,
+                                        statusLabel = "${squad.name}: ${critics.size} reviewers"
+                                    )
+                                }
+                                val leadDraftForCritics = leadResult.text.ifBlank {
+                                    "(Lead did not return a draft; address the user's question directly from your role.)"
+                                }
+                                val criticTasks = critics.mapIndexed { index, critic ->
+                                    SwarmSubTask(
+                                        id = "squad-critic-${index + 1}-${critic.id}",
+                                        title = critic.name,
+                                        prompt = buildCustomSquadCriticPrompt(
+                                            request.query, contextBrief, squad, lead.name, leadDraftForCritics, critic
+                                        )
+                                    )
+                                }
+                                val temperaturesByTaskId = critics.mapIndexed { index, critic ->
+                                    "squad-critic-${index + 1}-${critic.id}" to critic.temperature
+                                }.toMap()
+                                val criticResults = runLaneWave(
+                                    request,
+                                    criticTasks,
+                                    minOf(concurrency, criticTasks.size),
+                                    waveIndex = 2,
+                                    role = SwarmAgentRole.CRITIC,
+                                    model = workerModel,
+                                    wantJson = false,
+                                    featureFlags = { ChatFeatureFlags() },
+                                    temperatureOverride = { task -> temperaturesByTaskId[task.id] },
+                                    effectiveSafetySettings = effectiveSafetySettings,
+                                    chatSystemInstruction = request.chatSystemInstruction
+                                )
+                                customSquadMemberOutputs += criticResults
+                                    .filter { it.status == SwarmLaneStatus.COMPLETED }
+                                    .mapNotNull { result ->
+                                        val title = criticTasks.firstOrNull { it.id == result.laneId }?.title ?: result.laneId
+                                        result.text.takeIf { it.isNotBlank() }?.let { title to it }
+                                    }
+                                criticResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                                    failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                                }
+                                if (criticResults.any { it.status != SwarmLaneStatus.COMPLETED }) {
+                                    partialSynthesis = true
+                                }
+                            }
+                        }
+                    }
+                    if (customSquadLeadOutput == null && customSquadMemberOutputs.isEmpty()) {
+                        throw IllegalStateException("No Custom Squad member completed successfully; there are no findings to judge.")
+                    }
+                }
             }
 
             updateState {
@@ -1019,6 +1170,14 @@ internal class ZunoSwarmEngine(
                 SwarmRecipe.BEST_OF_N -> buildBestOfNJudgePrompt(
                     request.query, contextBrief, contestantOutputs, failedLaneNotes.distinct()
                 )
+                SwarmRecipe.CUSTOM_SQUAD -> buildCustomSquadJudgePrompt(
+                    request.query,
+                    contextBrief,
+                    activeCustomSquad ?: builtInCustomSquads().first(),
+                    customSquadLeadOutput,
+                    customSquadMemberOutputs,
+                    failedLaneNotes.distinct()
+                )
             }
             val (finalText, judgeGrounding) = runPooledStreamingJudge(
                 request = request,
@@ -1028,6 +1187,9 @@ internal class ZunoSwarmEngine(
                     SwarmRecipe.BEST_OF_N -> 2
                     SwarmRecipe.WAR_ROOM -> 3
                     SwarmRecipe.DEEP_RESEARCH -> 5
+                    SwarmRecipe.CUSTOM_SQUAD -> if (
+                        activeCustomSquad?.pattern == CustomSquadPattern.LEAD_AND_CRITICS
+                    ) 3 else 2
                 },
                 effectiveSafetySettings = effectiveSafetySettings,
                 onJudgeTextChunk = onJudgeTextChunk
@@ -1049,7 +1211,8 @@ internal class ZunoSwarmEngine(
                 totalCalls = acceptedCalls.get(),
                 totalTokens = totalTokens.get(),
                 lanes = _state.value.lanes,
-                verifiedSources = finalSources
+                verifiedSources = finalSources,
+                customSquadName = activeCustomSquad?.name
             )
             val groundingMetadata = finalSources.takeIf { it.isNotEmpty() }?.let { sources ->
                 GeminiGroundingMetadata(
