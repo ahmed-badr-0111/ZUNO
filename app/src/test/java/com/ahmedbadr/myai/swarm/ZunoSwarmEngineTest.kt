@@ -406,7 +406,7 @@ class ZunoSwarmEngineTest {
                 call.prompt.contains("Architecture") || call.prompt.contains("Performance") || call.prompt.contains("Security")
             }
             assertEquals(3, specialistCalls.size)
-            assertEquals(listOf(0.20, 0.45, 0.75), specialistCalls.map { it.settings.temperature }.sorted())
+            assertEquals(listOf(0.20, 0.45, 0.75), specialistCalls.map { requireNotNull(it.settings.temperature) }.sorted())
             val judgePrompt = gateway.streamCalls.single().prompt
             assertTrue(judgePrompt.contains("Architecture"))
             assertTrue(judgePrompt.contains("Performance"))
@@ -415,7 +415,7 @@ class ZunoSwarmEngineTest {
             assertTrue(judgePrompt.contains("Prioritize actionable risks and give exact fixes."))
             assertEquals(SwarmRecipe.CUSTOM_SQUAD, outcome.trace.recipe)
             assertEquals(squad.name, outcome.trace.customSquadName)
-            assertEquals(squad.name, store.loadTraceForMessage("conv", "run-1")?.customSquadName)
+            assertEquals(squad.name, store.loadTracesForConversation("conv").single().customSquadName)
             assertWebToolsDisabled(gateway)
         } finally {
             directory.deleteRecursively()
