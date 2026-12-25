@@ -262,7 +262,7 @@ internal fun formatMessageToMarkdown(
     }
     append("- Mode: ")
     append(if (trace != null) {
-        "Agent · " + formatSwarmRecipeDisplayLabel(trace.recipe)
+        "Agent · " + formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName)
     } else {
         "Chat"
     })
