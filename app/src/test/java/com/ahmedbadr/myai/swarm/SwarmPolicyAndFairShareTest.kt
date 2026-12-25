@@ -296,4 +296,48 @@ internal class SwarmPolicyAndFairShareTest {
         assertEquals(4, tournamentContestantProfiles(9).size)
     }
 
+
+    @Test
+    fun customSquadPreflightEstimatesParallelAndLeadCriticWavesAndHonorsCaps() {
+        val parallel = CustomSquad(
+            id = "parallel", name = "Parallel", pattern = CustomSquadPattern.PARALLEL_SPECIALISTS,
+            members = (1..3).map { CustomSquadMember("p-$it", "Specialist $it", "Review") }
+        )
+        val parallelEstimate = estimatePreFlightSwarm(
+            SwarmRecipe.CUSTOM_SQUAD, 12, SwarmPreset.BALANCED, null, 12, parallel
+        )
+        assertEquals(3, parallelEstimate.plannedAngles)
+        assertEquals(3, parallelEstimate.maxParallelLanes)
+        assertEquals(4, parallelEstimate.estimatedCalls)
+
+        val leadAndCritics = parallel.copy(
+            id = "lead-critics", pattern = CustomSquadPattern.LEAD_AND_CRITICS,
+            members = (1..4).map { CustomSquadMember("l-$it", "Member $it", "Review") }
+        )
+        val leadEstimate = estimatePreFlightSwarm(
+            SwarmRecipe.CUSTOM_SQUAD, 12, SwarmPreset.BALANCED, null, 12, leadAndCritics
+        )
+        assertEquals(4, leadEstimate.plannedAngles)
+        assertEquals(3, leadEstimate.maxParallelLanes)
+        assertEquals(5, leadEstimate.estimatedCalls)
+
+        val capped = estimatePreFlightSwarm(
+            SwarmRecipe.CUSTOM_SQUAD, 12, SwarmPreset.BALANCED, 2, 3, leadAndCritics
+        )
+        assertEquals(2, capped.maxParallelLanes)
+        assertEquals(3, capped.estimatedCalls)
+        assertEquals(
+            estimatePreFlightSwarm(SwarmRecipe.CUSTOM_SQUAD, 12, SwarmPreset.BALANCED, null, 12, null),
+            estimatePreFlightSwarm(
+                SwarmRecipe.CUSTOM_SQUAD, 12, SwarmPreset.BALANCED, null, 12, builtInCustomSquads().first()
+            )
+        )
+    }
+
+    @Test
+    fun specialistRoleUsesBalancedSquadTemperatureAndOutputBudget() {
+        assertEquals(SQUAD_TEMP_BALANCED, workerTemperatureForRole(SwarmAgentRole.SPECIALIST), 0.0)
+        assertEquals(1_800, workerMaxOutputTokensForRole(SwarmAgentRole.SPECIALIST, 8_192))
+    }
+
 }
