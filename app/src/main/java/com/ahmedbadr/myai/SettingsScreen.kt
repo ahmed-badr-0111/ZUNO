@@ -16,7 +16,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -274,7 +272,6 @@ internal fun SettingsScreen(
                     enabled = !isBusy,
                     icon = Icons.Rounded.Add
                 )
-                }
             }
             if (selectedAccountId != null) {
                 OutlinedButton(
