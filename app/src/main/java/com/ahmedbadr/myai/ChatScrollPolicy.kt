@@ -8,15 +8,28 @@ package com.ahmedbadr.myai
  */
 internal fun shouldShowWelcomeEmptyState(
     messageCount: Int,
-    selectedConversationId: String?,
+    selectedConversationId: String? = null,
     streamingText: String,
-    isSending: Boolean
+    isSending: Boolean,
+    isSwarmRunning: Boolean = false
 ): Boolean {
     return messageCount == 0 &&
-        selectedConversationId == null &&
         streamingText.isEmpty() &&
-        !isSending
+        !isSending &&
+        !isSwarmRunning
 }
+
+internal fun shouldShowTopBarNewChatAction(
+    messageCount: Int,
+    streamingText: String = "",
+    isSending: Boolean = false,
+    isSwarmRunning: Boolean = false
+): Boolean = !shouldShowWelcomeEmptyState(
+    messageCount = messageCount,
+    streamingText = streamingText,
+    isSending = isSending,
+    isSwarmRunning = isSwarmRunning
+)
 
 /** Returns the total number of items represented by the chat LazyColumn. */
 internal fun chatTotalLazyItemCount(
@@ -90,6 +103,7 @@ internal enum class ComposerPrimaryActionMode {
     STOP,
     SEND,
     JUMP_TO_BOTTOM,
+    MIC,
     DISABLED
 }
 
@@ -102,18 +116,17 @@ internal fun resolveComposerPrimaryActionMode(
     isSwarmRunning: Boolean,
     isEditing: Boolean,
     hasDraftText: Boolean,
-    hasStagedAttachments: Boolean
+    hasStagedAttachments: Boolean,
+    canStartMic: Boolean = false
 ): ComposerPrimaryActionMode {
     return when {
         isStopActionActive -> ComposerPrimaryActionMode.STOP
         canSubmit -> ComposerPrimaryActionMode.SEND
-        showJumpToBottom &&
-            !showWelcome &&
-            !isSending &&
-            !isSwarmRunning &&
-            !isEditing &&
-            !hasDraftText &&
-            !hasStagedAttachments -> ComposerPrimaryActionMode.JUMP_TO_BOTTOM
+        showJumpToBottom && !showWelcome && !isSending && !isSwarmRunning &&
+            !isEditing && !hasDraftText && !hasStagedAttachments ->
+            ComposerPrimaryActionMode.JUMP_TO_BOTTOM
+        canStartMic && !isSending && !isSwarmRunning && !isEditing &&
+            !hasDraftText && !hasStagedAttachments -> ComposerPrimaryActionMode.MIC
         else -> ComposerPrimaryActionMode.DISABLED
     }
 }

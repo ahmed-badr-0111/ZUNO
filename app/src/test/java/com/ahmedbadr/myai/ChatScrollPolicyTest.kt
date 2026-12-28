@@ -7,13 +7,25 @@ import org.junit.Test
 
 class ChatScrollPolicyTest {
     @Test
-    fun welcomeEmptyStateIsShownOnlyForAnIdleBlankUnselectedChat() {
+    fun welcomeEmptyStateIsShownForAnyIdleEmptyChatIncludingSelectedConversation() {
         assertTrue(shouldShowWelcomeEmptyState(0, null, "", isSending = false))
-
+        assertTrue(shouldShowWelcomeEmptyState(0, "conversation-1", "", isSending = false))
         assertFalse(shouldShowWelcomeEmptyState(0, null, "", isSending = true))
         assertFalse(shouldShowWelcomeEmptyState(0, null, "First token", isSending = false))
         assertFalse(shouldShowWelcomeEmptyState(1, null, "", isSending = false))
-        assertFalse(shouldShowWelcomeEmptyState(0, "conversation-1", "", isSending = false))
+        assertFalse(shouldShowWelcomeEmptyState(0, null, "", isSending = false, isSwarmRunning = true))
+        assertFalse(shouldShowWelcomeEmptyState(1, null, "", isSending = false, isSwarmRunning = true))
+        assertFalse(shouldShowWelcomeEmptyState(0, null, "First token", isSending = false, isSwarmRunning = true))
+    }
+
+    @Test
+    fun topBarNewChatActionAppearsOnlyWhenChatHasActivityOrSwarmIsRunning() {
+        assertFalse(shouldShowTopBarNewChatAction(messageCount = 0, streamingText = "", isSending = false))
+        assertFalse(shouldShowTopBarNewChatAction(messageCount = 0, streamingText = "", isSending = false, isSwarmRunning = false))
+        assertTrue(shouldShowTopBarNewChatAction(messageCount = 1))
+        assertTrue(shouldShowTopBarNewChatAction(messageCount = 0, streamingText = "token"))
+        assertTrue(shouldShowTopBarNewChatAction(messageCount = 0, isSending = true))
+        assertTrue(shouldShowTopBarNewChatAction(messageCount = 0, isSwarmRunning = true))
     }
 
     @Test
@@ -284,4 +296,37 @@ class ChatScrollPolicyTest {
             assertEquals(ComposerPrimaryActionMode.DISABLED, mode)
         }
     }
+
+    @Test
+    fun composerPrimaryActionMicAppearsOnWelcomeAndAtChatBottomWhenAllowed() {
+        assertEquals(ComposerPrimaryActionMode.MIC, resolveComposerPrimaryActionMode(
+            false, false, false, true, false, false, false, false, false, canStartMic = true
+        ))
+        assertEquals(ComposerPrimaryActionMode.MIC, resolveComposerPrimaryActionMode(
+            false, false, false, false, false, false, false, false, false, canStartMic = true
+        ))
+    }
+
+    @Test
+    fun composerPrimaryActionMicIsDisabledWhenUnavailableOrEditing() {
+        val blocked = listOf(
+            resolveComposerPrimaryActionMode(false, false, false, true, false, false, false, false, false, canStartMic = false),
+            resolveComposerPrimaryActionMode(false, false, false, false, false, false, false, false, false, canStartMic = false),
+            resolveComposerPrimaryActionMode(false, false, false, false, false, false, true, false, false, canStartMic = true)
+        )
+        blocked.forEach { assertEquals(ComposerPrimaryActionMode.DISABLED, it) }
+    }
+
+    @Test
+    fun composerPrimaryActionPriorityIsStopThenSendThenJumpThenMic() {
+        assertEquals(ComposerPrimaryActionMode.STOP,
+            resolveComposerPrimaryActionMode(true, true, true, false, true, true, true, true, true, canStartMic = true))
+        assertEquals(ComposerPrimaryActionMode.SEND,
+            resolveComposerPrimaryActionMode(false, true, true, false, false, false, false, true, false, canStartMic = true))
+        assertEquals(ComposerPrimaryActionMode.JUMP_TO_BOTTOM,
+            resolveComposerPrimaryActionMode(false, false, true, false, false, false, false, false, false, canStartMic = true))
+        assertEquals(ComposerPrimaryActionMode.MIC,
+            resolveComposerPrimaryActionMode(false, false, false, false, false, false, false, false, false, canStartMic = true))
+    }
+
 }

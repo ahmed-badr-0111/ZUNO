@@ -332,7 +332,7 @@ internal fun LiveTranscriptionPanel(
     canReconnect: Boolean = false,
     onReconnect: () -> Unit = {}
 ) {
-    if (hasLiveSession || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
+    if (hasLiveSession || isLiveConnecting || liveTranscript.isNotBlank() || liveTranscriptionError != null || liveTranscriptionDiagnostic != null) {
         ZunoPanelCard(highlighted = hasLiveSession) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val statusColor = when {
@@ -419,7 +419,7 @@ internal fun LiveVoicePanel(
     canReconnect: Boolean = false,
     onReconnect: () -> Unit = {}
 ) {
-    if (hasLiveVoiceSession || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
+    if (hasLiveVoiceSession || isLiveVoiceConnecting || liveVoiceInputText.isNotBlank() || liveVoiceAssistantText.isNotBlank() || liveVoiceError != null) {
         ZunoPanelCard(highlighted = hasLiveVoiceSession) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val statusColor = when {

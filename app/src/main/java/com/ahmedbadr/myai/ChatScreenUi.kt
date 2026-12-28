@@ -1,5 +1,22 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.unit.DpOffset
+import com.ahmedbadr.myai.gemini.VoiceStatus
+
 import androidx.compose.material.icons.rounded.ArrowDownward
 
 import androidx.compose.ui.graphics.graphicsLayer
@@ -168,7 +185,7 @@ internal fun ChatTopBar(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -403,23 +420,169 @@ internal fun InterruptedResponseCard(enabled: Boolean, onRetry: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ChatWelcomeEmptyState(modifier: Modifier = Modifier) {
+internal fun ChatWelcomeEmptyState(
+    modifier: Modifier = Modifier,
+    isLiveVoiceActive: Boolean = false,
+    liveVoiceStatus: VoiceStatus = VoiceStatus.STOPPED,
+    canStartLiveVoice: Boolean = false,
+    canUseAudioToText: Boolean = false,
+    supportsUrlContext: Boolean = false,
+    canAddImage: Boolean = false,
+    onStartLiveVoice: () -> Unit = {},
+    onAudioToText: () -> Unit = {},
+    onAnalyzeUrl: () -> Unit = {},
+    onAddImage: () -> Unit = {}
+) {
+    val robotSize by animateDpAsState(
+        targetValue = if (isLiveVoiceActive) 236.dp else 210.dp,
+        label = "welcomeRobotSize"
+    )
+    val auraAlpha by animateFloatAsState(
+        targetValue = if (!isLiveVoiceActive) 0f else when (liveVoiceStatus) {
+            VoiceStatus.CONNECTING -> 0.62f
+            VoiceStatus.LISTENING -> 0.46f
+            VoiceStatus.SPEAKING -> 0.78f
+            VoiceStatus.MUTED -> 0.24f
+            VoiceStatus.STOPPING, VoiceStatus.STOPPED -> 0f
+        },
+        label = "liveVoiceAuraAlpha"
+    )
+    val auraColor = when (liveVoiceStatus) {
+        VoiceStatus.CONNECTING, VoiceStatus.LISTENING -> Color(0xFF2F9BFF)
+        VoiceStatus.SPEAKING -> Color(0xFF4D83FF)
+        VoiceStatus.MUTED -> MaterialTheme.colorScheme.error
+        VoiceStatus.STOPPING, VoiceStatus.STOPPED -> MaterialTheme.colorScheme.primary
+    }
+    val outerAuraColor = if (liveVoiceStatus == VoiceStatus.SPEAKING) Color(0xFF2F9BFF) else auraColor
+    val pulseStart = when (liveVoiceStatus) {
+        VoiceStatus.CONNECTING, VoiceStatus.SPEAKING -> 0.94f
+        VoiceStatus.LISTENING -> 0.98f
+        VoiceStatus.MUTED, VoiceStatus.STOPPING, VoiceStatus.STOPPED -> 1f
+    }
+    val pulseEnd = when (liveVoiceStatus) {
+        VoiceStatus.CONNECTING, VoiceStatus.SPEAKING -> 1.06f
+        VoiceStatus.LISTENING -> 1.02f
+        VoiceStatus.MUTED, VoiceStatus.STOPPING, VoiceStatus.STOPPED -> 1f
+    }
+    val pulseDuration = if (liveVoiceStatus == VoiceStatus.SPEAKING) 560 else 1_800
+    val auraTransition = rememberInfiniteTransition(label = "liveVoiceAura")
+    val auraPulse by auraTransition.animateFloat(
+        initialValue = pulseStart,
+        targetValue = pulseEnd,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDuration),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liveVoiceAuraPulse"
+    )
+    val statusCaption = when (liveVoiceStatus) {
+        VoiceStatus.CONNECTING -> "Connecting live voice..."
+        VoiceStatus.LISTENING -> "Listening..."
+        VoiceStatus.SPEAKING -> "ZUNO is speaking..."
+        VoiceStatus.MUTED -> "Microphone muted"
+        VoiceStatus.STOPPING -> "Ending session..."
+        VoiceStatus.STOPPED -> "Live voice ended"
+    }
+    val hasQuickStarts = canStartLiveVoice || canUseAudioToText || supportsUrlContext || canAddImage
+
     Column(
         modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.zuno_robot),
-            contentDescription = "ZUNO AI assistant",
-            modifier = Modifier.size(210.dp),
-            contentScale = ContentScale.Fit
-        )
+        if (isLiveVoiceActive) {
+            Box(
+                modifier = Modifier.size(260.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.size(252.dp).graphicsLayer {
+                        scaleX = auraPulse
+                        scaleY = auraPulse
+                        alpha = auraAlpha
+                    },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.5.dp, outerAuraColor.copy(alpha = if (liveVoiceStatus == VoiceStatus.MUTED) 0.45f else 0.72f))
+                ) {}
+                Surface(
+                    modifier = Modifier.size(220.dp).graphicsLayer {
+                        scaleX = auraPulse
+                        scaleY = auraPulse
+                        alpha = auraAlpha * 0.72f
+                    },
+                    shape = CircleShape,
+                    color = auraColor.copy(alpha = 0.045f),
+                    border = BorderStroke(
+                        2.dp,
+                        (if (liveVoiceStatus == VoiceStatus.MUTED) MaterialTheme.colorScheme.error else auraColor)
+                            .copy(alpha = if (liveVoiceStatus == VoiceStatus.MUTED) 0.22f else 0.42f)
+                    )
+                ) {}
+                Image(
+                    painter = painterResource(id = R.drawable.zuno_robot),
+                    contentDescription = "ZUNO AI assistant",
+                    modifier = Modifier.size(robotSize),
+                    contentScale = ContentScale.Fit
+                )
+            }
+        } else {
+            Image(
+                painter = painterResource(id = R.drawable.zuno_robot),
+                contentDescription = "ZUNO AI assistant",
+                modifier = Modifier.size(robotSize),
+                contentScale = ContentScale.Fit
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Text("Welcome to ZUNO", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(6.dp))
         Text("How can I help you today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f))
+        if (isLiveVoiceActive) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                statusCaption,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (liveVoiceStatus == VoiceStatus.MUTED) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+            )
+        } else if (hasQuickStarts) {
+            Spacer(Modifier.height(14.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (canStartLiveVoice) WelcomeQuickStartChip("Start live voice", Icons.Rounded.Mic, onStartLiveVoice)
+                if (canUseAudioToText) WelcomeQuickStartChip("Summarize audio", Icons.Rounded.GraphicEq, onAudioToText)
+                if (supportsUrlContext) WelcomeQuickStartChip("Analyze a URL", Icons.Rounded.Link, onAnalyzeUrl)
+                if (canAddImage) WelcomeQuickStartChip("Analyze an image", Icons.Rounded.Image, onAddImage)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeQuickStartChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.clip(ZunoDesignTokens.PillShape).clickable(onClick = onClick),
+        shape = ZunoDesignTokens.PillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f))
+        }
     }
 }
 
@@ -559,7 +722,8 @@ internal fun ChatComposer(
     showJumpToBottom: Boolean = false,
     showWelcome: Boolean = false,
     hasStagedAttachments: Boolean = false,
-    onJumpToBottom: () -> Unit = {}
+    onJumpToBottom: () -> Unit = {},
+    hasSelectedAudio: Boolean = false
 ) {
     val inAgentWorld = swarmUiState?.world == WorkspaceWorld.AGENT
     if (swarmUiState != null) {
@@ -682,7 +846,7 @@ internal fun ChatComposer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(42.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                 ) {
@@ -730,12 +894,14 @@ internal fun ChatComposer(
                     ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.tertiary
                     ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
                         MaterialTheme.colorScheme.tertiary.copy(alpha = 0.20f)
+                    ComposerPrimaryActionMode.MIC -> MaterialTheme.colorScheme.surfaceContainerHighest
                     ComposerPrimaryActionMode.DISABLED -> MaterialTheme.colorScheme.surfaceContainerHighest
                 }
                 val agentContentColor = when (agentActionMode) {
                     ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.onError
                     ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.onTertiary
                     ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> MaterialTheme.colorScheme.tertiary
+                    ComposerPrimaryActionMode.MIC -> MaterialTheme.colorScheme.primary
                     ComposerPrimaryActionMode.DISABLED ->
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                 }
@@ -747,7 +913,7 @@ internal fun ChatComposer(
                     ComposerPrimaryActionMode.STOP, ComposerPrimaryActionMode.SEND ->
                         swarmUiState.onLaunchOrStopSwarm
                     ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> onJumpToBottom
-                    ComposerPrimaryActionMode.DISABLED -> ({})
+                    ComposerPrimaryActionMode.MIC, ComposerPrimaryActionMode.DISABLED -> ({})
                 }
                 Surface(
                     modifier = Modifier.size(42.dp),
@@ -766,8 +932,8 @@ internal fun ChatComposer(
                                 ComposerPrimaryActionMode.STOP -> Icons.Rounded.Stop to "Stop Swarm"
                                 ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
                                     Icons.Rounded.ArrowDownward to "Jump to latest message"
-                                ComposerPrimaryActionMode.SEND, ComposerPrimaryActionMode.DISABLED ->
-                                    Icons.Rounded.AutoAwesome to "Launch Swarm"
+                                ComposerPrimaryActionMode.SEND, ComposerPrimaryActionMode.MIC,
+                                ComposerPrimaryActionMode.DISABLED -> Icons.Rounded.AutoAwesome to "Launch Swarm"
                             }
                             Icon(
                                 imageVector = imageVector,
@@ -790,7 +956,8 @@ internal fun ChatComposer(
         isSwarmRunning = swarmUiState?.isSwarmRunning == true,
         isEditing = isEditing,
         hasDraftText = draft.isNotBlank(),
-        hasStagedAttachments = hasStagedAttachments
+        hasStagedAttachments = hasStagedAttachments,
+        canStartMic = canStartLiveVoice && !hasSelectedAudio
     )
     val chatArrowRotation by animateFloatAsState(
         targetValue = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM) 180f else 0f,
@@ -897,7 +1064,7 @@ internal fun ChatComposer(
         ) {
             Box {
                 Surface(
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(42.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (canOpenTools) 1f else 0.45f)
                 ) {
@@ -907,7 +1074,8 @@ internal fun ChatComposer(
                 }
                 ZunoElevatedDropdownMenu(
                     expanded = toolsExpanded,
-                    onDismissRequest = { onToolsExpandedChange(false) }
+                    onDismissRequest = { onToolsExpandedChange(false) },
+                    offset = DpOffset(0.dp, (-12).dp)
                 ) {
                     DropdownMenuItem(
                         text = { Text("Live transcription") },
@@ -1008,24 +1176,31 @@ internal fun ChatComposer(
             }
             val sendColor = when (chatActionMode) {
                 ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.error
-                ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.primary
+                ComposerPrimaryActionMode.SEND -> ZunoDesignTokens.CtaPrimaryContainer
                 ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                ComposerPrimaryActionMode.MIC -> MaterialTheme.colorScheme.surfaceContainerHighest
                 ComposerPrimaryActionMode.DISABLED -> MaterialTheme.colorScheme.surfaceContainerHighest
             }
             val sendContentColor = when (chatActionMode) {
                 ComposerPrimaryActionMode.STOP -> Color.White
-                ComposerPrimaryActionMode.SEND -> MaterialTheme.colorScheme.onPrimary
+                ComposerPrimaryActionMode.SEND -> ZunoDesignTokens.CtaPrimaryContent
                 ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> MaterialTheme.colorScheme.primary
+                ComposerPrimaryActionMode.MIC -> MaterialTheme.colorScheme.primary
                 ComposerPrimaryActionMode.DISABLED ->
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
             }
-            val sendBorder = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-            } else null
+            val sendBorder = when (chatActionMode) {
+                ComposerPrimaryActionMode.MIC ->
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ComposerPrimaryActionMode.JUMP_TO_BOTTOM ->
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                else -> null
+            }
             val sendEnabled = chatActionMode != ComposerPrimaryActionMode.DISABLED
             val sendClick = when (chatActionMode) {
                 ComposerPrimaryActionMode.STOP, ComposerPrimaryActionMode.SEND -> onSendOrStop
+                ComposerPrimaryActionMode.MIC -> onLiveVoice
                 ComposerPrimaryActionMode.JUMP_TO_BOTTOM -> onJumpToBottom
                 ComposerPrimaryActionMode.DISABLED -> ({})
             }
@@ -1041,23 +1216,41 @@ internal fun ChatComposer(
                     enabled = sendEnabled,
                     onClick = sendClick
                 ) {
-                    if (chatActionMode == ComposerPrimaryActionMode.STOP) {
-                        Icon(
-                            Icons.Rounded.Stop,
-                            contentDescription = "Stop response",
-                            modifier = Modifier.size(20.dp),
-                            tint = sendContentColor
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.ArrowUpward,
-                            contentDescription = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM)
-                                "Jump to latest message" else "Send message",
-                            modifier = Modifier.size(20.dp).graphicsLayer {
-                                rotationZ = chatArrowRotation
-                            },
-                            tint = sendContentColor
-                        )
+                    AnimatedContent(
+                        targetState = when (chatActionMode) {
+                            ComposerPrimaryActionMode.STOP -> "stop"
+                            ComposerPrimaryActionMode.MIC -> "mic"
+                            else -> "arrow"
+                        },
+                        transitionSpec = {
+                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.82f, animationSpec = tween(150))) togetherWith
+                                (fadeOut(tween(120)) + scaleOut(targetScale = 0.82f, animationSpec = tween(120)))
+                        },
+                        label = "chatPrimaryIcon"
+                    ) { iconMode ->
+                        when (iconMode) {
+                            "stop" -> Icon(
+                                Icons.Rounded.Stop,
+                                contentDescription = "Stop response",
+                                modifier = Modifier.size(20.dp),
+                                tint = sendContentColor
+                            )
+                            "mic" -> Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Start live voice",
+                                modifier = Modifier.size(20.dp),
+                                tint = sendContentColor
+                            )
+                            else -> Icon(
+                                Icons.Rounded.ArrowUpward,
+                                contentDescription = if (chatActionMode == ComposerPrimaryActionMode.JUMP_TO_BOTTOM)
+                                    "Jump to latest message" else "Send message",
+                                modifier = Modifier.size(20.dp).graphicsLayer {
+                                    rotationZ = chatArrowRotation
+                                },
+                                tint = sendContentColor
+                            )
+                        }
                     }
                 }
             }

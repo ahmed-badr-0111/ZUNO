@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -30,12 +32,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -43,6 +55,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.ahmedbadr.myai.ui.components.ZunoDestructiveButton
 import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
+import kotlinx.coroutines.delay
 import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
 
 @Composable
@@ -215,21 +228,59 @@ internal fun RenameConversationDialog(
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(0, value.length)))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(value) {
+        if (value != textFieldValue.text) {
+            textFieldValue = TextFieldValue(value, selection = TextRange(value.length))
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(80)
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Rename conversation",
         icon = Icons.Rounded.Edit,
         text = {
             OutlinedTextField(
-                value = value,
-                onValueChange = { onValueChange(it.take(500)) },
+                value = textFieldValue,
+                onValueChange = { updated ->
+                    val clamped = if (updated.text.length <= 500) updated else updated.copy(
+                        text = updated.text.take(500),
+                        selection = TextRange(
+                            minOf(updated.selection.start, 500),
+                            minOf(updated.selection.end, 500)
+                        )
+                    )
+                    textFieldValue = clamped
+                    onValueChange(clamped.text)
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 label = { Text("Conversation name") },
+                trailingIcon = if (textFieldValue.text.isNotEmpty()) {
+                    {
+                        IconButton(onClick = {
+                            textFieldValue = TextFieldValue("")
+                            onValueChange("")
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear name", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                } else null,
                 colors = zunoOutlinedTextFieldColors()
             )
         },
-        confirmButton = { ZunoDialogPrimaryButton("Save", onClick = onSave) },
+        confirmButton = { ZunoDialogPrimaryButton("Save", enabled = value.isNotBlank(), onClick = onSave) },
         dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
     )
 }

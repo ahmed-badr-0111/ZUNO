@@ -1,5 +1,6 @@
 package com.ahmedbadr.myai
 
+
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
@@ -174,6 +175,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
+
+private const val DEFAULT_AUDIO_INSTRUCTION = "Summarize this recording and list its key points."
 
 private data class PendingMarkdownExport(
     val fileName: String,
@@ -462,7 +465,7 @@ fun MyAiApp(
     var transcriptionResult by remember { mutableStateOf<String?>(null) }
     var transcriptionFileName by remember { mutableStateOf<String?>(null) }
     var transcriptionError by remember { mutableStateOf<String?>(null) }
-    var audioInstruction by rememberSaveable { mutableStateOf("Summarize this recording and list its key points.") }
+    var audioInstruction by rememberSaveable { mutableStateOf(DEFAULT_AUDIO_INSTRUCTION) }
     var showAudioAnalysisPrivacyDialog by remember { mutableStateOf(false) }
     var isAnalyzingAudio by remember { mutableStateOf(false) }
     var audioTaskJob by remember { mutableStateOf<Job?>(null) }
@@ -717,6 +720,7 @@ fun MyAiApp(
                 transcriptionError = "This file is not recognized as audio. Choose an audio file."
             } else {
                 selectedAudioFile = metadata
+                audioInstruction = DEFAULT_AUDIO_INSTRUCTION
                 transcriptionError = null
                 transcriptionResult = null
             }
@@ -2461,6 +2465,7 @@ fun MyAiApp(
                                         transcriptionResult = transcript
                                         transcriptionFileName = file.name
                                         selectedAudioFile = null
+                                        audioInstruction = DEFAULT_AUDIO_INSTRUCTION
                                     }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -3097,7 +3102,7 @@ fun MyAiApp(
                                 if (workspaceWorld == WorkspaceWorld.AGENT) showAgentSettingsSheet = true
                                 else showSettings = true
                             },
-                            showNewChatAction = selectedConversationId != null || messages.isNotEmpty(),
+                            showNewChatAction = shouldShowTopBarNewChatAction(messageCount = messages.size, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning),
                             onNewChat = { startNewChat(closeDrawer = false) },
                             showInChatSearchAction = messages.isNotEmpty(),
                             inChatSearchActive = inChatSearchOpen,
@@ -3140,6 +3145,7 @@ fun MyAiApp(
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
                         if (!isSending && !isPreparingSend && !isSwarmRunning &&
+                            liveVoiceSession == null && !isLiveVoiceConnecting &&
                             pendingSwarmPartial?.conversationId != selectedConversationId &&
                             interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
@@ -3151,9 +3157,7 @@ fun MyAiApp(
                             )
                         }
 
-                        val showWelcome = shouldShowWelcomeEmptyState(
-                            messages.size, selectedConversationId, streamingText, isSending
-                        )
+                        val showWelcome = shouldShowWelcomeEmptyState(messageCount = messages.size, selectedConversationId = selectedConversationId, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning)
                         val showStreaming = streamingText.isNotEmpty() || isSending
                         val totalChatItems = chatTotalLazyItemCount(messages.size, showWelcome, showStreaming)
                         val bottomChatItemIndex = resolveChatBottomItemIndex(
@@ -3294,7 +3298,21 @@ fun MyAiApp(
                             ) {
                                 if (showWelcome) {
                                     item(key = "zuno-welcome", contentType = "welcome") {
-                                        ChatWelcomeEmptyState(modifier = Modifier.fillParentMaxSize())
+                                        val isLiveVoiceHeroActive = liveVoiceSession != null || isLiveVoiceConnecting
+                                        val effectiveLiveVoiceHeroStatus = if (isLiveVoiceConnecting && liveVoiceSession == null) VoiceStatus.CONNECTING else liveVoiceStatus
+                                        ChatWelcomeEmptyState(
+                                            modifier = Modifier.fillParentMaxSize(),
+                                            isLiveVoiceActive = isLiveVoiceHeroActive,
+                                            liveVoiceStatus = effectiveLiveVoiceHeroStatus,
+                                            canStartLiveVoice = !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && ttsLoadingMessageId == null && ttsPlayingMessageId == null && liveSession == null && !isLiveConnecting && liveVoiceSession == null && !isLiveVoiceConnecting && selectedAccountId != null,
+                                            canUseAudioToText = !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting,
+                                            supportsUrlContext = selectedCapability.supportsUrlContext,
+                                            canAddImage = selectedCapability.inputTypes.contains("image") && !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveSession == null && liveVoiceSession == null && !isLiveVoiceConnecting && selectedImages.size < GeminiGenerateContentClient.MAX_IMAGES_PER_REQUEST,
+                                            onStartLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
+                                            onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
+                                            onAnalyzeUrl = { if (!effectiveFeatureFlags.urlContextEnabled) urlContextEnabled = true },
+                                            onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) }
+                                        )
                                     }
                                 }
                                 itemsIndexed(
@@ -3545,9 +3563,10 @@ fun MyAiApp(
                             onAnalyze = {
                                 if (privacyNoticePreference.suppressNotices) confirmAudioAnalysisPrivacy() else showAudioAnalysisPrivacyDialog = true
                             },
-                            onRemoveAudio = { selectedAudioFile = null },
+                            onRemoveAudio = { selectedAudioFile = null; audioInstruction = DEFAULT_AUDIO_INSTRUCTION },
                             onAddAnalysisToChat = { result ->
                                 val content = "Audio analysis (${transcriptionFileName ?: selectedAudioFile?.name ?: "recording"}):\n\n$audioInstruction\n\n$result"
+                                audioInstruction = DEFAULT_AUDIO_INSTRUCTION
                                 scope.launch {
                                     val conversationId = selectedConversationId ?: localData.createConversation(selectedModelId = selectedModelId).id
                                     selectedConversationId = conversationId
@@ -3555,7 +3574,7 @@ fun MyAiApp(
                                     audioAnalysisResult = null
                                 }
                             },
-                            onDiscardAnalysis = { audioAnalysisResult = null },
+                            onDiscardAnalysis = { audioAnalysisResult = null; audioInstruction = DEFAULT_AUDIO_INSTRUCTION },
                             onDismissAudioAnalysisError = { audioAnalysisError = null }
                         )
                         LiveTranscriptionPanel(
@@ -3654,6 +3673,7 @@ fun MyAiApp(
                             manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun,
                             customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null
                         )
+                        if (selectedAudioFile == null) {
                         ChatComposer(
                             isEditing = editingMessageId != null,
                             onCancelEdit = {
@@ -3785,6 +3805,7 @@ fun MyAiApp(
                             showJumpToBottom = showJumpToBottom,
                             showWelcome = showWelcome,
                             hasStagedAttachments = selectedImages.isNotEmpty() || selectedDocuments.isNotEmpty(),
+                            hasSelectedAudio = selectedAudioFile != null,
                             onJumpToBottom = {
                                 autoFollowStreaming = true
                                 bottomChatItemIndex?.let { idx ->
@@ -3852,6 +3873,7 @@ fun MyAiApp(
                                 }
                             )
                         )
+                        }
                     }
                 }
                     AnimatedVisibility(
