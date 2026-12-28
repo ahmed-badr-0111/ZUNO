@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -48,10 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoDestructiveButton
 import com.ahmedbadr.myai.gemini.GeminiAudioUnderstandingClient
 import com.ahmedbadr.myai.gemini.GeminiImageAttachmentStore
 import com.ahmedbadr.myai.gemini.GeminiDocumentAttachmentStore
-import com.ahmedbadr.myai.gemini.DocumentAttachmentCategory
 import com.ahmedbadr.myai.gemini.ModelCapability
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
@@ -81,12 +80,12 @@ private fun ZunoPanelCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(
             1.dp,
             if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         )
     ) {
         Column(
@@ -254,14 +253,12 @@ internal fun SelectedAudioPanel(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                ZunoPrimaryButton(
+                    text = "Transcribe",
+                    icon = Icons.Rounded.Description,
                     enabled = hasSelectedAccount && !audioBusy && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting,
                     onClick = onTranscribe
-                ) {
-                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Transcribe")
-                }
+                )
                 FilledTonalButton(
                     enabled = hasSelectedAccount && !audioBusy && !isSending && !hasLiveVoiceSession && !isLiveVoiceConnecting && audioInstruction.isNotBlank(),
                     onClick = onAnalyze,
@@ -384,14 +381,11 @@ internal fun LiveTranscriptionPanel(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasLiveSession) {
-                    Button(
-                        onClick = onStop,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White)
-                    ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Stop")
-                    }
+                    ZunoDestructiveButton(
+                        text = "Stop",
+                        icon = Icons.Rounded.Stop,
+                        onClick = onStop
+                    )
                 }
                 if (liveTranscript.isNotBlank() && !hasLiveSession) {
                     Button(enabled = !isSending, onClick = { onAddToChat(liveTranscript) }) {
@@ -529,14 +523,11 @@ internal fun LiveVoicePanel(
                         Spacer(Modifier.width(6.dp))
                         Text(if (liveVoiceMuted) "Unmute" else "Mute")
                     }
-                    Button(
-                        onClick = onEndCall,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White)
-                    ) {
-                        Icon(Icons.Rounded.CallEnd, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("End call")
-                    }
+                    ZunoDestructiveButton(
+                        text = "End call",
+                        icon = Icons.Rounded.CallEnd,
+                        onClick = onEndCall
+                    )
                 }
             }
         }
