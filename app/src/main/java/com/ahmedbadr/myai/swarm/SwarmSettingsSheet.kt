@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
@@ -47,21 +48,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.SettingDropdown
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
-
-private val swarmSafetyCategories = listOf(
-    "HARM_CATEGORY_HARASSMENT" to "Harassment",
-    "HARM_CATEGORY_HATE_SPEECH" to "Hate Speech",
-    "HARM_CATEGORY_SEXUALLY_EXPLICIT" to "Sexually Explicit",
-    "HARM_CATEGORY_DANGEROUS_CONTENT" to "Dangerous Content"
-)
-private val swarmSafetyThresholds = listOf(
-    "HARM_BLOCK_THRESHOLD_UNSPECIFIED" to "Google default",
-    "OFF" to "Off",
-    "BLOCK_NONE" to "Block none",
-    "BLOCK_ONLY_HIGH" to "Block few · High only",
-    "BLOCK_MEDIUM_AND_ABOVE" to "Block some · Medium and high",
-    "BLOCK_LOW_AND_ABOVE" to "Block most · Low, medium and high"
-)
+import com.ahmedbadr.myai.ui.components.ZunoGroupedModelSettingDropdown
+import com.ahmedbadr.myai.ui.components.ZunoSafetyCatalog
+import com.ahmedbadr.myai.ui.components.ZunoSafetyDropdown
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoSelectablePill
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,7 +103,8 @@ internal fun SwarmSettingsSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onOpenApiPoolSettings, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("API Keys & Pool", maxLines = 1)
                 }
                 IconButton(onClick = onDismiss) {
@@ -135,11 +127,13 @@ internal fun SwarmSettingsSheet(
             }
 
             SettingsSection("Models & Thinking") {
-                SettingDropdown(
-                    "Worker Model",
-                    config.workerModelOverrideId.orEmpty(),
-                    listOf("" to "Auto (Workhorse)") + availableModels.map { it.id to it.displayName }
-                ) { onUpdateConfig(config.copy(workerModelOverrideId = it.takeIf(String::isNotBlank))) }
+                ZunoGroupedModelSettingDropdown(
+                    label = "Worker Model",
+                    selectedModelId = config.workerModelOverrideId.orEmpty(),
+                    models = availableModels.map { it.id to it.displayName },
+                    topOption = "" to "Auto (Workhorse)",
+                    onSelectModel = { onUpdateConfig(config.copy(workerModelOverrideId = it.takeIf(String::isNotBlank))) }
+                )
                 if (config.workerModelOverrideId == null) {
                     Text(
                         "Auto: ${resolved.nonSearchWorkerModelId} (Workhorse)",
@@ -157,11 +151,13 @@ internal fun SwarmSettingsSheet(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
-                SettingDropdown(
-                    "Judge Model",
-                    config.judgeModelOverrideId.orEmpty(),
-                    listOf("" to "Auto (Preset)") + availableModels.map { it.id to it.displayName }
-                ) { onUpdateConfig(config.copy(judgeModelOverrideId = it.takeIf(String::isNotBlank))) }
+                ZunoGroupedModelSettingDropdown(
+                    label = "Judge Model",
+                    selectedModelId = config.judgeModelOverrideId.orEmpty(),
+                    models = availableModels.map { it.id to it.displayName },
+                    topOption = "" to "Auto (Preset)",
+                    onSelectModel = { onUpdateConfig(config.copy(judgeModelOverrideId = it.takeIf(String::isNotBlank))) }
+                )
                 if (config.judgeModelOverrideId == null) {
                     Text(
                         "Auto: ${resolved.judgeModelId}",
@@ -258,19 +254,19 @@ internal fun SwarmSettingsSheet(
                     }
                 }
                 if (config.safetyMode == SwarmSafetyMode.CUSTOM) {
-                    swarmSafetyCategories.forEach { (category, title) ->
-                        SettingDropdown(
-                            title,
-                            safetyMap[category] ?: "HARM_BLOCK_THRESHOLD_UNSPECIFIED",
-                            swarmSafetyThresholds
-                        ) { selected ->
-                            val updated = safetyMap.toMutableMap()
-                            if (selected == "HARM_BLOCK_THRESHOLD_UNSPECIFIED") updated.remove(category)
-                            else updated[category] = selected
-                            onUpdateCustomSafetySettings(updated.map { (key, threshold) ->
-                                ModelSafetySetting(key, threshold)
-                            })
-                        }
+                    ZunoSafetyCatalog.categories.forEach { category ->
+                        ZunoSafetyDropdown(
+                            label = category.label,
+                            selectedThresholdKey = safetyMap[category.key] ?: "HARM_BLOCK_THRESHOLD_UNSPECIFIED",
+                            onSelectThreshold = { selected ->
+                                val updated = safetyMap.toMutableMap()
+                                if (selected == "HARM_BLOCK_THRESHOLD_UNSPECIFIED") updated.remove(category.key)
+                                else updated[category.key] = selected
+                                onUpdateCustomSafetySettings(updated.map { (key, threshold) ->
+                                    ModelSafetySetting(key, threshold)
+                                })
+                            }
+                        )
                     }
                     Text("Less restrictive settings may be subject to Google review or project restrictions.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -309,7 +305,7 @@ internal fun SwarmSettingsSheet(
                     Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(17.dp))
                     Text("Reset Defaults")
                 }
-                Button(onClick = onDismiss, shape = RoundedCornerShape(12.dp)) { Text("Done") }
+                ZunoPrimaryButton(text = "Done", onClick = onDismiss)
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -320,8 +316,8 @@ internal fun SwarmSettingsSheet(
 internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFF080808),
-        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,17 +337,7 @@ internal fun SwarmPillStrip(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 internal fun SwarmPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color(0xFF101010),
-        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1)
-    }
+    ZunoSelectablePill(label = label, selected = selected, onClick = onClick)
 }
 
 @Composable
