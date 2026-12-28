@@ -1,5 +1,25 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
@@ -107,6 +127,12 @@ internal fun zunoSwitchColors(): SwitchColors =
         disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     )
 
+internal enum class SettingsTab(val label: String) {
+    API_QUOTA("API & Quota"),
+    MODEL_SAFETY("Model & Safety"),
+    APP_MEMORY("App & Memory")
+}
+
 @Composable
 internal fun SettingsScreen(
     modifier: Modifier,
@@ -174,34 +200,65 @@ internal fun SettingsScreen(
     onTtsVoiceChange: (String) -> Unit = {},
     privacyNoticesSuppressed: Boolean = false,
     onRestorePrivacyNotices: () -> Unit = {},
-    onResetAllAccountCooldowns: (() -> Unit)? = null
+    onResetAllAccountCooldowns: (() -> Unit)? = null,
+    initialTab: SettingsTab = SettingsTab.API_QUOTA,
+    hasUnsavedModelChanges: Boolean = false,
+    isTtsPreviewLoading: Boolean = false,
+    isTtsPreviewPlaying: Boolean = false,
+    canPreviewTtsVoice: Boolean = false,
+    onToggleTtsVoicePreview: () -> Unit = {},
+    ttsPreviewError: String? = null
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
+    var accountButtonWidthPx by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    LaunchedEffect(initialTab) { selectedTab = initialTab }
+    val apiTabScroll = rememberScrollState()
+    val modelTabScroll = rememberScrollState()
+    val appTabScroll = rememberScrollState()
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-            ) {
+
+    Column(modifier = modifier) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))) {
                 androidx.compose.material3.IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to chat", tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                 Text("Manage API accounts & model behavior", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 2.dp), shape = com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.PillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))) {
+            Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SettingsTab.entries.forEach { tab ->
+                    val active = selectedTab == tab
+                    Surface(Modifier.weight(1f).clickable { selectedTab = tab },
+                        shape = com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.PillShape,
+                        color = if (active) com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.CtaPrimaryContainer else Color.Transparent) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            if (tab == SettingsTab.MODEL_SAFETY && hasUnsavedModelChanges) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFF59E0B)))
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(tab.label, style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Crossfade(targetState = selectedTab, label = "settingsTab") { tab ->
+                when (tab) {
+                    SettingsTab.API_QUOTA -> Column(Modifier.fillMaxSize().verticalScroll(apiTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ZunoSettingsCard {
             ZunoSectionHeader(
                 icon = Icons.Rounded.Autorenew,
@@ -501,6 +558,34 @@ internal fun SettingsScreen(
             }
         }
 
+
+                    }
+                    SettingsTab.MODEL_SAFETY -> Column(Modifier.fillMaxSize().verticalScroll(modelTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ModelSettingsPanel(
+            capability = capability,
+            thinkingLevel = thinkingLevel,
+            onThinkingLevelChange = onThinkingLevelChange,
+            maxOutputTokens = maxOutputTokens,
+            systemInstruction = systemInstruction,
+            onSystemInstructionChange = onSystemInstructionChange,
+            creativity = creativity,
+            onCreativityChange = onCreativityChange,
+            safetySettings = safetySettings,
+            onSafetySettingsChange = onSafetySettingsChange,
+            errorMessage = modelSettingsErrorText,
+            onSave = onSaveModelSettings,
+            onDismissError = onDismissModelSettingsError,
+            onMaxOutputTokensChange = onMaxOutputTokensChange,
+            thinkingBudget = thinkingBudget,
+            onThinkingBudgetChange = onThinkingBudgetChange,
+            onResetToDefaults = onResetModelSettings,
+            hasUnsavedChanges = hasUnsavedModelChanges
+        )
+    }
+                    }
+                    SettingsTab.APP_MEMORY -> Column(Modifier.fillMaxSize().verticalScroll(appTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ZunoSettingsCard {
             ZunoSectionHeader(
                 icon = Icons.Rounded.Tune,
@@ -584,29 +669,33 @@ internal fun SettingsScreen(
             onDelete = onDeleteMemory,
             onAccept = onAcceptMemory,
             onReject = onRejectMemory,
-            onClearAll = onClearMemories
+            onClearAll = onClearMemories,
+            memoryStatus = memoryStatus
         )
-        memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
-        ModelSettingsPanel(
-            capability = capability,
-            thinkingLevel = thinkingLevel,
-            onThinkingLevelChange = onThinkingLevelChange,
-            maxOutputTokens = maxOutputTokens,
-            systemInstruction = systemInstruction,
-            onSystemInstructionChange = onSystemInstructionChange,
-            creativity = creativity,
-            onCreativityChange = onCreativityChange,
-            safetySettings = safetySettings,
-            onSafetySettingsChange = onSafetySettingsChange,
-            errorMessage = modelSettingsErrorText,
-            onSave = onSaveModelSettings,
-            onDismissError = onDismissModelSettingsError,
-            onMaxOutputTokensChange = onMaxOutputTokensChange,
-            thinkingBudget = thinkingBudget,
-            onThinkingBudgetChange = onThinkingBudgetChange,
-            onResetToDefaults = onResetModelSettings
-        )
+
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(visible = hasUnsavedModelChanges) {
+            Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)), shadowElevation = 6.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text("Unsaved model changes", style = MaterialTheme.typography.labelMedium)
+                    }
+                    ZunoPrimaryButton(text = "Save", enabled = isModelSettingsDraftValid(capability, thinkingLevel, maxOutputTokens, thinkingBudget),
+                        onClick = {
+                            buildModelGenerationSettingsFromDraft(capability, thinkingLevel, maxOutputTokens, thinkingBudget,
+                                systemInstruction, creativity, safetySettings)?.let(onSaveModelSettings)
+                        }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
+                }
+            }
+        }
     }
 }
 
