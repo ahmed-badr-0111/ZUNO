@@ -33,7 +33,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -137,8 +136,13 @@ import com.ahmedbadr.myai.gemini.StoredGeminiImage
 import androidx.compose.ui.platform.LocalView
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.gemini.PoolReservePolicy
+import com.ahmedbadr.myai.swarm.CustomSquad
+import com.ahmedbadr.myai.swarm.CustomSquadEditorSheet
+import com.ahmedbadr.myai.swarm.CustomSquadStore
+import com.ahmedbadr.myai.swarm.CustomSquadsSheet
 import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.builtInCustomSquads
 import com.ahmedbadr.myai.swarm.SwarmPreferencesStore
 import com.ahmedbadr.myai.swarm.SwarmPreset
 import com.ahmedbadr.myai.swarm.SwarmRecipe
@@ -220,6 +224,7 @@ fun MyAiApp(
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
     val swarmPreferencesStore = remember(context) { SwarmPreferencesStore(context) }
     val swarmBlackBoxStore = remember(context) { SwarmBlackBoxStore(context) }
+    val customSquadStore = remember(context) { CustomSquadStore(context) }
 
     val activity = remember(context) { context.findActivity() }
         ?: error("ZUNO requires an Activity context.")
@@ -252,6 +257,14 @@ fun MyAiApp(
     val workspaceWorld = if (workspaceWorldName == WorkspaceWorld.AGENT.name) WorkspaceWorld.AGENT else WorkspaceWorld.CHAT
     val availableSwarmModels = remember { ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() } }
     var swarmConfig by remember { mutableStateOf(SwarmConfig()) }
+    var customSquads by remember { mutableStateOf<List<CustomSquad>>(builtInCustomSquads()) }
+    var showCustomSquadsSheet by remember { mutableStateOf(false) }
+    var editingCustomSquad by remember { mutableStateOf<CustomSquad?>(null) }
+    var showCustomSquadEditor by remember { mutableStateOf(false) }
+    val activeCustomSquad = remember(customSquads, swarmConfig.selectedCustomSquadId) {
+        customSquads.firstOrNull { it.id == swarmConfig.selectedCustomSquadId }
+            ?: customSquads.firstOrNull() ?: builtInCustomSquads().first()
+    }
     var customAgentSafetySettings by remember { mutableStateOf<List<ModelSafetySetting>>(emptyList()) }
     var showAgentSettingsSheet by remember { mutableStateOf(false) }
     var inspectedSwarmTrace by remember { mutableStateOf<SwarmRunTrace?>(null) }
@@ -1624,11 +1637,16 @@ fun MyAiApp(
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
-            runCatching { swarmPreferencesStore.loadConfig() to swarmPreferencesStore.loadCustomSafetySettings() }
-                .getOrElse { SwarmConfig() to emptyList<ModelSafetySetting>() }
+            val preferences = runCatching {
+                swarmPreferencesStore.loadConfig() to swarmPreferencesStore.loadCustomSafetySettings()
+            }.getOrElse { SwarmConfig() to emptyList<ModelSafetySetting>() }
+            val loadedSquads = runCatching { customSquadStore.loadAllSquads() }
+                .getOrElse { builtInCustomSquads() }
+            Triple(preferences.first, preferences.second, loadedSquads)
         }
         swarmConfig = loaded.first
         customAgentSafetySettings = loaded.second
+        customSquads = loaded.third
     }
     LaunchedEffect(selectedConversationId) {
         val traces = selectedConversationId?.let { convId ->
@@ -3135,9 +3153,16 @@ fun MyAiApp(
                                 priorTurnsCount = preview?.priorContextTurns?.size ?: 0,
                                 defaultRecipe = defaultRecipe,
                                 canLaunch = canLaunchSwarmNow,
+                                availableCustomSquads = customSquads,
+                                defaultCustomSquadId = activeCustomSquad.id,
                                 onDismiss = { escalateTargetMessageId = null },
-                                onLaunch = { chosenRecipe, focusNote ->
-                                    val payload = buildEscalationPayload(messages, targetId, chosenRecipe, focusNote)
+                                onLaunch = { chosenRecipe, focusNote, chosenSquad ->
+                                    val effectiveSquad = if (chosenRecipe == SwarmRecipe.CUSTOM_SQUAD) {
+                                        chosenSquad ?: activeCustomSquad
+                                    } else null
+                                    val payload = buildEscalationPayload(
+                                        messages, targetId, chosenRecipe, focusNote, customSquad = effectiveSquad
+                                    )
                                     if (payload == null) {
                                         escalateTargetMessageId = null
                                         Toast.makeText(context, "The selected assistant reply is no longer available.", Toast.LENGTH_SHORT).show()
@@ -3148,7 +3173,10 @@ fun MyAiApp(
                                         generationOwner.startSwarmRun(
                                             conversationId = selectedConversationId,
                                             query = payload.engineQuery,
-                                            config = swarmConfig.copy(recipe = chosenRecipe),
+                                            config = swarmConfig.copy(
+                                                recipe = chosenRecipe,
+                                                selectedCustomSquadId = effectiveSquad?.id ?: swarmConfig.selectedCustomSquadId
+                                            ),
                                             accounts = accounts,
                                             preferredAccountId = selectedAccountId,
                                             activeChatModelId = selectedModelId,
@@ -3157,7 +3185,8 @@ fun MyAiApp(
                                             chatSafetySettings = currentModelSettings?.safetySettings.orEmpty(),
                                             customAgentSafetySettings = customAgentSafetySettings,
                                             onConversationCreated = { newId -> selectedConversationId = newId },
-                                            persistedUserContent = payload.persistedUserContent
+                                            persistedUserContent = payload.persistedUserContent,
+                                            customSquad = effectiveSquad
                                         )
                                         autoFollowStreaming = true
                                         bottomChatItemIndex?.let { index ->
@@ -3604,7 +3633,8 @@ fun MyAiApp(
                         )
                         val preFlight = estimatePreFlightSwarm(
                             recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
-                            manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun
+                            manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun,
+                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null
                         )
                         ChatComposer(
                             isEditing = editingMessageId != null,
@@ -3781,6 +3811,8 @@ fun MyAiApp(
                                     scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
                                 },
                                 onOpenAgentSettings = { showAgentSettingsSheet = true },
+                                selectedCustomSquadName = activeCustomSquad.name,
+                                onOpenCustomSquads = { showCustomSquadsSheet = true },
                                 preFlightEstimate = preFlight, isSwarmRunning = isSwarmRunning,
                                 canLaunchSwarm = canLaunchSwarmNow,
                                 onLaunchOrStopSwarm = {
@@ -3795,6 +3827,7 @@ fun MyAiApp(
                                             chatSystemInstruction = currentModelSettings?.systemInstruction.orEmpty(),
                                             chatSafetySettings = currentModelSettings?.safetySettings.orEmpty(),
                                             customAgentSafetySettings = customAgentSafetySettings,
+                                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
                                             onConversationCreated = { newId -> selectedConversationId = newId }
                                         )
                                     }
@@ -3805,6 +3838,85 @@ fun MyAiApp(
                 }
             }
             }
+    if (showCustomSquadsSheet) {
+        CustomSquadsSheet(
+            squads = customSquads,
+            selectedSquadId = activeCustomSquad.id,
+            isCustomSquadRecipeActive = swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD,
+            onSelectSquad = { squad ->
+                val updated = swarmConfig.copy(recipe = SwarmRecipe.CUSTOM_SQUAD, selectedCustomSquadId = squad.id)
+                swarmConfig = updated
+                scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+                showCustomSquadsSheet = false
+            },
+            onCreateNewSquad = {
+                showCustomSquadsSheet = false
+                editingCustomSquad = null
+                showCustomSquadEditor = true
+            },
+            onEditSquad = { squad ->
+                showCustomSquadsSheet = false
+                editingCustomSquad = squad
+                showCustomSquadEditor = true
+            },
+            onCloneSquad = { squad ->
+                scope.launch {
+                    val cloned = withContext(Dispatchers.IO) {
+                        val copy = customSquadStore.cloneSquad(squad)
+                        copy to customSquadStore.loadAllSquads()
+                    }
+                    customSquads = cloned.second
+                    showCustomSquadsSheet = false
+                    editingCustomSquad = cloned.first
+                    showCustomSquadEditor = true
+                    Toast.makeText(context, "Cloned '${cloned.first.name}'", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDeleteSquad = { squad ->
+                scope.launch {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        customSquadStore.deleteUserSquad(squad.id)
+                        customSquadStore.loadAllSquads()
+                    }
+                    customSquads = refreshed
+                    if (swarmConfig.selectedCustomSquadId == squad.id) {
+                        val updated = swarmConfig.copy(selectedCustomSquadId = refreshed.firstOrNull()?.id)
+                        swarmConfig = updated
+                        withContext(Dispatchers.IO) { swarmPreferencesStore.saveConfig(updated) }
+                    }
+                }
+            },
+            onDismiss = { showCustomSquadsSheet = false }
+        )
+    }
+    if (showCustomSquadEditor) {
+        CustomSquadEditorSheet(
+            initialSquad = editingCustomSquad,
+            onSave = { draftSquad ->
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        val saved = customSquadStore.upsertUserSquad(draftSquad)
+                        saved to customSquadStore.loadAllSquads()
+                    }
+                    val saved = result.first
+                    customSquads = result.second
+                    val updated = swarmConfig.copy(
+                        recipe = SwarmRecipe.CUSTOM_SQUAD,
+                        selectedCustomSquadId = saved.id
+                    )
+                    swarmConfig = updated
+                    withContext(Dispatchers.IO) { swarmPreferencesStore.saveConfig(updated) }
+                    showCustomSquadEditor = false
+                    editingCustomSquad = null
+                    Toast.makeText(context, "Saved '${saved.name}'", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = {
+                showCustomSquadEditor = false
+                editingCustomSquad = null
+            }
+        )
+    }
     if (!showSettings && showAgentSettingsSheet) {
         SwarmSettingsSheet(
             config = swarmConfig, customSafetySettings = customAgentSafetySettings,

@@ -35,6 +35,7 @@ internal class SwarmBlackBoxStore internal constructor(
         put("query", trace.query)
         put("startedAtMillis", trace.startedAtMillis)
         put("completedAtMillis", trace.completedAtMillis)
+        put("customSquadName", trace.customSquadName ?: JSONObject.NULL)
         put("skippedFollowUpWave", trace.skippedFollowUpWave)
         put("partialSynthesis", trace.partialSynthesis)
         put("totalCalls", trace.totalCalls)
@@ -104,7 +105,8 @@ internal class SwarmBlackBoxStore internal constructor(
             totalCalls = root.optInt("totalCalls"),
             totalTokens = root.optInt("totalTokens"),
             lanes = decodedLanes,
-            verifiedSources = decodedSources
+            verifiedSources = decodedSources,
+            customSquadName = root.optNullableString("customSquadName")
         )
     }
 

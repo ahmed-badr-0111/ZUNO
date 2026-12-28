@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.ahmedbadr.myai.swarm.CustomSquad
 import com.ahmedbadr.myai.swarm.SwarmRecipe
 import java.io.File
 
@@ -48,10 +50,17 @@ internal fun EscalateToAgentSheet(
     priorTurnsCount: Int,
     defaultRecipe: SwarmRecipe,
     canLaunch: Boolean,
+    availableCustomSquads: List<CustomSquad> = emptyList(),
+    defaultCustomSquadId: String? = null,
     onDismiss: () -> Unit,
-    onLaunch: (SwarmRecipe, String) -> Unit
+    onLaunch: (SwarmRecipe, String, CustomSquad?) -> Unit
 ) {
     var selectedRecipe by remember(targetMessageId, defaultRecipe) { mutableStateOf(defaultRecipe) }
+    var selectedCustomSquadId by remember(targetMessageId, defaultCustomSquadId) {
+        mutableStateOf(defaultCustomSquadId ?: availableCustomSquads.firstOrNull()?.id)
+    }
+    val activeSquad = availableCustomSquads.firstOrNull { it.id == selectedCustomSquadId }
+        ?: availableCustomSquads.firstOrNull()
     var focusNote by remember(targetMessageId) { mutableStateOf("") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -72,9 +81,9 @@ internal fun EscalateToAgentSheet(
                 Text(targetReplyPreview, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
                     selected = selectedRecipe == SwarmRecipe.WAR_ROOM,
@@ -91,12 +100,34 @@ internal fun EscalateToAgentSheet(
                     onClick = { selectedRecipe = SwarmRecipe.BEST_OF_N },
                     label = { Text("Best-of-N") }
                 )
+                FilterChip(
+                    selected = selectedRecipe == SwarmRecipe.CUSTOM_SQUAD,
+                    onClick = { selectedRecipe = SwarmRecipe.CUSTOM_SQUAD },
+                    enabled = availableCustomSquads.isNotEmpty(),
+                    label = { Text("My Squad") }
+                )
+            }
+            if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD && availableCustomSquads.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    availableCustomSquads.forEach { squad ->
+                        FilterChip(
+                            selected = squad.id == activeSquad?.id,
+                            onClick = { selectedCustomSquadId = squad.id },
+                            label = { Text(squad.name) }
+                        )
+                    }
+                }
             }
             Text(
                 when (selectedRecipe) {
                     SwarmRecipe.WAR_ROOM -> "Challenge the reply, verify claims, and correct weak points."
                     SwarmRecipe.DEEP_RESEARCH -> "Explore the topic deeply and uncover missed dimensions."
                     SwarmRecipe.BEST_OF_N -> "Compare parallel solvers & pick the strongest answer"
+                    SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.description?.ifBlank { null }
+                        ?: "Run your custom multi-agent squad on this reply."
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -111,13 +142,14 @@ internal fun EscalateToAgentSheet(
                     if (priorTurnsCount > 0) " · $priorTurnsCount prior turns" else "",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = { onLaunch(selectedRecipe, focusNote.trim()) }, enabled = canLaunch,
+            Button(onClick = { onLaunch(selectedRecipe, focusNote.trim(), if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) activeSquad else null) }, enabled = canLaunch,
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                 Text(
                     when (selectedRecipe) {
                         SwarmRecipe.WAR_ROOM -> "Launch War Room"
                         SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
                         SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
+                        SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.let { "Launch ${it.name}" } ?: "Launch Custom Squad"
                     }
                 )
             }

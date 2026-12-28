@@ -73,7 +73,8 @@ internal fun estimatePreFlightSwarm(
     readyKeyCount: Int,
     preset: SwarmPreset,
     manualConcurrencyCap: Int?,
-    maxCallsPerRun: Int
+    maxCallsPerRun: Int,
+    customSquad: CustomSquad? = null
 ): SwarmPreFlightEstimate {
     val angles: Int
     val parallel: Int
@@ -94,6 +95,18 @@ internal fun estimatePreFlightSwarm(
             angles = computeTournamentContestantCount(readyKeyCount, preset, maxCallsPerRun)
             parallel = computeAdaptiveConcurrency(readyKeyCount, angles, manualConcurrencyCap)
             calls = (angles + 1).coerceAtMost(maxCallsPerRun.coerceAtLeast(3))
+        }
+        SwarmRecipe.CUSTOM_SQUAD -> {
+            val squad = customSquad ?: builtInCustomSquads().first()
+            val memberCount = squad.members.size.coerceIn(MIN_CUSTOM_SQUAD_MEMBERS, MAX_CUSTOM_SQUAD_MEMBERS)
+            angles = memberCount
+            val waveParallelTarget = if (squad.pattern == CustomSquadPattern.LEAD_AND_CRITICS) {
+                (memberCount - 1).coerceAtLeast(1)
+            } else {
+                memberCount
+            }
+            parallel = computeAdaptiveConcurrency(readyKeyCount, waveParallelTarget, manualConcurrencyCap)
+            calls = (memberCount + 1).coerceAtMost(maxCallsPerRun.coerceAtLeast(3))
         }
     }
     return SwarmPreFlightEstimate(calls, parallel, angles, readyKeyCount.coerceAtLeast(0))
@@ -195,14 +208,14 @@ internal fun workerTemperatureForRole(role: SwarmAgentRole): Double = when (role
     SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR, SwarmAgentRole.VERIFIER -> 0.2
     SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.CRITIC -> 0.35
     SwarmAgentRole.ARCHITECT -> 0.4
-    SwarmAgentRole.JUDGE, SwarmAgentRole.CONTESTANT -> 0.45
+    SwarmAgentRole.JUDGE, SwarmAgentRole.CONTESTANT, SwarmAgentRole.SPECIALIST -> SQUAD_TEMP_BALANCED
 }
 
 internal fun workerMaxOutputTokensForRole(role: SwarmAgentRole, modelMaxOutputTokens: Int): Int {
     val desired = when (role) {
         SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR -> 900
         SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.VERIFIER, SwarmAgentRole.CRITIC -> 1_200
-        SwarmAgentRole.ARCHITECT, SwarmAgentRole.CONTESTANT -> 1_800
+        SwarmAgentRole.ARCHITECT, SwarmAgentRole.CONTESTANT, SwarmAgentRole.SPECIALIST -> 1_800
         SwarmAgentRole.JUDGE -> 4_096
     }
     return desired.coerceAtMost(modelMaxOutputTokens)

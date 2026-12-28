@@ -104,6 +104,8 @@ internal data class SwarmComposerUiState(
     internal val onToggleRequirePlanApproval: () -> Unit = {},
     internal val onCyclePreset: () -> Unit = {},
     internal val onOpenAgentSettings: () -> Unit = {},
+    internal val selectedCustomSquadName: String? = null,
+    internal val onOpenCustomSquads: () -> Unit = {},
     internal val preFlightEstimate: SwarmPreFlightEstimate = SwarmPreFlightEstimate(0, 1, 2, 0),
     internal val isSwarmRunning: Boolean = false,
     internal val canLaunchSwarm: Boolean = false,
@@ -651,6 +653,14 @@ internal fun ChatComposer(
             AgentChip("Deep Analysis", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
             AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
             AgentChip("Best-of-N", { swarmUiState.onSelectRecipe(SwarmRecipe.BEST_OF_N) }, swarmUiState.config.recipe == SwarmRecipe.BEST_OF_N)
+            val squadChipLabel = if (swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD &&
+                !swarmUiState.selectedCustomSquadName.isNullOrBlank()
+            ) {
+                val trimmed = swarmUiState.selectedCustomSquadName.trim()
+                if (trimmed.length > 18) "${trimmed.take(18)}… ▾" else "$trimmed ▾"
+            } else "My Squads ▾"
+            AgentChip(squadChipLabel, swarmUiState.onOpenCustomSquads,
+                swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD)
             if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
                 AgentChip("Review plan", swarmUiState.onToggleRequirePlanApproval, swarmUiState.config.requirePlanApproval)
             }

@@ -1,14 +1,34 @@
 package com.ahmedbadr.myai.swarm
 
 internal enum class WorkspaceWorld { CHAT, AGENT }
-internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM, BEST_OF_N }
+internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM, BEST_OF_N, CUSTOM_SQUAD }
 internal enum class SwarmPreset { TURBO, BALANCED, GOD_MODE }
-internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE, CONTESTANT }
+internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE, CONTESTANT, SPECIALIST }
 internal enum class SwarmReserveMode { SOFT, STRICT }
 internal enum class SwarmSafetyMode { MATCH_CHAT, CUSTOM }
 internal enum class SwarmJudgeStyleMode { CLEAN_NEUTRAL, CUSTOM_AGENT, BORROW_CHAT_STYLE }
 internal enum class SwarmThinkingTier { AUTO, LOW, MEDIUM, HIGH, XHIGH }
 internal enum class SwarmLaneStatus { QUEUED, RUNNING, COMPLETED, FILTERED_SAFETY, SKIPPED, FAILED }
+
+internal enum class CustomSquadPattern { PARALLEL_SPECIALISTS, LEAD_AND_CRITICS }
+
+internal data class CustomSquadMember(
+    val id: String,
+    val name: String,
+    val instruction: String,
+    val temperature: Double = 0.45
+)
+
+internal data class CustomSquad(
+    val id: String,
+    val name: String,
+    val badge: String = "SQUAD",
+    val description: String = "",
+    val pattern: CustomSquadPattern = CustomSquadPattern.PARALLEL_SPECIALISTS,
+    val members: List<CustomSquadMember>,
+    val judgeInstruction: String = "",
+    val isBuiltIn: Boolean = false
+)
 
 internal data class SwarmModelDescriptor(
     val id: String,
@@ -41,7 +61,8 @@ internal data class SwarmConfig(
     val judgeStyleMode: SwarmJudgeStyleMode = SwarmJudgeStyleMode.CLEAN_NEUTRAL,
     val customJudgeInstruction: String = "",
     val oneShotReturnToChat: Boolean = false,
-    val requirePlanApproval: Boolean = false
+    val requirePlanApproval: Boolean = false,
+    val selectedCustomSquadId: String? = null
 )
 
 internal data class TournamentContestantProfile(
@@ -101,5 +122,6 @@ internal data class SwarmRunTrace(
     val totalCalls: Int = 0,
     val totalTokens: Int = 0,
     val lanes: List<SwarmLaneTrace> = emptyList(),
-    val verifiedSources: List<SwarmNumberedSource> = emptyList()
+    val verifiedSources: List<SwarmNumberedSource> = emptyList(),
+    val customSquadName: String? = null
 )

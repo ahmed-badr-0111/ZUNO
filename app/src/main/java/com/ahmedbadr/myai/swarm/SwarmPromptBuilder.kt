@@ -154,3 +154,132 @@ internal fun buildWarRoomJudgePrompt(
     appendLine(); appendLine("CRITIC REVIEWS:")
     criticOutputs.forEach { (title, output) -> appendLine("### $title"); appendLine(output) }
 }
+
+
+internal fun buildCustomSquadSpecialistPrompt(
+    query: String,
+    contextBrief: String,
+    squad: CustomSquad,
+    member: CustomSquadMember,
+    memberIndex: Int,
+    totalMembers: Int
+): String = buildString {
+    appendLine("You are ${member.name} (${memberIndex} of ${totalMembers}) in the custom squad ${squad.name}.")
+    appendLine("Answer in the same language as the user's question.")
+    appendLine(
+        member.instruction.trim().ifBlank {
+            "Provide focused domain analysis, identify relevant details and trade-offs, and give concrete findings."
+        }
+    )
+    appendLine("Use only the question, supplied context, and stable knowledge. Never fabricate live web facts, citations, sources, or URLs.")
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) {
+        appendLine()
+        appendLine("CONTEXT:")
+        appendLine(contextBrief.trim())
+    }
+}
+
+internal fun buildCustomSquadLeadPrompt(
+    query: String,
+    contextBrief: String,
+    squad: CustomSquad,
+    lead: CustomSquadMember
+): String = buildString {
+    appendLine("You are the lead specialist, ${lead.name}, in the custom squad ${squad.name}.")
+    appendLine("For Wave 1 of the LEAD_AND_CRITICS workflow, produce the complete primary solution or draft.")
+    appendLine("Answer in the same language as the user's question and follow your role instructions strictly.")
+    appendLine(
+        lead.instruction.trim().ifBlank {
+            "Develop a complete, focused primary solution with clear reasoning and actionable details."
+        }
+    )
+    appendLine("Use only the question, supplied context, and stable knowledge. Never fabricate live web facts, citations, sources, or URLs.")
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) {
+        appendLine()
+        appendLine("CONTEXT:")
+        appendLine(contextBrief.trim())
+    }
+}
+
+internal fun buildCustomSquadCriticPrompt(
+    query: String,
+    contextBrief: String,
+    squad: CustomSquad,
+    leadName: String,
+    leadOutput: String,
+    critic: CustomSquadMember
+): String = buildString {
+    appendLine("You are ${critic.name}, a critic in the custom squad ${squad.name}.")
+    appendLine("For Wave 2 of the LEAD_AND_CRITICS workflow, critically review, stress-test, and improve the lead draft.")
+    appendLine("Answer in the same language as the user's question and follow your critic role instructions strictly.")
+    appendLine(
+        critic.instruction.trim().ifBlank {
+            "Identify weaknesses, missing assumptions, edge cases, and concrete improvements to the proposal."
+        }
+    )
+    appendLine("Use only the question, supplied context, and stable knowledge. Never fabricate live web facts, citations, sources, or URLs.")
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) {
+        appendLine()
+        appendLine("CONTEXT:")
+        appendLine(contextBrief.trim())
+    }
+    appendLine()
+    appendLine("LEAD PROPOSAL ($leadName):")
+    appendLine(leadOutput)
+}
+
+internal fun buildCustomSquadJudgePrompt(
+    query: String,
+    contextBrief: String,
+    squad: CustomSquad,
+    leadOutput: Pair<String, String>?,
+    memberOutputs: List<Pair<String, String>>,
+    failedLaneNotes: List<String> = emptyList()
+): String = buildString {
+    appendLine("Act as the Final Judge for the custom squad ${squad.name}.")
+    appendLine("Synthesize all available member outputs into one authoritative, clear, well-structured answer in the user's language.")
+    appendLine("Resolve contradictions, correct errors, and distinguish supported conclusions from uncertainty.")
+    appendLine("Never fabricate facts, URLs, citations, or sources.")
+    if (squad.judgeInstruction.isNotBlank()) {
+        appendLine()
+        appendLine("SQUAD JUDGE INSTRUCTIONS:")
+        appendLine(squad.judgeInstruction.trim())
+    }
+    appendLine()
+    appendLine("QUESTION:")
+    appendLine(query)
+    if (contextBrief.isNotBlank()) {
+        appendLine()
+        appendLine("CONTEXT:")
+        appendLine(contextBrief.trim())
+    }
+    if (leadOutput != null) {
+        appendLine()
+        appendLine("LEAD PROPOSAL (${leadOutput.first}):")
+        appendLine(leadOutput.second)
+    }
+    appendLine()
+    appendLine("MEMBER OUTPUTS:")
+    if (memberOutputs.isEmpty()) {
+        appendLine("No member outputs were available.")
+    } else {
+        memberOutputs.forEach { (memberName, output) ->
+            appendLine("### $memberName")
+            appendLine(output)
+        }
+    }
+    if (failedLaneNotes.isNotEmpty()) {
+        appendLine()
+        appendLine("FAILED OR SKIPPED LANES:")
+        failedLaneNotes.forEach { appendLine("- $it") }
+    }
+}

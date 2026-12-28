@@ -64,7 +64,7 @@ internal fun SwarmLiveRadarCard(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadarBadge(when (state.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N" }, true)
+                        RadarBadge(when (state.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N"; SwarmRecipe.CUSTOM_SQUAD -> state.customSquadName?.trim()?.ifBlank { null } ?: "Custom Squad" }, true)
                         RadarBadge(state.preset.name.replace('_', ' '), false)
                         if (state.phase == SwarmExecutionPhase.SOLVING) RadarBadge("Solving", true, tint = Color(0xFF64B5F6))
                         if (state.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL) RadarBadge("Review Plan", true, tint = Color(0xFFFFB74D))
@@ -167,7 +167,7 @@ internal fun SwarmLiveRadarCard(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else if (lane.role == SwarmAgentRole.CONTESTANT) "SOLVER" else lane.role.name.replace('_', ' ')} · Wave ${lane.waveIndex} · ${lane.modelId}",
+                                    "${formatRadarRoleLabel(lane.role)} · Wave ${lane.waveIndex} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -295,7 +295,7 @@ internal fun SwarmTraceViewerSheet(
         ) {
             Text("Swarm Run Trace", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                "${when (trace.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N" }} · ${trace.preset.name.replace('_', ' ')}",
+                "${when (trace.recipe) { SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"; SwarmRecipe.WAR_ROOM -> "War Room"; SwarmRecipe.BEST_OF_N -> "Best-of-N"; SwarmRecipe.CUSTOM_SQUAD -> trace.customSquadName?.trim()?.ifBlank { null }?.let { "Squad · $it" } ?: "Custom Squad" }} · ${trace.preset.name.replace('_', ' ')}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -322,7 +322,7 @@ internal fun SwarmTraceViewerSheet(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(lane.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${if (lane.role == SwarmAgentRole.WEB_SEARCHER) "ANALYST" else if (lane.role == SwarmAgentRole.CONTESTANT) "SOLVER" else lane.role.name.replace('_', ' ')} · ${lane.modelId}",
+                                    "${formatRadarRoleLabel(lane.role)} · ${lane.modelId}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -407,4 +407,12 @@ internal fun laneStatusColor(status: SwarmLaneStatus): Color = when (status) {
     SwarmLaneStatus.FAILED, SwarmLaneStatus.FILTERED_SAFETY -> Color(0xFFEF9A9A)
     SwarmLaneStatus.SKIPPED -> Color(0xFFFFCC80)
     SwarmLaneStatus.QUEUED -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+
+private fun formatRadarRoleLabel(role: SwarmAgentRole): String = when (role) {
+    SwarmAgentRole.WEB_SEARCHER -> "ANALYST"
+    SwarmAgentRole.CONTESTANT -> "SOLVER"
+    SwarmAgentRole.SPECIALIST -> "SPECIALIST"
+    else -> role.name.replace('_', ' ')
 }

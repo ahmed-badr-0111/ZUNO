@@ -11,7 +11,7 @@ internal interface SwarmKeyValueStore {
     fun putString(key: String, value: String)
 }
 
-private class SharedPreferencesSwarmKeyValueStore(context: Context) : SwarmKeyValueStore {
+internal class SharedPreferencesSwarmKeyValueStore(context: Context) : SwarmKeyValueStore {
     private val preferences: SharedPreferences =
         context.applicationContext.getSharedPreferences("zuno_swarm_prefs", Context.MODE_PRIVATE)
 
@@ -58,7 +58,8 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
                 judgeStyleMode = enumValue(json.optNullableString("judgeStyleMode"), SwarmJudgeStyleMode.CLEAN_NEUTRAL),
                 customJudgeInstruction = json.optString("customJudgeInstruction", ""),
                 oneShotReturnToChat = json.optBoolean("oneShotReturnToChat", false),
-                requirePlanApproval = json.optBoolean("requirePlanApproval", false)
+                requirePlanApproval = json.optBoolean("requirePlanApproval", false),
+                selectedCustomSquadId = json.optNullableString("selectedCustomSquadId")
             )
         }.getOrDefault(SwarmConfig())
     }
@@ -80,6 +81,7 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
             put("customJudgeInstruction", config.customJudgeInstruction)
             put("oneShotReturnToChat", config.oneShotReturnToChat)
             put("requirePlanApproval", config.requirePlanApproval)
+            put("selectedCustomSquadId", config.selectedCustomSquadId ?: JSONObject.NULL)
         }
         store.putString(configKey, json.toString())
     }

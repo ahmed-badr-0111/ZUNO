@@ -2,6 +2,9 @@ package com.ahmedbadr.myai
 
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
+import com.ahmedbadr.myai.swarm.CustomSquad
+import com.ahmedbadr.myai.swarm.CustomSquadMember
+import com.ahmedbadr.myai.swarm.CustomSquadPattern
 import com.ahmedbadr.myai.swarm.SwarmAgentRole
 import com.ahmedbadr.myai.swarm.SwarmLaneStatus
 import com.ahmedbadr.myai.swarm.SwarmLaneTrace
@@ -368,4 +371,54 @@ class ChatEscalationAndExportTest {
         assertFalse(noTraceExport.contains("<details>"))
         assertFalse(noTraceExport.contains("Hidden trace"))
     }
+
+    @Test
+    fun customSquadEscalationAndDisplayLabelsPreserveSquadIdentity() {
+        val squad = CustomSquad(
+            id = "android-review", name = "Android Code Review",
+            pattern = CustomSquadPattern.PARALLEL_SPECIALISTS,
+            members = listOf(
+                CustomSquadMember("ui", "UI Reviewer", "Review UI"),
+                CustomSquadMember("security", "Security Reviewer", "Review security")
+            )
+        )
+        val payload = buildEscalationPayload(
+            messages = listOf(
+                message("question", "user", "Review this implementation"),
+                message("assistant-target", "assistant", "Initial review")
+            ),
+            targetMessageId = "assistant-target",
+            recipe = SwarmRecipe.CUSTOM_SQUAD,
+            customSquad = squad
+        )
+        assertNotNull(payload)
+        assertEquals("Squad (Android Code Review) — Review this implementation", payload!!.persistedUserContent)
+        assertTrue(payload.engineQuery.contains("Android Code Review"))
+        assertEquals("Squad · Android Code Review", formatSwarmRecipeDisplayLabel(SwarmRecipe.CUSTOM_SQUAD, squad.name))
+        assertEquals("SPECIALIST", formatSwarmRoleDisplayLabel(SwarmAgentRole.SPECIALIST))
+    }
+
+    @Test
+    fun customSquadMarkdownExportIncludesSquadNameAndSpecialistRoleInsideDetails() {
+        val squadLane = lane(
+            "specialist-1", 1, SwarmAgentRole.SPECIALIST, "Compose Reviewer", "Reviewed the Compose state flow."
+        )
+        val runTrace = trace(listOf(squadLane), SwarmRecipe.CUSTOM_SQUAD).copy(
+            customSquadName = "Android Code Review"
+        )
+        val markdown = formatMessageToMarkdown(
+            "Custom squad report",
+            message("assistant-target", "assistant", "Final squad answer"),
+            runTrace,
+            includeTrace = true,
+            timeZone = utc
+        )
+        assertTrue(markdown.contains("- Mode: Agent · Squad · Android Code Review"))
+        assertTrue(markdown.contains("<details>"))
+        assertTrue(markdown.contains("<summary>Agent Swarm Trace — Squad · Android Code Review"))
+        assertTrue(markdown.contains("#### SPECIALIST — Compose Reviewer"))
+        assertTrue(markdown.contains("Reviewed the Compose state flow."))
+        assertTrue(markdown.endsWith("</details>"))
+    }
+
 }
