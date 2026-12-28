@@ -2,6 +2,8 @@ package com.ahmedbadr.myai
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,16 +12,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +85,45 @@ internal fun thinkingBudgetOptions(
     }
 }
 
+internal fun isModelSettingsDraftValid(capability: ModelCapability, thinkingLevel: String, maxOutputTokensText: String, thinkingBudgetText: String): Boolean {
+    val output = maxOutputTokensText.trim().toIntOrNull() ?: return false
+    return output in 1..capability.maxOutputTokens &&
+        (!capability.supportsThinking || thinkingLevel in capability.thinkingLevels) &&
+        (!capability.supportsThinkingBudget || thinkingBudgetText.isBlank() ||
+            (thinkingBudgetText.trim().toIntOrNull()?.let { it in (capability.thinkingBudgetMin ?: 0)..(capability.thinkingBudgetMax ?: 0) } == true))
+}
+
+internal fun buildModelGenerationSettingsFromDraft(capability: ModelCapability, thinkingLevel: String, maxOutputTokensText: String, thinkingBudgetText: String, systemInstruction: String, creativity: String, safetySettings: List<ModelSafetySetting>): ModelGenerationSettings? {
+    if (!isModelSettingsDraftValid(capability, thinkingLevel, maxOutputTokensText, thinkingBudgetText)) return null
+    val output = maxOutputTokensText.trim().toIntOrNull() ?: return null
+    val mappedTemperature = when (creativity) { "precise" -> 0.4; "creative" -> 1.5; else -> 1.0 }
+    val parsedThinkingBudget = if (capability.supportsThinkingBudget) thinkingBudgetText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull() else null
+    return ModelGenerationSettings(
+        thinkingLevel = if (capability.supportsThinking) thinkingLevel else "",
+        maxOutputTokens = output,
+        thinkingBudget = parsedThinkingBudget,
+        temperature = if (capability.supportsSampling) mappedTemperature else null,
+        topP = capability.defaultTopP,
+        topK = capability.defaultTopK,
+        systemInstruction = systemInstruction,
+        creativity = if (capability.supportsSampling) creativity else "balanced",
+        safetySettings = if (capability.supportsSafetySettings) safetySettings else emptyList<ModelSafetySetting>()
+    )
+}
+
+internal fun normalizeSafetySettingsMap(settings: List<ModelSafetySetting>): Map<String, String> = settings.filter {
+    it.threshold.isNotBlank() && it.threshold != "HARM_BLOCK_THRESHOLD_UNSPECIFIED"
+}.associate { it.category to it.threshold }
+
+internal fun hasUnsavedModelSettingsChanges(capability: ModelCapability, persisted: ModelGenerationSettings, thinkingLevel: String, maxOutputTokensText: String, thinkingBudgetText: String, systemInstruction: String, creativity: String, safetySettings: List<ModelSafetySetting>): Boolean {
+    val tokensChanged = maxOutputTokensText.trim() != persisted.maxOutputTokens.toString()
+    val thinkingLevelChanged = capability.supportsThinking && thinkingLevel != persisted.thinkingLevel
+    val thinkingBudgetChanged = capability.supportsThinkingBudget && thinkingBudgetText.trim() != (persisted.thinkingBudget?.toString().orEmpty())
+    val creativityChanged = capability.supportsSampling && creativity != persisted.creativity
+    val instructionChanged = capability.supportsSystemInstruction && systemInstruction != persisted.systemInstruction
+    val safetyChanged = capability.supportsSafetySettings && normalizeSafetySettingsMap(safetySettings) != normalizeSafetySettingsMap(persisted.safetySettings)
+    return tokensChanged || thinkingLevelChanged || thinkingBudgetChanged || creativityChanged || instructionChanged || safetyChanged
+}
 @Composable
 internal fun SettingDropdown(label: String, value: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
     ZunoSettingDropdown(label = label, value = value, options = options, onSelect = onSelect)
@@ -98,10 +147,13 @@ internal fun ModelSettingsPanel(
     onMaxOutputTokensChange: (String) -> Unit = {},
     thinkingBudget: String = "",
     onThinkingBudgetChange: (String) -> Unit = {},
-    onResetToDefaults: (() -> Unit)? = null
+    onResetToDefaults: (() -> Unit)? = null,
+    hasUnsavedChanges: Boolean = true
 ) {
-    val output = maxOutputTokens.toIntOrNull() ?: ModelCapabilityRegistry.DEFAULT_MAX_OUTPUT_TOKENS
+    val output = maxOutputTokens.trim().toIntOrNull() ?: ModelCapabilityRegistry.DEFAULT_MAX_OUTPUT_TOKENS
     val safetyMap = safetySettings.associate { it.category to it.threshold }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var showInstructionEditor by remember { mutableStateOf(false) }
     ZunoSettingsCard {
         ZunoSectionHeader(icon = Icons.Rounded.Tune, title = "Generation settings", subtitle = capability.displayName)
         capability.availabilityNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -139,11 +191,17 @@ internal fun ModelSettingsPanel(
             Text("Creativity maps to the sampling control supported by this model.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Text("Creativity: managed automatically by Google for this model.", style = MaterialTheme.typography.bodySmall)
         if (capability.supportsSystemInstruction) {
-            Text("System Instruction", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("System Instruction", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showInstructionEditor = true }) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand system instruction editor", modifier = Modifier.size(18.dp))
+                }
+            }
             OutlinedTextField(
                 value = systemInstruction, onValueChange = onSystemInstructionChange,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Set the assistant's role, tone, and behavior") },
+                supportingText = { Text("${systemInstruction.length} chars") },
                 minLines = 3, maxLines = 7,
                 shape = RoundedCornerShape(14.dp),
                 colors = zunoOutlinedTextFieldColors()
@@ -173,36 +231,59 @@ internal fun ModelSettingsPanel(
         ZunoPrimaryButton(
             text = "Save model settings",
             modifier = Modifier.fillMaxWidth(),
-            enabled = output in 1..capability.maxOutputTokens && (!capability.supportsThinking || thinkingLevel in capability.thinkingLevels) && (!capability.supportsThinkingBudget || thinkingBudget.isBlank() || (thinkingBudget.trim().toIntOrNull()?.let { it in (capability.thinkingBudgetMin ?: 0)..(capability.thinkingBudgetMax ?: 0) } == true)),
+            enabled = hasUnsavedChanges && isModelSettingsDraftValid(capability, thinkingLevel, maxOutputTokens, thinkingBudget),
             onClick = {
-                val mappedTemperature = when (creativity) { "precise" -> 0.4; "creative" -> 1.5; else -> 1.0 }
-                val parsedThinkingBudget = if (capability.supportsThinkingBudget) {
-                    thinkingBudget.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
-                } else null
-                onSave(ModelGenerationSettings(
-                    thinkingLevel = if (capability.supportsThinking) thinkingLevel else "",
-                    maxOutputTokens = output,
-                    thinkingBudget = parsedThinkingBudget,
-                    temperature = if (capability.supportsSampling) mappedTemperature else null,
-                    topP = capability.defaultTopP,
-                    topK = capability.defaultTopK,
-                    systemInstruction = systemInstruction,
-                    creativity = if (capability.supportsSampling) creativity else "balanced",
-                    safetySettings = if (capability.supportsSafetySettings) safetySettings else emptyList<ModelSafetySetting>()
-                ))
+                buildModelGenerationSettingsFromDraft(capability, thinkingLevel, maxOutputTokens, thinkingBudget, systemInstruction, creativity, safetySettings)?.let(onSave)
             },
             icon = Icons.Rounded.Save
         )
         if (onResetToDefaults != null) {
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = onResetToDefaults,
+                onClick = { showResetConfirmDialog = true },
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Reset model to defaults")
+            }
+        }
+    }
+
+    if (showResetConfirmDialog && onResetToDefaults != null) {
+        ZunoAlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = "Reset model to defaults?",
+            icon = Icons.Rounded.RestartAlt,
+            isDestructive = true,
+            text = { Text("Thinking, token limits, safety settings, and any System Instruction for ${capability.displayName} will be restored to defaults.") },
+            confirmButton = {
+                ZunoDialogDestructiveButton("Reset") {
+                    showResetConfirmDialog = false
+                    onResetToDefaults.invoke()
+                }
+            },
+            dismissButton = { ZunoDialogCancelButton { showResetConfirmDialog = false } }
+        )
+    }
+
+    if (showInstructionEditor && capability.supportsSystemInstruction) {
+        Dialog(onDismissRequest = { showInstructionEditor = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            ZunoSettingsCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("System Instruction", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(capability.displayName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = systemInstruction,
+                    onValueChange = onSystemInstructionChange,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                    minLines = 8,
+                    maxLines = 16,
+                    supportingText = { Text("${systemInstruction.length} chars") },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
+                )
+                ZunoPrimaryButton(text = "Done", onClick = { showInstructionEditor = false }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
