@@ -1,28 +1,46 @@
 package com.ahmedbadr.myai
 
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PrivacyTip
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.ahmedbadr.myai.ui.components.ZunoDestructiveButton
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
+import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
 
 @Composable
 internal fun zunoOutlinedTextFieldColors(): TextFieldColors =
@@ -40,32 +58,12 @@ internal fun zunoOutlinedTextFieldColors(): TextFieldColors =
 
 @Composable
 internal fun ZunoDialogPrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        enabled = enabled,
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        )
-    ) { Text(text) }
+    ZunoPrimaryButton(text = text, onClick = onClick, enabled = enabled)
 }
 
 @Composable
 internal fun ZunoDialogDestructiveButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        enabled = enabled,
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.error,
-            contentColor = Color.White,
-            disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-            disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
-        )
-    ) { Text(text) }
+    ZunoDestructiveButton(text = text, onClick = onClick, enabled = enabled)
 }
 
 @Composable
@@ -90,21 +88,71 @@ internal fun ZunoAlertDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     text: @Composable () -> Unit
 ) {
-    MyAiTheme {
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            iconContentColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            tonalElevation = 0.dp,
-            icon = icon?.let { vec -> { Icon(imageVector = vec, contentDescription = null) } },
-            title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-            text = text,
-            confirmButton = confirmButton,
-            dismissButton = dismissButton
-        )
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        MyAiTheme {
+            val view = LocalView.current
+            SideEffect {
+                runCatching {
+                    val window = (view.parent as? DialogWindowProvider)?.window
+                    if (window != null) {
+                        window.setDimAmount(0.78f)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                            window.attributes = window.attributes.apply { blurBehindRadius = 14 }
+                        }
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 340.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ZunoDesignTokens.ElevatedMenuBorder),
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(22.dp),
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    if (icon != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isDestructive) {
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                        Spacer(Modifier.padding(top = 10.dp))
+                    }
+                    Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.padding(top = 10.dp))
+                    CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                        text()
+                    }
+                    Spacer(Modifier.padding(top = 20.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        dismissButton?.invoke()
+                        if (dismissButton != null) Spacer(Modifier.width(8.dp))
+                        confirmButton()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -166,6 +214,7 @@ internal fun RenameConversationDialog(
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Rename conversation",
+        icon = Icons.Rounded.Edit,
         text = {
             OutlinedTextField(
                 value = value,
