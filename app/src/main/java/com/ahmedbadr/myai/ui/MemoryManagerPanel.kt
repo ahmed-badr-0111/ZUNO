@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoSecondaryButton
 import com.ahmedbadr.myai.ZunoAlertDialog
 import com.ahmedbadr.myai.ZunoDialogCancelButton
 import com.ahmedbadr.myai.ZunoDialogDestructiveButton
@@ -62,7 +64,8 @@ fun MemoryManagerPanel(
     onDelete: (String) -> Unit,
     onAccept: (String) -> Unit,
     onReject: (String) -> Unit,
-    onClearAll: () -> Unit
+    onClearAll: () -> Unit,
+    memoryStatus: String? = null
 ) {
     var editing by remember { mutableStateOf<MemoryEntity?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -84,13 +87,54 @@ fun MemoryManagerPanel(
             }
             Switch(checked = suggestionsEnabled, enabled = memoryEnabled, onCheckedChange = onSuggestionsEnabledChange, colors = zunoSwitchColors())
         }
+        memoryStatus?.takeIf { it.isNotBlank() }?.let { status ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Text(
+                    status,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (!memoryEnabled) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.PauseCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Memory is paused — enable Memory to add or apply memories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ZunoPrimaryButton(
-                text = "Add memory",
-                icon = Icons.Rounded.Add,
-                onClick = { title = ""; content = ""; adding = true },
-                modifier = Modifier.weight(1f)
-            )
+            if (memoryEnabled) {
+                ZunoPrimaryButton(
+                    text = "Add memory",
+                    icon = Icons.Rounded.Add,
+                    onClick = { title = ""; content = ""; adding = true },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                ZunoSecondaryButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add memory")
+                }
+            }
             OutlinedButton(
                 onClick = { confirmClear = true },
                 enabled = memories.isNotEmpty(),
@@ -121,7 +165,7 @@ fun MemoryManagerPanel(
                             Text(memory.category, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onAccept(memory.id) }, shape = RoundedCornerShape(12.dp)) {
+                            Button(onClick = { onAccept(memory.id) }, enabled = memoryEnabled, shape = RoundedCornerShape(12.dp)) {
                                 Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Save")
