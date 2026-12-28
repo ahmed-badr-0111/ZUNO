@@ -59,7 +59,7 @@ internal fun thinkingBudgetOptions(
 ): List<Pair<String, String>> {
     if (!capability.supportsThinkingBudget) return emptyList<Pair<String, String>>()
     val min = capability.thinkingBudgetMin ?: 0
-    val max = capability.thinkingBudgetMax ?: return emptyList()
+    val max = capability.thinkingBudgetMax ?: return emptyList<Pair<String, String>>()
     val presets = listOf(
         0 to "Off (0 tokens)",
         2048 to "Low (2,048 tokens)",
