@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -32,7 +31,7 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ahmedbadr.myai.AppDialogsKt
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.ui.components.ZunoCard
@@ -117,7 +115,7 @@ internal fun SwarmSettingsSheet(
     val effectiveWorkerDescriptors = listOfNotNull(effectiveWorkerDescriptor)
     val judgeDescriptor = availableModels.firstOrNull { it.id == resolved.judgeModelId }
     val workerDisplayName = effectiveWorkerDescriptor?.displayName
-        ?: ModelCapabilityRegistry.byId(resolved.nonSearchWorkerModelId)?.displayName
+        ?: ModelCapabilityRegistry.find(resolved.nonSearchWorkerModelId)?.displayName
         ?: resolved.nonSearchWorkerModelId
     val judgeDisplayName = judgeDescriptor?.displayName
         ?: ModelCapabilityRegistry.byId(resolved.judgeModelId)?.displayName
@@ -338,7 +336,7 @@ internal fun SwarmSettingsSheet(
                     }
                 }
 
-                SettingsSection("Workflow", Icons.Rounded.Route) {
+                SettingsSection("Workflow", Icons.Rounded.AltRoute) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Review Plan Before Launch", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
