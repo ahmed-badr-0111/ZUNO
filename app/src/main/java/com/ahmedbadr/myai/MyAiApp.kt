@@ -3145,6 +3145,7 @@ fun MyAiApp(
                             NoApiAccountCard(enabled = !isSending, onOpenSettings = { showSettings = true })
                         }
                         if (!isSending && !isPreparingSend && !isSwarmRunning &&
+                            liveVoiceSession == null && !isLiveVoiceConnecting &&
                             pendingSwarmPartial?.conversationId != selectedConversationId &&
                             interruptedUserMessage != null &&
                             retryContext?.conversationId != interruptedUserMessage.conversationId
