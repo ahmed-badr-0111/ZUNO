@@ -1,6 +1,5 @@
 package com.ahmedbadr.myai
 
-private const val DEFAULT_AUDIO_INSTRUCTION = "Summarize this recording and list its key points."
 
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
@@ -176,6 +175,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
+
+private const val DEFAULT_AUDIO_INSTRUCTION = "Summarize this recording and list its key points."
 
 private data class PendingMarkdownExport(
     val fileName: String,
