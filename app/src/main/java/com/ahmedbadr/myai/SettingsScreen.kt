@@ -291,7 +291,7 @@ internal fun SettingsScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.weight(1f)) {
                     OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { accountButtonWidthPx = it.width },
                         enabled = accounts.isNotEmpty() && !isBusy,
                         onClick = { accountMenuExpanded = true },
                         shape = RoundedCornerShape(14.dp),
@@ -304,6 +304,9 @@ internal fun SettingsScreen(
                     ZunoElevatedDropdownMenu(
                         expanded = accountMenuExpanded,
                         onDismissRequest = { accountMenuExpanded = false },
+                        modifier = Modifier.then(if (accountButtonWidthPx > 0) Modifier.width(with(LocalDensity.current) {
+                            accountButtonWidthPx.toDp()
+                        }) else Modifier).heightIn(max = 320.dp)
                     ) {
                         accounts.forEach { account ->
                             val isSelected = account.id == selectedAccountId
@@ -500,13 +503,12 @@ internal fun SettingsScreen(
                                             shape = RoundedCornerShape(50),
                                             color = accountAccentColor.copy(alpha = 0.14f)
                                         ) {
-                                            Text(
-                                                accountSeverityLabel,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = accountAccentColor
-                                            )
+                                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(Modifier.size(6.dp).clip(CircleShape).background(accountAccentColor))
+                                                Text(accountSeverityLabel, style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold, color = accountAccentColor)
+                                            }
                                         }
                                     }
                                     if (account.hasActiveCooldown) {
@@ -627,12 +629,25 @@ internal fun SettingsScreen(
                 title = "Voice & Privacy",
                 subtitle = "Read-aloud voice and privacy prompts"
             )
-            SettingDropdown(
-                label = "Read-aloud voice (TTS)",
-                value = GeminiTtsClient.resolveVoice(ttsVoice),
-                options = GeminiTtsClient.VOICE_OPTIONS,
-                onSelect = onTtsVoiceChange
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SettingDropdown("Read-aloud voice (TTS)", GeminiTtsClient.resolveVoice(ttsVoice), GeminiTtsClient.VOICE_OPTIONS, onTtsVoiceChange)
+                }
+                androidx.compose.material3.IconButton(
+                    modifier = Modifier.size(40.dp),
+                    enabled = isTtsPreviewPlaying || (canPreviewTtsVoice && !isTtsPreviewLoading),
+                    onClick = onToggleTtsVoicePreview
+                ) {
+                    if (isTtsPreviewLoading) androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp), strokeWidth = 2.dp
+                    ) else Icon(if (isTtsPreviewPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isTtsPreviewPlaying) "Stop voice preview" else "Preview voice",
+                        modifier = Modifier.size(20.dp))
+                }
+            }
+            ttsPreviewError?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Text(
                 "Used when reading assistant replies aloud (${GeminiTtsClient.MODEL_ID}).",
                 style = MaterialTheme.typography.bodySmall,
