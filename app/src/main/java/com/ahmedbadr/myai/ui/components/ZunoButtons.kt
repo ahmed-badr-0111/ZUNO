@@ -11,7 +11,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -123,7 +122,7 @@ internal fun ZunoSecondaryButton(
             if (enabled) MaterialTheme.colorScheme.outlineVariant
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
         ),
-        colors = OutlinedButtonDefaults.colors(
+        colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
         ),
