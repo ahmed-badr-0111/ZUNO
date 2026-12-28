@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
 import com.ahmedbadr.myai.ZunoAlertDialog
 import com.ahmedbadr.myai.ZunoDialogCancelButton
 import com.ahmedbadr.myai.ZunoDialogDestructiveButton
@@ -85,11 +85,12 @@ fun MemoryManagerPanel(
             Switch(checked = suggestionsEnabled, enabled = memoryEnabled, onCheckedChange = onSuggestionsEnabledChange, colors = zunoSwitchColors())
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { title = ""; content = ""; adding = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Add memory")
-            }
+            ZunoPrimaryButton(
+                text = "Add memory",
+                icon = Icons.Rounded.Add,
+                onClick = { title = ""; content = ""; adding = true },
+                modifier = Modifier.weight(1f)
+            )
             OutlinedButton(
                 onClick = { confirmClear = true },
                 enabled = memories.isNotEmpty(),
@@ -168,39 +169,20 @@ fun MemoryManagerPanel(
     }
 
     if (adding || editing != null) {
-        ZunoAlertDialog(
-            onDismissRequest = { adding = false; editing = null },
-            title = if (adding) "Add memory" else "Edit memory",
-            icon = Icons.Rounded.EditNote,
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it.take(80) },
-                        label = { Text("Title") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = zunoOutlinedTextFieldColors()
-                    )
-                    OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it.take(1000) },
-                        label = { Text("Information") },
-                        minLines = 3,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = zunoOutlinedTextFieldColors()
-                    )
-                }
-            },
-            confirmButton = {
-                ZunoDialogPrimaryButton("Save", enabled = title.isNotBlank() && content.isNotBlank(), onClick = {
-                    val current = editing
-                    if (current == null) onAdd(title.trim(), content.trim())
-                    else onUpdate(current.id, title.trim(), content.trim())
-                    adding = false; editing = null
-                })
-            },
-            dismissButton = { ZunoDialogCancelButton(onClick = { adding = false; editing = null }) }
+        MemoryEditorDialog(
+            adding = adding,
+            title = title,
+            content = content,
+            onTitleChange = { title = it.take(80) },
+            onContentChange = { content = it.take(1000) },
+            onDismiss = { adding = false; editing = null },
+            onSave = {
+                val current = editing
+                if (current == null) onAdd(title.trim(), content.trim())
+                else onUpdate(current.id, title.trim(), content.trim())
+                adding = false
+                editing = null
+            }
         )
     }
     if (confirmClear) {
@@ -214,4 +196,50 @@ fun MemoryManagerPanel(
             dismissButton = { ZunoDialogCancelButton(onClick = { confirmClear = false }) }
         )
     }
+}
+
+
+@Composable
+private fun MemoryEditorDialog(
+    adding: Boolean,
+    title: String,
+    content: String,
+    onTitleChange: (String) -> Unit,
+    onContentChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit
+) {
+    ZunoAlertDialog(
+        onDismissRequest = onDismiss,
+        title = if (adding) "Add memory" else "Edit memory",
+        icon = Icons.Rounded.EditNote,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = onTitleChange,
+                    label = { Text("Title") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
+                )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = onContentChange,
+                    label = { Text("Information") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = zunoOutlinedTextFieldColors()
+                )
+            }
+        },
+        confirmButton = {
+            ZunoDialogPrimaryButton(
+                "Save",
+                enabled = title.isNotBlank() && content.isNotBlank(),
+                onClick = onSave
+            )
+        },
+        dismissButton = { ZunoDialogCancelButton(onClick = onDismiss) }
+    )
 }
