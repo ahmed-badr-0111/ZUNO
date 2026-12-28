@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -119,6 +120,7 @@ internal fun ZunoAlertDialog(
                 ) {
                     if (icon != null) {
                         Surface(
+                            modifier = Modifier.size(42.dp),
                             shape = CircleShape,
                             color = if (isDestructive) {
                                 MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
@@ -130,17 +132,17 @@ internal fun ZunoAlertDialog(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(Modifier.padding(top = 10.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                     Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.padding(top = 10.dp))
+                    Spacer(Modifier.height(10.dp))
                     CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                         text()
                     }
-                    Spacer(Modifier.padding(top = 20.dp))
+                    Spacer(Modifier.height(20.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
