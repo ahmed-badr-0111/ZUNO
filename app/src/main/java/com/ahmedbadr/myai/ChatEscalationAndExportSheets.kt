@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +50,7 @@ internal fun EscalateToAgentSheet(
     priorTurnsCount: Int,
     defaultRecipe: SwarmRecipe,
     canLaunch: Boolean,
-    availableCustomSquads: List<CustomSquad> = emptyList(),
+    availableCustomSquads: List<CustomSquad> = emptyList<CustomSquad>(),
     defaultCustomSquadId: String? = null,
     onDismiss: () -> Unit,
     onLaunch: (SwarmRecipe, String, CustomSquad?) -> Unit
@@ -176,7 +174,7 @@ internal fun MarkdownExportSheet(
     var includeTrace by remember(fileName, hasTrace) { mutableStateOf(true) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF000000),
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
