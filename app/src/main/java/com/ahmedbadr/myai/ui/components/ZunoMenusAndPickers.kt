@@ -16,6 +16,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -138,6 +140,7 @@ internal fun ZunoSettingDropdown(
                     text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     onClick = { onSelect(key); expanded = false },
                     trailingIcon = if (key == value) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
+                    colors = MenuDefaults.itemColors(textColor = if (key == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface),
                     modifier = Modifier.widthIn(min = 200.dp)
                 )
             }
@@ -165,7 +168,8 @@ internal fun ZunoGroupedModelDropdownMenu(
             DropdownMenuItem(
                 text = { Text(topOption.second, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 onClick = { onSelectModel(topOption.first); onDismissRequest() },
-                trailingIcon = if (selectedModelId == topOption.first) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null
+                trailingIcon = if (selectedModelId == topOption.first) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
+                colors = MenuDefaults.itemColors(textColor = if (selectedModelId == topOption.first) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             )
             HorizontalDivider(color = ZunoDesignTokens.HairlineDivider)
         }
@@ -183,17 +187,15 @@ internal fun ZunoGroupedModelDropdownMenu(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(item.displayName, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (item.badge != null) {
-                                Text(
-                                    item.badge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
+                                Surface(shape = ZunoDesignTokens.PillShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
+                                    Text(item.badge, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                                }
                             }
                         }
                     },
                     onClick = { onSelectModel(item.id); onDismissRequest() },
-                    trailingIcon = if (selectedModelId == item.id) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null
+                    trailingIcon = if (selectedModelId == item.id) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
+                    colors = MenuDefaults.itemColors(textColor = if (selectedModelId == item.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 )
             }
             if (index < sections.lastIndex) {
@@ -265,7 +267,8 @@ internal fun ZunoSafetyDropdown(
                         }
                     },
                     onClick = { onSelectThreshold(option.key); expanded = false },
-                    trailingIcon = if (option.key == selectedThresholdKey) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null
+                    trailingIcon = if (option.key == selectedThresholdKey) ({ Icon(Icons.Rounded.Check, contentDescription = null) }) else null,
+                    colors = MenuDefaults.itemColors(textColor = if (option.key == selectedThresholdKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 )
             }
         }
