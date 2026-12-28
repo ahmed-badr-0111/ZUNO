@@ -2,28 +2,17 @@ package com.ahmedbadr.myai
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,14 +20,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.ModelCapability
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
@@ -73,7 +57,7 @@ internal fun thinkingBudgetOptions(
     capability: ModelCapability,
     currentValue: Int? = null
 ): List<Pair<String, String>> {
-    if (!capability.supportsThinkingBudget) return emptyList()
+    if (!capability.supportsThinkingBudget) return emptyList<Pair<String, String>>()
     val min = capability.thinkingBudgetMin ?: 0
     val max = capability.thinkingBudgetMax ?: return emptyList()
     val presets = listOf(
@@ -204,7 +188,7 @@ internal fun ModelSettingsPanel(
                     topK = capability.defaultTopK,
                     systemInstruction = systemInstruction,
                     creativity = if (capability.supportsSampling) creativity else "balanced",
-                    safetySettings = if (capability.supportsSafetySettings) safetySettings else emptyList()
+                    safetySettings = if (capability.supportsSafetySettings) safetySettings else emptyList<ModelSafetySetting>()
                 ))
             },
             icon = Icons.Rounded.Save
