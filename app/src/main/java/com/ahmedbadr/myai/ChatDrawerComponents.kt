@@ -27,9 +27,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.ahmedbadr.myai.ui.components.ZunoElevatedDropdownMenu
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,7 +65,7 @@ internal fun ChatHistoryDrawerContent(
     onRename: (String) -> Unit,
     onExport: (String) -> Unit,
     onDelete: (String) -> Unit,
-    messageSearchHits: List<MessageSearchHit> = emptyList(),
+    messageSearchHits: List<MessageSearchHit> = emptyList<MessageSearchHit>(),
     isSearchingMessages: Boolean = false,
     onSelectMessageHit: (conversationId: String, messageId: String) -> Unit = { _, _ -> },
     backupActionsEnabled: Boolean = true,
@@ -82,15 +82,12 @@ internal fun ChatHistoryDrawerContent(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Button(
+        ZunoPrimaryButton(
+            text = "New chat",
+            icon = Icons.Rounded.Add,
             onClick = onNewChat,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("New chat")
-        }
+            modifier = Modifier.fillMaxWidth()
+        )
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
@@ -259,12 +256,9 @@ private fun ConversationDrawerRow(
                             else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                DropdownMenu(
+                ZunoElevatedDropdownMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                    onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
                         text = { Text("Rename") },

@@ -73,12 +73,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -570,7 +570,7 @@ internal fun MessageBubble(
             verticalAlignment = Alignment.CenterVertically
         ) {
             MessageActionIconButton(
-                imageVector = if (copiedMessage) Icons.Rounded.Check else Icons.Filled.ContentCopy,
+                imageVector = if (copiedMessage) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                 description = if (copiedMessage) "Copied" else "Copy message",
                 enabled = message.content.isNotBlank(),
                 tintOverride = if (copiedMessage) Color(0xFF34D399) else null,
@@ -581,7 +581,7 @@ internal fun MessageBubble(
             )
             if (isUser) {
                 MessageActionIconButton(
-                    imageVector = Icons.Filled.Edit,
+                    imageVector = Icons.Rounded.Edit,
                     description = "Edit message",
                     enabled = canEdit,
                     onClick = onEdit
@@ -589,14 +589,14 @@ internal fun MessageBubble(
             }
             if (!isUser) {
                 MessageActionIconButton(
-                    imageVector = Icons.Filled.Refresh,
+                    imageVector = Icons.Rounded.Refresh,
                     description = "Regenerate response",
                     enabled = canRegenerate,
                     onClick = onRegenerate
                 )
             }
             MessageActionIconButton(
-                imageVector = Icons.Filled.Share,
+                imageVector = Icons.Rounded.Share,
                 description = "Share message",
                 enabled = message.content.isNotBlank(),
                 onClick = { onShare(message.content) }
@@ -631,8 +631,8 @@ internal fun MessageBubble(
             }
             if (!isUser) {
                 MessageActionIconButton(
-                    imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Filled.Stop
-                        else Icons.Filled.VolumeUp,
+                    imageVector = if (isPlayingSpeech || isGeneratingSpeech) Icons.Rounded.Stop
+                        else Icons.Rounded.VolumeUp,
                     description = when {
                         isGeneratingSpeech -> "Stop speech generation"
                         isPlayingSpeech -> "Stop reading"

@@ -64,12 +64,11 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +77,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +94,9 @@ import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmPreFlightEstimate
 import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.WorkspaceWorld
+import com.ahmedbadr.myai.ui.components.ZunoElevatedDropdownMenu
+import com.ahmedbadr.myai.ui.components.ZunoGroupedModelDropdownMenu
+import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
 
 internal data class SwarmComposerUiState(
     internal val world: WorkspaceWorld = WorkspaceWorld.CHAT,
@@ -116,7 +119,7 @@ internal data class SwarmComposerUiState(
 internal fun ChatTopBar(
     selectedModelId: String,
     modelMenuExpanded: Boolean,
-    onModelMenuExpandedChange: (Boolean) -> Unit,
+    onModelMenuExpandedChange: (Boolean) -> Unit = {},
     onSelectModel: (String) -> Unit,
     accountStatus: String,
     isStreaming: Boolean,
@@ -132,6 +135,9 @@ internal fun ChatTopBar(
     showNoAccountWarning: Boolean = !hasAccount,
     isAgentWorld: Boolean = false
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onModelMenuExpandedChange(false) }
+    }
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
     val statusColor = when {
         isStreaming -> MaterialTheme.colorScheme.primary
@@ -221,31 +227,13 @@ internal fun ChatTopBar(
                         )
                     }
                 }
-                DropdownMenu(
+                ZunoGroupedModelDropdownMenu(
                     expanded = modelMenuExpanded,
                     onDismissRequest = { onModelMenuExpandedChange(false) },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
-                ) {
-                    ModelCapabilityRegistry.chatModels.forEach { model ->
-                        val active = model.id == selectedModelId
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    model.displayName,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            trailingIcon = if (active) {
-                                { Icon(Icons.Rounded.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
-                            } else null,
-                            onClick = { onSelectModel(model.id) },
-                            enabled = controlsEnabled
-                        )
-                    }
-                }
+                    selectedModelId = selectedModelId,
+                    models = ModelCapabilityRegistry.chatModels.map { it.id to it.displayName },
+                    onSelectModel = onSelectModel
+                )
             }
         }
         if (showInChatSearchAction) {
@@ -594,13 +582,13 @@ internal fun ChatComposer(
                         val accent = if (world == WorkspaceWorld.AGENT) MaterialTheme.colorScheme.tertiary
                             else MaterialTheme.colorScheme.primary
                         Surface(
-                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable(
+                            modifier = Modifier.clip(ZunoDesignTokens.PillShape).clickable(
                                 enabled = swarmUiState.canToggleWorld && !active
                             ) { swarmUiState.onSelectWorld(world) },
-                            shape = RoundedCornerShape(50),
+                            shape = ZunoDesignTokens.PillShape,
                             color = if (active) {
                                 if (world == WorkspaceWorld.AGENT) MaterialTheme.colorScheme.tertiaryContainer
-                                else MaterialTheme.colorScheme.primaryContainer
+                                else ZunoDesignTokens.CtaPrimaryContainer
                             } else Color.Transparent,
                             border = if (active) BorderStroke(1.dp, accent.copy(alpha = 0.65f)) else null
                         ) {
@@ -616,9 +604,10 @@ internal fun ChatComposer(
                                     if (world == WorkspaceWorld.CHAT) "Chat" else "Agent",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                        alpha = if (swarmUiState.canToggleWorld) 1f else 0.45f
-                                    )
+                                    color = if (active && world == WorkspaceWorld.CHAT) ZunoDesignTokens.CtaPrimaryContent
+                                        else if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = if (swarmUiState.canToggleWorld) 1f else 0.45f
+                                        )
                                 )
                             }
                         }
@@ -701,7 +690,7 @@ internal fun ChatComposer(
                         enabled = !swarmUiState.isSwarmRunning,
                         onClick = swarmUiState.onOpenAgentSettings
                     ) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Agent settings", tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Agent settings", tint = MaterialTheme.colorScheme.tertiary)
                     }
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -916,12 +905,9 @@ internal fun ChatComposer(
                         Icon(Icons.Rounded.Add, contentDescription = "Open tools", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canOpenTools) 1f else 0.4f))
                     }
                 }
-                DropdownMenu(
+                ZunoElevatedDropdownMenu(
                     expanded = toolsExpanded,
-                    onDismissRequest = { onToolsExpandedChange(false) },
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                    onDismissRequest = { onToolsExpandedChange(false) }
                 ) {
                     DropdownMenuItem(
                         text = { Text("Live transcription") },

@@ -1,6 +1,10 @@
 package com.ahmedbadr.myai
 
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 
 import androidx.compose.ui.platform.LocalDensity
 
@@ -49,8 +53,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.ModalDrawerSheet
@@ -89,8 +91,10 @@ import com.ahmedbadr.myai.data.backup.cleanupAfterBackupImportFailure
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.local.entity.ConversationEntity
 import com.ahmedbadr.myai.data.local.entity.MessageEntity
+import com.ahmedbadr.myai.data.local.entity.MemoryEntity
 import com.ahmedbadr.myai.data.repository.MemorySuggestionGenerator
 import com.ahmedbadr.myai.ui.theme.MyAiTheme
+import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.MessageSearchHit
 import com.ahmedbadr.myai.data.repository.findInChatMatchMessageIds
@@ -220,7 +224,7 @@ fun MyAiApp(
     val loadedAccounts by remember(localData) { localData.observeApiAccounts() }.collectAsState(initial = null)
     val accounts = loadedAccounts.orEmpty()
     val memories by remember(localData) { localData.observeMemories() }
-        .collectAsState(initial = emptyList())
+        .collectAsState(initial = emptyList<MemoryEntity>())
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
     val swarmPreferencesStore = remember(context) { SwarmPreferencesStore(context) }
     val swarmBlackBoxStore = remember(context) { SwarmBlackBoxStore(context) }
@@ -265,7 +269,7 @@ fun MyAiApp(
         customSquads.firstOrNull { it.id == swarmConfig.selectedCustomSquadId }
             ?: customSquads.firstOrNull() ?: builtInCustomSquads().first()
     }
-    var customAgentSafetySettings by remember { mutableStateOf<List<ModelSafetySetting>>(emptyList()) }
+    var customAgentSafetySettings by remember { mutableStateOf<List<ModelSafetySetting>>(emptyList<ModelSafetySetting>()) }
     var showAgentSettingsSheet by remember { mutableStateOf(false) }
     var inspectedSwarmTrace by remember { mutableStateOf<SwarmRunTrace?>(null) }
     var conversationSwarmTraces by remember { mutableStateOf<Map<String, SwarmRunTrace>>(emptyMap()) }
@@ -387,7 +391,7 @@ fun MyAiApp(
     var conversationActionId by remember { mutableStateOf<String?>(null) }
     var exportConversationId by rememberSaveable { mutableStateOf<String?>(null) }
     var conversationSearchQuery by rememberSaveable { mutableStateOf("") }
-    var globalMessageSearchHits by remember { mutableStateOf<List<MessageSearchHit>>(emptyList()) }
+    var globalMessageSearchHits by remember { mutableStateOf<List<MessageSearchHit>>(emptyList<MessageSearchHit>()) }
     var isSearchingGlobalMessages by remember { mutableStateOf(false) }
     var inChatSearchOpen by rememberSaveable { mutableStateOf(false) }
     var inChatSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -418,7 +422,7 @@ fun MyAiApp(
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(conversationSearchQuery) {
         if (conversationSearchQuery.isBlank()) {
-            globalMessageSearchHits = emptyList()
+            globalMessageSearchHits = emptyList<MessageSearchHit>()
             isSearchingGlobalMessages = false
             return@LaunchedEffect
         }
@@ -432,7 +436,7 @@ fun MyAiApp(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            globalMessageSearchHits = emptyList()
+            globalMessageSearchHits = emptyList<MessageSearchHit>()
         } finally {
             isSearchingGlobalMessages = false
         }
@@ -442,6 +446,13 @@ fun MyAiApp(
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
+    var isHomeModelMenuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettings, drawerState.isOpen) {
+        if (showSettings || drawerState.isOpen) {
+            isHomeModelMenuExpanded = false
+            modelMenuExpanded = false
+        }
+    }
     var selectedAudioFile by remember { mutableStateOf<AudioFileSelection?>(null) }
     var selectedImages by generationOwner.selectedImages
     var selectedDocuments by generationOwner.selectedDocuments
@@ -886,12 +897,12 @@ fun MyAiApp(
                 raw.fill(0)
                 val metadataByName = backup.conversations.flatMap { it.messages }
                     .flatMap { message ->
-                        if (message.attachmentsJson.isNullOrBlank()) emptyList()
+                        if (message.attachmentsJson.isNullOrBlank()) emptyList<StoredGeminiImage>()
                         else imageStore.decodeMetadata(message.attachmentsJson)
                     }.associateBy { it.fileName }
                 val documentMetadataByName = backup.conversations.flatMap { it.messages }
                     .flatMap { message ->
-                        if (message.attachmentsJson.isNullOrBlank()) emptyList()
+                        if (message.attachmentsJson.isNullOrBlank()) emptyList<StoredGeminiDocument>()
                         else GeminiDocumentAttachmentStore.decodeDocumentMetadata(message.attachmentsJson)
                     }.associateBy { it.fileName }
                 try {
@@ -1507,7 +1518,7 @@ fun MyAiApp(
     var poolHealthRefreshTrigger by remember { mutableStateOf(0) }
     var selectedUsageSnapshot by remember { mutableStateOf<ModelUsageSnapshot?>(null) }
     var poolUsageSummary by remember { mutableStateOf<PoolAggregateUsageSummary?>(null) }
-    var poolHealthAccounts by remember { mutableStateOf<List<PoolAccountHealthUi>>(emptyList()) }
+    var poolHealthAccounts by remember { mutableStateOf<List<PoolAccountHealthUi>>(emptyList<PoolAccountHealthUi>()) }
     var poolHealthNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val monitoredPoolModels = remember(selectedCapability) {
         listOf(
@@ -1614,7 +1625,7 @@ fun MyAiApp(
                     topP = if (selectedCapability.supportsSampling) topPText.toDoubleOrNull() else null,
                     topK = if (selectedCapability.supportsSampling) topKText.toIntOrNull() else null,
                     systemInstruction = if (selectedCapability.supportsSystemInstruction) systemInstructionText else "",
-                    stopSequences = if (selectedCapability.supportsStopSequences) stopSequencesText.lines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList(),
+                    stopSequences = if (selectedCapability.supportsStopSequences) stopSequencesText.lines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList<String>(),
                     seed = if (selectedCapability.supportsSeed) {
                         if (seedText.isBlank()) null else seedText.toIntOrNull() ?: -1
                     } else null,
@@ -1629,7 +1640,7 @@ fun MyAiApp(
                     } else null,
                     includeThoughts = selectedCapability.supportsIncludeThoughts && includeThoughts,
                     creativity = if (selectedCapability.supportsSampling) creativity else "balanced",
-                    safetySettings = if (selectedCapability.supportsSafetySettings) safetySettings else emptyList()
+                    safetySettings = if (selectedCapability.supportsSafetySettings) safetySettings else emptyList<ModelSafetySetting>()
                 )
             )
         }.getOrNull()
@@ -1652,7 +1663,7 @@ fun MyAiApp(
         val traces = selectedConversationId?.let { convId ->
             withContext(Dispatchers.IO) {
                 runCatching { swarmBlackBoxStore.loadTracesForConversation(convId) }
-                    .getOrDefault(emptyList())
+                    .getOrDefault(emptyList<SwarmRunTrace>())
                     .filter { it.messageId != null }
                     .associateBy { it.messageId!! }
             }
@@ -1730,7 +1741,7 @@ fun MyAiApp(
         selectedConversationId?.let { localData.observeMessages(it) }
             ?: flowOf(emptyList<MessageEntity>())
     }
-    val rawMessages by messagesFlow.collectAsState(initial = emptyList())
+    val rawMessages by messagesFlow.collectAsState(initial = emptyList<MessageEntity>())
     val messages = remember(selectedConversationId, rawMessages) {
         filterItemsForConversation(selectedConversationId, rawMessages) { it.conversationId }
     }
@@ -1847,7 +1858,7 @@ fun MyAiApp(
             GeminiDocumentAttachmentStore.isSupportedByCapability(it, selectedCapability)
         }
     val inChatMatchIds = remember(messages, inChatSearchOpen, inChatSearchQuery) {
-        if (!inChatSearchOpen) emptyList() else findInChatMatchMessageIds(messages, inChatSearchQuery)
+        if (!inChatSearchOpen) emptyList<String>() else findInChatMatchMessageIds(messages, inChatSearchQuery)
     }
     val inChatMatchIdSet = remember(inChatMatchIds) { inChatMatchIds.toSet() }
     val safeActiveMatchIndex = if (inChatMatchIds.isEmpty()) -1 else activeSearchMatchIndex.coerceIn(0, inChatMatchIds.lastIndex)
@@ -1887,8 +1898,8 @@ fun MyAiApp(
             documentStore.delete(discardedDocuments)
         }
         draft = ""
-        selectedImages = emptyList()
-        selectedDocuments = emptyList()
+        selectedImages = emptyList<StoredGeminiImage>()
+        selectedDocuments = emptyList<StoredGeminiDocument>()
         editingMessageId = null
         editingOriginalImageNames = emptySet()
         editingOriginalDocumentNames = emptySet()
@@ -1908,11 +1919,11 @@ fun MyAiApp(
         prefix.map { message ->
             val json = message.attachmentsJson
             val imageTags = json?.takeIf { it.isNotBlank() }?.let { value ->
-                runCatching { imageStore.decodeMetadata(value) }.getOrDefault(emptyList())
+                runCatching { imageStore.decodeMetadata(value) }.getOrDefault(emptyList<StoredGeminiImage>())
                     .map { img -> "[Image: ${img.displayName}]" }
             }.orEmpty()
             val documentTags = json?.takeIf { it.isNotBlank() }?.let { value ->
-                runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(value) }.getOrDefault(emptyList())
+                runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(value) }.getOrDefault(emptyList<StoredGeminiDocument>())
                     .map { doc -> "[Document: ${doc.displayName}]" }
             }.orEmpty()
             CompactionSourceMessage(
@@ -1975,8 +1986,8 @@ fun MyAiApp(
         scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
         selectedConversationId = null
         draft = ""
-        selectedImages = emptyList()
-        selectedDocuments = emptyList()
+        selectedImages = emptyList<StoredGeminiImage>()
+        selectedDocuments = emptyList<StoredGeminiDocument>()
         editingMessageId = null
         editingOriginalImageNames = emptySet()
         editingOriginalDocumentNames = emptySet()
@@ -2175,11 +2186,11 @@ fun MyAiApp(
                     val json = message.attachmentsJson
                     if (json.isNullOrBlank()) return
                     val clonedImages = imageStore.cloneImages(
-                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList<StoredGeminiImage>())
                     )
                     createdClonedImages += clonedImages
                     val clonedDocuments = documentStore.cloneDocuments(
-                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList<StoredGeminiDocument>())
                     )
                     createdClonedDocuments += clonedDocuments
                     clonedAttachmentsBySourceMessageId[message.id] =
@@ -2188,12 +2199,12 @@ fun MyAiApp(
                 plan.preservedVerbatimMessages.forEach { cloneAttachments(it) }
                 val prefillJson = split.prefillUserMessage?.attachmentsJson
                 val clonedDraftImages = prefillJson?.takeIf { it.isNotBlank() }?.let { json ->
-                    imageStore.cloneImages(runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList()))
+                    imageStore.cloneImages(runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList<StoredGeminiImage>()))
                         .also { createdClonedImages += it }
                 }.orEmpty()
                 val clonedDraftDocuments = prefillJson?.takeIf { it.isNotBlank() }?.let { json ->
                     documentStore.cloneDocuments(
-                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList<StoredGeminiDocument>())
                     ).also { createdClonedDocuments += it }
                 }.orEmpty()
                 val nowMillis = System.currentTimeMillis()
@@ -2293,8 +2304,8 @@ fun MyAiApp(
         val retainedNames = imagesBeingSent.map { it.fileName }.toSet()
         val retainedDocumentNames = documentsBeingSent.map { it.fileName }.toSet()
         draft = ""
-        selectedImages = emptyList()
-        selectedDocuments = emptyList()
+        selectedImages = emptyList<StoredGeminiImage>()
+        selectedDocuments = emptyList<StoredGeminiDocument>()
         editingOriginalDocumentNames = emptySet()
         val started = generationOwner.launchPreparation { prepRunId ->
             try {
@@ -2705,6 +2716,7 @@ fun MyAiApp(
         MyAiTheme {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                scrimColor = ZunoDesignTokens.DrawerScrim,
                 gesturesEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting,
                 drawerContent = {
                     ModalDrawerSheet(
@@ -2739,8 +2751,8 @@ fun MyAiApp(
                                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                                 scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                 draft = ""
-                                selectedImages = emptyList()
-                                selectedDocuments = emptyList()
+                                selectedImages = emptyList<StoredGeminiImage>()
+                                selectedDocuments = emptyList<StoredGeminiDocument>()
                                 editingMessageId = null
                                 editingOriginalImageNames = emptySet()
                                 editingOriginalDocumentNames = emptySet()
@@ -2789,8 +2801,8 @@ fun MyAiApp(
                                 val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                                 scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                 draft = ""
-                                selectedImages = emptyList()
-                                selectedDocuments = emptyList()
+                                selectedImages = emptyList<StoredGeminiImage>()
+                                selectedDocuments = emptyList<StoredGeminiDocument>()
                                 editingMessageId = null
                                 editingOriginalImageNames = emptySet()
                                 editingOriginalDocumentNames = emptySet()
@@ -2823,10 +2835,10 @@ fun MyAiApp(
                                                             ?: return@mapNotNull null
                                                         val imageNames = runCatching {
                                                             imageStore.decodeMetadata(json).map { it.displayName }
-                                                        }.getOrDefault(emptyList())
+                                                        }.getOrDefault(emptyList<String>())
                                                         val documentNames = runCatching {
                                                             GeminiDocumentAttachmentStore.decodeDocumentMetadata(json).map { it.displayName }
-                                                        }.getOrDefault(emptyList())
+                                                        }.getOrDefault(emptyList<String>())
                                                         val labels = (imageNames + documentNames).distinct()
                                                         if (labels.isEmpty()) null else item.id to labels
                                                     }.toMap()
@@ -2873,6 +2885,7 @@ fun MyAiApp(
                 }
             }
             Scaffold(modifier = Modifier.imePadding()) { innerPadding ->
+                Box(Modifier.fillMaxSize()) {
                 if (showSettings) {
                     SettingsScreen(
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
@@ -2902,6 +2915,7 @@ fun MyAiApp(
                                 } else {
                                     "No active cooldowns to reset."
                                 }
+
                                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -3047,7 +3061,8 @@ fun MyAiApp(
                             Toast.makeText(context, "Privacy notices restored.", Toast.LENGTH_SHORT).show()
                         }
                     )
-                } else {
+                }
+ else {
                     Column(
                         modifier = Modifier.fillMaxSize()
                             .padding(innerPadding)
@@ -3057,7 +3072,10 @@ fun MyAiApp(
                         ChatTopBar(
                             selectedModelId = selectedModelId,
                             modelMenuExpanded = modelMenuExpanded,
-                            onModelMenuExpandedChange = { modelMenuExpanded = it },
+                            onModelMenuExpandedChange = {
+                                modelMenuExpanded = it
+                                isHomeModelMenuExpanded = it
+                            },
                             onSelectModel = { newModelId ->
                                 selectedModelId = newModelId
                                 modelMenuExpanded = false
@@ -3646,8 +3664,8 @@ fun MyAiApp(
                                 editingOriginalImageNames = emptySet()
                                 editingOriginalDocumentNames = emptySet()
                                 draft = ""
-                                selectedImages = emptyList()
-                                selectedDocuments = emptyList()
+                                selectedImages = emptyList<StoredGeminiImage>()
+                                selectedDocuments = emptyList<StoredGeminiDocument>()
                             },
                             toolsExpanded = composerToolsExpanded,
                             onToolsExpandedChange = { composerToolsExpanded = it },
@@ -3785,8 +3803,8 @@ fun MyAiApp(
                                             editingOriginalImageNames = emptySet()
                                             editingOriginalDocumentNames = emptySet()
                                             draft = ""
-                                            selectedImages = emptyList()
-                                            selectedDocuments = emptyList()
+                                            selectedImages = emptyList<StoredGeminiImage>()
+                                            selectedDocuments = emptyList<StoredGeminiDocument>()
                                         }
                                         workspaceWorldName = newWorld.name
                                     }
@@ -3833,6 +3851,18 @@ fun MyAiApp(
                                     }
                                 }
                             )
+                        )
+                    }
+                }
+                    AnimatedVisibility(
+                        visible = isHomeModelMenuExpanded,
+                        modifier = Modifier.fillMaxSize(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize()
+                                .background(ZunoDesignTokens.DropdownBackdropScrim)
                         )
                     }
                 }
@@ -4102,8 +4132,8 @@ fun MyAiApp(
                             val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
                             scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                             draft = ""
-                            selectedImages = emptyList()
-                            selectedDocuments = emptyList()
+                            selectedImages = emptyList<StoredGeminiImage>()
+                            selectedDocuments = emptyList<StoredGeminiDocument>()
                             editingMessageId = null
                             editingOriginalImageNames = emptySet()
                             editingOriginalDocumentNames = emptySet()
@@ -4120,12 +4150,12 @@ fun MyAiApp(
                             cleanup = { deletedMessages ->
                                 val images = deletedMessages.flatMap { stored ->
                                     stored.attachmentsJson?.let { json ->
-                                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList())
+                                        runCatching { imageStore.decodeMetadata(json) }.getOrDefault(emptyList<StoredGeminiImage>())
                                     }.orEmpty()
                                 }.distinctBy { it.fileName }
                                 val documents = deletedMessages.flatMap { stored ->
                                     stored.attachmentsJson?.let { json ->
-                                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList())
+                                        runCatching { GeminiDocumentAttachmentStore.decodeDocumentMetadata(json) }.getOrDefault(emptyList<StoredGeminiDocument>())
                                     }.orEmpty()
                                 }.distinctBy { it.fileName }
                                 runCatching { imageStore.delete(images) }

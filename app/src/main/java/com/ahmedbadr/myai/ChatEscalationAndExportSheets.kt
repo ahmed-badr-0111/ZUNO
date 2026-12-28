@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +23,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoSecondaryButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +49,7 @@ internal fun EscalateToAgentSheet(
     priorTurnsCount: Int,
     defaultRecipe: SwarmRecipe,
     canLaunch: Boolean,
-    availableCustomSquads: List<CustomSquad> = emptyList(),
+    availableCustomSquads: List<CustomSquad> = emptyList<CustomSquad>(),
     defaultCustomSquadId: String? = null,
     onDismiss: () -> Unit,
     onLaunch: (SwarmRecipe, String, CustomSquad?) -> Unit
@@ -64,7 +63,7 @@ internal fun EscalateToAgentSheet(
     var focusNote by remember(targetMessageId) { mutableStateOf("") }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF000000),
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -135,26 +134,31 @@ internal fun EscalateToAgentSheet(
                 value = focusNote, onValueChange = { if (it.length <= 600) focusNote = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("Focus instruction (optional)") },
                 placeholder = { Text("What should the agents pay special attention to?") },
-                minLines = 1, maxLines = 3, shape = RoundedCornerShape(13.dp)
+                minLines = 1, maxLines = 3, shape = MaterialTheme.shapes.medium
             )
             Text(
                 "Includes original question + target reply" +
                     if (priorTurnsCount > 0) " · $priorTurnsCount prior turns" else "",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = { onLaunch(selectedRecipe, focusNote.trim(), if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) activeSquad else null) }, enabled = canLaunch,
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+            ZunoPrimaryButton(
+                onClick = { onLaunch(selectedRecipe, focusNote.trim(), if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) activeSquad else null) },
+                enabled = canLaunch,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(
                     when (selectedRecipe) {
                         SwarmRecipe.WAR_ROOM -> "Launch War Room"
                         SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
                         SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
                         SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.let { "Launch ${it.name}" } ?: "Launch Custom Squad"
-                    }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp)) { Text("Cancel") }
+                shape = MaterialTheme.shapes.medium) { Text("Cancel") }
         }
     }
 }
@@ -169,7 +173,7 @@ internal fun MarkdownExportSheet(
     var includeTrace by remember(fileName, hasTrace) { mutableStateOf(true) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF000000),
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
@@ -191,10 +195,11 @@ internal fun MarkdownExportSheet(
                     Switch(checked = includeTrace, onCheckedChange = { includeTrace = it })
                 }
             }
-            Button(onClick = { onSaveFile(includeTrace) }, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp)) { Text("Save .md file") }
-            OutlinedButton(onClick = { onShareFile(includeTrace) }, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp)) { Text("Share .md file") }
+            ZunoPrimaryButton(text = "Save .md file", onClick = { onSaveFile(includeTrace) },
+                modifier = Modifier.fillMaxWidth())
+            ZunoSecondaryButton(onClick = { onShareFile(includeTrace) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Share .md file")
+            }
         }
     }
 }

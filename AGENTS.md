@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (87 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (90 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -155,7 +155,12 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 ### `ui/`
 - `MemoryManagerPanel.kt` — Memory management panel UI.
 
-#### `ui/theme/`
+##### `ui/components/`
+- `ZunoButtons.kt` — Shared AMOLED CTA button variants and icon-button primitives.
+- `ZunoCardsAndHeaders.kt` — Shared elevated card surfaces, section headers, and reusable content containers.
+- `ZunoMenusAndPickers.kt` — Elevated dropdown menus, grouped model pickers, and unified safety-threshold catalog.
+
+### `ui/theme/`
 - `MyAiTheme.kt` — Compose theme, colors, and typography definitions.
 
 ### Android Resources (`app/src/main/res/`)

@@ -36,7 +36,7 @@ private val ZunoDarkColorScheme = darkColorScheme(
     inverseSurface = Color(0xFFE4F1FF),
     inverseOnSurface = Color(0xFF101722),
     error = Color(0xFFFF6B6B),
-    onError = Color(0xFF2B0004),
+    onError = Color.White,
     errorContainer = Color(0xFF3A1219),
     onErrorContainer = Color(0xFFFFD6D6),
     outline = Color(0xFF52708F),
@@ -50,6 +50,21 @@ private val ZunoDarkColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF101B2B),
     surfaceContainerHighest = Color(0xFF16243A)
 )
+
+internal object ZunoDesignTokens {
+    val CtaPrimaryContainer = Color(0xFF1D72E8)
+    val CtaPrimaryContent = Color.White
+    val CtaDestructiveContainer = Color(0xFFEF4444)
+    val CtaDestructiveContent = Color.White
+    val ElevatedMenuContainer = Color(0xFF1B2A40)
+    val ElevatedMenuBorder = Color.White.copy(alpha = 0.12f)
+    val ElevatedMenuShadowElevation = 12.dp
+    val DialogScrim = Color.Black.copy(alpha = 0.78f)
+    val DrawerScrim = Color.Black.copy(alpha = 0.72f)
+    val DropdownBackdropScrim = Color.Black.copy(alpha = 0.48f)
+    val HairlineDivider = Color.White.copy(alpha = 0.08f)
+    val PillShape = RoundedCornerShape(50)
+}
 
 private val ZunoShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),

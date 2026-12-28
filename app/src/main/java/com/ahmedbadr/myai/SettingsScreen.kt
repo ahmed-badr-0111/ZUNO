@@ -16,7 +16,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,24 +67,16 @@ import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageSnapshot
 import com.ahmedbadr.myai.gemini.ApiPoolAccountStatus
 import com.ahmedbadr.myai.gemini.GeminiTtsClient
+import com.ahmedbadr.myai.ui.components.ZunoCard
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoElevatedDropdownMenu
 
 @Composable
 internal fun ZunoSettingsCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content
-        )
-    }
+    ZunoCard(modifier = modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
@@ -96,24 +86,12 @@ internal fun ZunoSectionHeader(
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        trailing?.invoke()
-    }
+    com.ahmedbadr.myai.ui.components.ZunoSectionHeader(
+        icon = icon,
+        title = title,
+        subtitle = subtitle,
+        trailing = trailing
+    )
 }
 
 @Composable
@@ -266,12 +244,9 @@ internal fun SettingsScreen(
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    DropdownMenu(
+                    ZunoElevatedDropdownMenu(
                         expanded = accountMenuExpanded,
                         onDismissRequest = { accountMenuExpanded = false },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
                     ) {
                         accounts.forEach { account ->
                             val isSelected = account.id == selectedAccountId
@@ -290,16 +265,13 @@ internal fun SettingsScreen(
                         }
                     }
                 }
-                FilledTonalButton(
-                    enabled = !isBusy,
+                ZunoPrimaryButton(
+                    text = "Add Account",
                     onClick = onAddAccount,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add Account", maxLines = 1)
-                }
+                    modifier = Modifier,
+                    enabled = !isBusy,
+                    icon = Icons.Rounded.Add
+                )
             }
             if (selectedAccountId != null) {
                 OutlinedButton(

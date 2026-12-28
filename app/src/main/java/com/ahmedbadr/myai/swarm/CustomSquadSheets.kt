@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,8 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoDestructiveButton
 import androidx.compose.ui.unit.dp
 import java.util.UUID
 import kotlin.math.abs
@@ -58,25 +63,25 @@ internal fun CustomSquadsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF000000),
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .imePadding().padding(horizontal = 18.dp, vertical = 10.dp),
+                .navigationBarsPadding().imePadding().padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("My Squads", modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Button(onClick = onCreateNewSquad) { Text("+ New Squad") }
+                ZunoPrimaryButton(text = "+ New Squad", onClick = onCreateNewSquad)
             }
             Text("Run a starter template or build your own multi-agent squad.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Text("Your Squads", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (userSquads.isEmpty()) {
-                Surface(color = Color(0xFF101010), shape = RoundedCornerShape(13.dp),
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))) {
                     Text("Clone any template below or tap + New Squad to customize your own team.",
                         modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -117,8 +122,8 @@ private fun CustomSquadCard(
     val active = squad.id == selectedSquadId && isCustomSquadRecipeActive
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFF0D0D0D),
-        shape = RoundedCornerShape(15.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
         border = BorderStroke(if (active) 1.5.dp else 1.dp,
             if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f))
     ) {
@@ -126,12 +131,12 @@ private fun CustomSquadCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 SquadPill(squad.badge)
                 Text(squad.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold)
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SquadPill(if (active) "ACTIVE" else if (squad.isBuiltIn) "TEMPLATE" else "CUSTOM")
             }
             if (squad.description.isNotBlank()) {
                 Text(squad.description, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 when (squad.pattern) {
@@ -144,12 +149,12 @@ private fun CustomSquadCard(
                 squad.members.forEach { member -> SquadPill(member.name) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Button(onClick = onSelect) { Text(if (active) "Active" else "Use Squad") }
+                ZunoPrimaryButton(text = if (active) "Active" else "Use Squad", onClick = onSelect)
                 TextButton(onClick = onClone) { Text("Clone") }
                 if (!squad.isBuiltIn) {
                     TextButton(onClick = onEdit) { Text("Edit") }
                     if (confirmDelete) {
-                        TextButton(onClick = onConfirmDelete) { Text("Confirm") }
+                        ZunoDestructiveButton(text = "Confirm", onClick = onConfirmDelete)
                         TextButton(onClick = onCancelDelete) { Text("Cancel") }
                     } else {
                         TextButton(onClick = onRequestDelete) { Text("Delete") }
@@ -191,11 +196,11 @@ internal fun CustomSquadEditorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF000000),
+        containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
@@ -223,7 +228,7 @@ internal fun CustomSquadEditorSheet(
             Text("Members (${members.size}/$MAX_CUSTOM_SQUAD_MEMBERS)",
                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             members.forEachIndexed { index, member ->
-                Surface(color = Color(0xFF0D0D0D), shape = RoundedCornerShape(13.dp),
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -233,10 +238,10 @@ internal fun CustomSquadEditorSheet(
                             Spacer(Modifier.weight(1f))
                             TextButton(enabled = index > 0, onClick = {
                                 members = members.toMutableList().also { it.add(index - 1, it.removeAt(index)) }
-                            }) { Text("↑") }
+                            }) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move member up", modifier = Modifier.size(18.dp)) }
                             TextButton(enabled = index < members.lastIndex, onClick = {
                                 members = members.toMutableList().also { it.add(index + 1, it.removeAt(index)) }
-                            }) { Text("↓") }
+                            }) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move member down", modifier = Modifier.size(18.dp)) }
                             IconButton(enabled = members.size > MIN_CUSTOM_SQUAD_MEMBERS,
                                 onClick = { members = members.filterNot { it.id == member.id } }) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Remove member")
@@ -274,7 +279,8 @@ internal fun CustomSquadEditorSheet(
                 placeholder = { Text("How should the Final Judge synthesize and format the answer?") })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(
+                ZunoPrimaryButton(
+                    text = "Save Squad",
                     onClick = {
                         onSave(sanitizeCustomSquad(CustomSquad(
                             id = initialSquad?.id ?: UUID.randomUUID().toString(),
@@ -285,7 +291,7 @@ internal fun CustomSquadEditorSheet(
                     enabled = name.isNotBlank() && members.size >= MIN_CUSTOM_SQUAD_MEMBERS &&
                         members.all { it.name.isNotBlank() && it.instruction.isNotBlank() },
                     modifier = Modifier.weight(1f)
-                ) { Text("Save Squad") }
+                )
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -295,8 +301,8 @@ internal fun CustomSquadEditorSheet(
 @Composable
 private fun SquadPatternOption(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(modifier = modifier, onClick = onClick,
-        color = if (selected) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f) else Color(0xFF101010),
-        shape = RoundedCornerShape(11.dp),
+        color = if (selected) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.small,
         border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))) {
         Text(label, modifier = Modifier.padding(9.dp), style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
