@@ -546,9 +546,22 @@ internal fun SettingsScreen(
                                             }
                                             val lastHttpSuffix = if (row.health.state == ApiPoolAccountStatus.READY && row.health.lastHttpStatus > 0 && row.health.lastHttpStatus != 200) " · Last HTTP ${row.health.lastHttpStatus}" else ""
                                             Text(
-                                                "Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · Fail: ${row.health.failures}$lastHttpSuffix",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                buildAnnotatedString {
+                                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                                        append("Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · ")
+                                                    }
+                                                    withStyle(SpanStyle(
+                                                        color = if (row.health.failures > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontWeight = if (row.health.failures > 0) FontWeight.SemiBold else FontWeight.Normal
+                                                    )) { append("Fail: ${row.health.failures}") }
+                                                    if (lastHttpSuffix.isNotEmpty()) {
+                                                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" · ") }
+                                                        withStyle(SpanStyle(color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)) {
+                                                            append("Last HTTP ${row.health.lastHttpStatus}")
+                                                        }
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall
                                             )
                                         }
                                     }
@@ -723,15 +736,18 @@ internal fun AddApiAccountDialog(
     var label by rememberSaveable { mutableStateOf("My account") }
     var project by rememberSaveable { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
 
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Add Gemini Account",
         icon = Icons.Rounded.Key,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = label,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { label = it },
                     label = { Text("Account name") },
                     singleLine = true,
@@ -740,6 +756,7 @@ internal fun AddApiAccountDialog(
                 )
                 OutlinedTextField(
                     value = project,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { project = it },
                     label = { Text("Project name") },
                     singleLine = true,
@@ -748,9 +765,21 @@ internal fun AddApiAccountDialog(
                 )
                 OutlinedTextField(
                     value = key,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { key = it },
                     label = { Text("Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = {
+                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { key = it }
+                            }) { Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste API key", modifier = Modifier.size(18.dp)) }
+                            androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
+                                Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKey) "Hide API key" else "Show API key", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = zunoOutlinedTextFieldColors()
@@ -765,7 +794,7 @@ internal fun AddApiAccountDialog(
                 onClick = {
                     val submittedKey = key
                     key = ""
-                    onSave(label, project, submittedKey)
+                    onSave(label.trim(), project.trim(), submittedKey.trim())
                 }
             )
         },
@@ -782,20 +811,34 @@ internal fun UpdateApiKeyDialog(
     onSave: (String) -> Unit
 ) {
     var key by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
 
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Update API Key",
         icon = Icons.Rounded.Key,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Account: $accountLabel · $projectLabel")
                 Text("The existing account and its settings will be kept.")
                 OutlinedTextField(
                     value = key,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { key = it },
                     label = { Text("New Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = {
+                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { key = it }
+                            }) { Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste API key", modifier = Modifier.size(18.dp)) }
+                            androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
+                                Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKey) "Hide API key" else "Show API key", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = zunoOutlinedTextFieldColors()
@@ -810,7 +853,7 @@ internal fun UpdateApiKeyDialog(
                 onClick = {
                     val submittedKey = key
                     key = ""
-                    onSave(submittedKey)
+                    onSave(submittedKey.trim())
                 }
             )
         },
