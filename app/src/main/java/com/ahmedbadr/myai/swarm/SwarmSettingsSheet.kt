@@ -118,7 +118,7 @@ internal fun SwarmSettingsSheet(
         ?: ModelCapabilityRegistry.find(resolved.nonSearchWorkerModelId)?.displayName
         ?: resolved.nonSearchWorkerModelId
     val judgeDisplayName = judgeDescriptor?.displayName
-        ?: ModelCapabilityRegistry.byId(resolved.judgeModelId)?.displayName
+        ?: ModelCapabilityRegistry.find(resolved.judgeModelId)?.displayName
         ?: resolved.judgeModelId
     val workerThinkingSupported = effectiveWorkerDescriptors.any {
         it.thinkingLevels.isNotEmpty() || it.thinkingBudgetMin != null
