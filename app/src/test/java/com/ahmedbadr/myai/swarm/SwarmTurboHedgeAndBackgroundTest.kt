@@ -74,13 +74,31 @@ class SwarmTurboHedgeAndBackgroundTest {
         val accounts = testAccounts(4)
         val pool = SmartApiPool(TestPoolStore())
         val usage = mapOf(
-            "account-1" to ModelUsageSnapshot(0, 0, 0L, 0L, false),
-            "account-2" to ModelUsageSnapshot(85, 0, 0L, 0L, false),
-            "account-3" to ModelUsageSnapshot(0, 0, 0L, 0L, false)
+            accounts[0].id to ModelUsageSnapshot(
+                requestsLastMinute = 0,
+                requestsToday = 0,
+                tokensLastMinute = 0L,
+                tokensToday = 0L,
+                hasTokenUsageData = false
+            ),
+            accounts[1].id to ModelUsageSnapshot(
+                requestsLastMinute = 0,
+                requestsToday = 85,
+                tokensLastMinute = 0L,
+                tokensToday = 0L,
+                hasTokenUsageData = false
+            ),
+            accounts[2].id to ModelUsageSnapshot(
+                requestsLastMinute = 0,
+                requestsToday = 0,
+                tokensLastMinute = 0L,
+                tokensToday = 0L,
+                hasTokenUsageData = false
+            )
         )
         val reserveOnly = pool.acquireHedgeSpareLease(
             accounts.take(2), "gemini-2.5-flash", "swarm", "reserve",
-            usageByAccountId = usage, excludedAccountIds = setOf("account-1"),
+            usageByAccountId = usage, excludedAccountIds = setOf(accounts[0].id),
             dailyLimit = 100, rpmLimit = null, tpmLimit = null
         )
         assertNull(reserveOnly)
@@ -88,13 +106,13 @@ class SwarmTurboHedgeAndBackgroundTest {
 
         val acquired = pool.acquireHedgeSpareLease(
             accounts, "gemini-2.5-flash", "swarm", "healthy",
-            usageByAccountId = usage, excludedAccountIds = setOf("account-1"),
+            usageByAccountId = usage, excludedAccountIds = setOf(accounts[0].id),
             dailyLimit = 100, rpmLimit = null, tpmLimit = null,
             minPrimarySpareAfterAcquire = 1
         )
         assertTrue(acquired != null)
         assertFalse(acquired!!.usedReserveTier)
-        assertTrue(acquired.account.id != "account-1")
+        assertTrue(acquired.account.id != accounts[0].id)
         pool.releaseLease(acquired.lease.leaseId)
         assertEquals(0, pool.activeLeaseCount())
     }
