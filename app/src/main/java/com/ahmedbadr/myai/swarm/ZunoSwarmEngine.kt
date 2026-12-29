@@ -750,7 +750,8 @@ internal class ZunoSwarmEngine(
                 phase = SwarmExecutionPhase.PLANNING,
                 statusLabel = "Preparing agents",
                 startedAtMillis = startedAt,
-                customSquadName = activeCustomSquad?.name
+                customSquadName = activeCustomSquad?.name,
+                documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments)
             )
         }
         try {
@@ -792,10 +793,25 @@ internal class ZunoSwarmEngine(
                         count
                     }
                 } ?: MIN_CUSTOM_SQUAD_MEMBERS
+                SwarmRecipe.MAP_REDUCE -> planMapReduceExecution(
+                    documents = request.attachedDocuments,
+                    preset = request.config.preset,
+                    readyKeyCount = readyKeysCount,
+                    maxCallsPerRun = request.config.maxCallsPerRun,
+                    manualConcurrencyCap = request.config.manualConcurrencyCap
+                ).chunks.size.coerceAtLeast(1)
             }
-            var concurrency = computeAdaptiveConcurrency(
-                readyKeysCount, plannedLaneCount, request.config.manualConcurrencyCap
-            )
+            var concurrency = if (request.config.recipe == SwarmRecipe.MAP_REDUCE) {
+                planMapReduceExecution(
+                    documents = request.attachedDocuments,
+                    preset = request.config.preset,
+                    readyKeyCount = readyKeysCount,
+                    maxCallsPerRun = request.config.maxCallsPerRun,
+                    manualConcurrencyCap = request.config.manualConcurrencyCap
+                ).plannedConcurrency.coerceAtLeast(1)
+            } else {
+                computeAdaptiveConcurrency(readyKeysCount, plannedLaneCount, request.config.manualConcurrencyCap)
+            }
             updateState {
                 it.copy(
                     searchCapabilityWarning = resolved.searchCapabilityWarning,
@@ -812,6 +828,7 @@ internal class ZunoSwarmEngine(
             val contestantOutputs = mutableListOf<Pair<String, String>>()
             val verifierOutputs = mutableListOf<Pair<String, String>>()
             var architectOutput = ""
+            var mapReduceFinalJudgeWaveIndex = 2
             var customSquadLeadOutput: Pair<String, String>? = null
             val customSquadMemberOutputs = mutableListOf<Pair<String, String>>()
 
@@ -931,6 +948,187 @@ internal class ZunoSwarmEngine(
                     } else {
                         skippedFollowUpWave = true
                     }
+                }
+
+                SwarmRecipe.MAP_REDUCE -> {
+                    val mapReducePlan = planMapReduceExecution(
+                        documents = request.attachedDocuments,
+                        preset = request.config.preset,
+                        readyKeyCount = readyKeysCount,
+                        maxCallsPerRun = request.config.maxCallsPerRun,
+                        manualConcurrencyCap = request.config.manualConcurrencyCap
+                    )
+                    require(request.attachedDocuments.isNotEmpty() && mapReducePlan.chunks.isNotEmpty()) {
+                        "Attach at least one readable document to run Parallel Map-Reduce."
+                    }
+                    concurrency = mapReducePlan.plannedConcurrency.coerceAtLeast(1)
+                    val effectiveQuery = request.query.trim().ifBlank { MAP_REDUCE_DEFAULT_QUERY }
+                    updateState {
+                        it.copy(
+                            phase = SwarmExecutionPhase.MAPPING,
+                            statusLabel = "Wave 1 · Mapping ${mapReducePlan.chunks.size} chunks across ${concurrency}x lanes",
+                            plannedConcurrency = concurrency
+                        )
+                    }
+                    val mapTasks = mapReducePlan.chunks.map { chunk ->
+                        SwarmSubTask(
+                            id = "map-${chunk.index}",
+                            title = "Chunk ${chunk.index}/${chunk.totalChunks} · ${chunk.sourceLabel}",
+                            prompt = buildMapChunkPrompt(effectiveQuery, chunk)
+                        )
+                    }
+                    val mapResults = runLaneWave(
+                        request = request, tasks = mapTasks, concurrency = concurrency, waveIndex = 1,
+                        role = SwarmAgentRole.MAPPER, model = workerModel,
+                        featureFlags = { ChatFeatureFlags() },
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        chatSystemInstruction = request.chatSystemInstruction
+                    )
+                    var currentFindings: List<Pair<String, String>> = mapResults.mapNotNull { result ->
+                        val chunk = mapReducePlan.chunks.firstOrNull { "map-${it.index}" == result.laneId }
+                        val output = result.text.trim()
+                        if (result.status == SwarmLaneStatus.COMPLETED && chunk != null && output.isNotBlank()) {
+                            "Chunk ${chunk.index}/${chunk.totalChunks} (${chunk.sourceLabel})" to output
+                        } else null
+                    }
+                    val completedMapChunks = currentFindings.size
+                    if (completedMapChunks < mapReducePlan.chunks.size || mapReducePlan.wasBudgetTruncated) {
+                        partialSynthesis = true
+                    }
+                    mapResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                        failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                    }
+                    if (currentFindings.isEmpty()) {
+                        throw IllegalStateException("All Map-Reduce chunk workers failed before producing findings.")
+                    }
+
+                    var reduceLevel = 1
+                    var waveIndex = 2
+                    while (currentFindings.size > mapReducePlan.reduceFanIn) {
+                        currentCoroutineContext().ensureActive()
+                        val remainingCalls = (request.config.maxCallsPerRun - reservedCalls.get()).coerceAtLeast(0)
+                        if (remainingCalls <= 1) {
+                            partialSynthesis = true
+                            break
+                        }
+                        val groupedIndices = groupForTreeReduce(
+                            currentFindings.indices.map { it.toString() }, mapReducePlan.reduceFanIn
+                        )
+                        val groups = groupedIndices.map { indices ->
+                            indices.mapNotNull { it.toIntOrNull()?.let(currentFindings::getOrNull) }
+                        }.filter { it.isNotEmpty() }
+                        if (groups.size > remainingCalls - 1) {
+                            partialSynthesis = true
+                            break
+                        }
+                        updateState {
+                            it.copy(
+                                phase = SwarmExecutionPhase.REDUCING,
+                                statusLabel = "Wave ${waveIndex} · Tree Reduce L${reduceLevel} (${groups.size} groups)"
+                            )
+                        }
+                        val reduceTasks = groups.mapIndexed { groupIndex, group ->
+                            SwarmSubTask(
+                                id = "reduce-L${reduceLevel}-G${groupIndex + 1}",
+                                title = "Reduce L${reduceLevel} · Group ${groupIndex + 1}/${groups.size}",
+                                prompt = buildTreeReducePrompt(
+                                    effectiveQuery, reduceLevel, groupIndex + 1, groups.size, group
+                                )
+                            )
+                        }
+                        val reduceResults = runLaneWave(
+                            request = request, tasks = reduceTasks,
+                            concurrency = minOf(concurrency, reduceTasks.size), waveIndex = waveIndex,
+                            role = SwarmAgentRole.REDUCER, model = workerModel,
+                            featureFlags = { ChatFeatureFlags() },
+                            effectiveSafetySettings = effectiveSafetySettings,
+                            chatSystemInstruction = request.chatSystemInstruction
+                        )
+                        val nextFindings = reduceResults.mapNotNull { result ->
+                            val groupIndex = reduceTasks.indexOfFirst { it.id == result.laneId }
+                            val output = result.text.trim()
+                            if (result.status == SwarmLaneStatus.COMPLETED && groupIndex >= 0 && output.isNotBlank()) {
+                                "Reduce L${reduceLevel} · Group ${groupIndex + 1}" to output
+                            } else null
+                        }
+                        reduceResults.filter { it.status != SwarmLaneStatus.COMPLETED }.forEach {
+                            failedNotes += "${it.laneId}: ${currentLane(it.laneId)?.errorNote ?: it.status.name}"
+                        }
+                        if (nextFindings.isEmpty()) {
+                            partialSynthesis = true
+                            break
+                        }
+                        if (nextFindings.size < groups.size) partialSynthesis = true
+                        currentFindings = nextFindings
+                        reduceLevel++
+                        waveIndex++
+                    }
+                    mapReduceFinalJudgeWaveIndex = waveIndex
+                    updateState {
+                        it.copy(
+                            phase = SwarmExecutionPhase.SYNTHESIZING,
+                            statusLabel = "Synthesizing final document analysis",
+                            partialSynthesis = partialSynthesis
+                        )
+                    }
+                    val judgeFindings = if (partialSynthesis) {
+                        val perItemBudget = (56_000 / currentFindings.size.coerceAtLeast(1)).coerceAtLeast(1)
+                        currentFindings.map { (label, summary) ->
+                            label to summary.take((perItemBudget - label.length).coerceAtLeast(1))
+                        }
+                    } else currentFindings
+                    val mapReduceJudgePrompt = buildMapReduceJudgePrompt(
+                        userQuery = effectiveQuery,
+                        documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments).orEmpty(),
+                        reducedFindings = judgeFindings,
+                        wasBudgetTruncated = mapReducePlan.wasBudgetTruncated,
+                        totalChunks = mapReducePlan.chunks.size,
+                        completedChunks = completedMapChunks,
+                        customStyleInstruction = resolveJudgeSystemInstruction(request.config, request.chatSystemInstruction)
+                    )
+                    val (finalText, judgeGrounding) = runPooledStreamingJudge(
+                        request = request, model = judgeModel, prompt = mapReduceJudgePrompt,
+                        waveIndex = mapReduceFinalJudgeWaveIndex,
+                        effectiveSafetySettings = effectiveSafetySettings,
+                        onJudgeTextChunk = onJudgeTextChunk
+                    )
+                    val finalSources = deduplicateAndNumberSources(
+                        groundingSnapshot() + judgeGrounding?.sources.orEmpty().map {
+                            SwarmGroundingSource(it.title, it.uri, extractDomain(it.uri).ifBlank { null })
+                        }
+                    )
+                    val completedAt = clock()
+                    val trace = SwarmRunTrace(
+                        runId = request.runId, conversationId = request.conversationId,
+                        recipe = request.config.recipe, preset = request.config.preset, query = effectiveQuery,
+                        startedAtMillis = startedAt, completedAtMillis = completedAt,
+                        skippedFollowUpWave = skippedFollowUpWave, partialSynthesis = partialSynthesis,
+                        totalCalls = acceptedCalls.get(), totalTokens = totalTokens.get(),
+                        lanes = _state.value.lanes, verifiedSources = finalSources,
+                        customSquadName = activeCustomSquad?.name,
+                        documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments)
+                    )
+                    val groundingMetadata = finalSources.takeIf { it.isNotEmpty() }?.let { sources ->
+                        GeminiGroundingMetadata(
+                            sources = sources.map {
+                                GroundingSource(title = it.title, uri = it.url, kind = GroundingSourceKind.WEB_SEARCH)
+                            }
+                        )
+                    }
+                    updateState {
+                        it.copy(
+                            phase = SwarmExecutionPhase.COMPLETED, statusLabel = "Completed",
+                            verifiedSources = finalSources, totalCalls = acceptedCalls.get(),
+                            totalTokens = totalTokens.get(), completedAtMillis = completedAt,
+                            completedTrace = trace, partialSynthesis = partialSynthesis
+                        )
+                    }
+                    runCatching { withContext(ioDispatcher) { blackBoxStore?.saveTrace(trace) } }
+                    return SwarmRunOutcome(
+                        finalText = finalText, trace = trace, groundingMetadata = groundingMetadata,
+                        judgeModelId = judgeModel.id, partialSynthesis = partialSynthesis,
+                        skippedFollowUpWave = skippedFollowUpWave
+                    )
                 }
 
                 SwarmRecipe.BEST_OF_N -> {
@@ -1161,6 +1359,7 @@ internal class ZunoSwarmEngine(
                 .filter { it.status == SwarmLaneStatus.FAILED || it.status == SwarmLaneStatus.SKIPPED || it.status == SwarmLaneStatus.FILTERED_SAFETY }
                 .map { "${it.title}: ${it.errorNote ?: it.status.name}" }
             val judgePrompt = when (request.config.recipe) {
+                SwarmRecipe.MAP_REDUCE -> error("Map-Reduce returns after its dedicated streaming Judge pipeline.")
                 SwarmRecipe.DEEP_RESEARCH -> buildDeepResearchJudgePrompt(
                     request.query, workerOutputs, verifierOutputs, verifiedSources, failedLaneNotes.distinct()
                 )
@@ -1190,6 +1389,7 @@ internal class ZunoSwarmEngine(
                     SwarmRecipe.CUSTOM_SQUAD -> if (
                         activeCustomSquad?.pattern == CustomSquadPattern.LEAD_AND_CRITICS
                     ) 3 else 2
+                    SwarmRecipe.MAP_REDUCE -> mapReduceFinalJudgeWaveIndex
                 },
                 effectiveSafetySettings = effectiveSafetySettings,
                 onJudgeTextChunk = onJudgeTextChunk
@@ -1212,7 +1412,8 @@ internal class ZunoSwarmEngine(
                 totalTokens = totalTokens.get(),
                 lanes = _state.value.lanes,
                 verifiedSources = finalSources,
-                customSquadName = activeCustomSquad?.name
+                customSquadName = activeCustomSquad?.name,
+                documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments)
             )
             val groundingMetadata = finalSources.takeIf { it.isNotEmpty() }?.let { sources ->
                 GeminiGroundingMetadata(
