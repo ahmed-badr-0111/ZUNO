@@ -35,21 +35,43 @@ internal fun shouldShowTopBarNewChatAction(
 internal fun chatTotalLazyItemCount(
     messageCount: Int,
     showWelcome: Boolean,
-    showStreaming: Boolean
+    showStreaming: Boolean,
+    hasCompactionDivider: Boolean = false
 ): Int {
     return (if (showWelcome) 1 else 0) +
         messageCount.coerceAtLeast(0) +
-        (if (showStreaming) 1 else 0)
+        (if (showStreaming) 1 else 0) +
+        (if (hasCompactionDivider) 1 else 0)
 }
 
 /** Resolves the index of the final chat item, or null when the list is empty. */
 internal fun resolveChatBottomItemIndex(
     messageCount: Int,
     showWelcome: Boolean,
-    showStreaming: Boolean
+    showStreaming: Boolean,
+    hasCompactionDivider: Boolean = false
 ): Int? {
-    val total = chatTotalLazyItemCount(messageCount, showWelcome, showStreaming)
+    val total = chatTotalLazyItemCount(
+        messageCount = messageCount,
+        showWelcome = showWelcome,
+        showStreaming = showStreaming,
+        hasCompactionDivider = hasCompactionDivider
+    )
     return if (total > 0) total - 1 else null
+}
+
+/** Resolves a message's LazyColumn index, accounting for welcome and divider items. */
+internal fun resolveMessageLazyItemIndex(
+    messageIndex: Int,
+    showWelcome: Boolean = false,
+    compactionDividerAfterMessageIndex: Int? = null
+): Int {
+    if (messageIndex < 0) return -1
+    val welcomeOffset = if (showWelcome) 1 else 0
+    val dividerOffset = if (compactionDividerAfterMessageIndex != null &&
+        compactionDividerAfterMessageIndex >= 0 && messageIndex > compactionDividerAfterMessageIndex
+    ) 1 else 0
+    return welcomeOffset + messageIndex + dividerOffset
 }
 
 /** Determines whether streaming should keep following the chat's bottom edge. */
