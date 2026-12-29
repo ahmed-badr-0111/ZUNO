@@ -15,9 +15,6 @@ import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
 import com.ahmedbadr.myai.gemini.ErrorRecoveryAction
 import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
 import com.ahmedbadr.myai.gemini.GeminiOperation
-import com.ahmedbadr.myai.gemini.GeminiApiException
-import com.ahmedbadr.myai.gemini.GeminiTtsException
-import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.gemini.GroundingSource
@@ -28,7 +25,6 @@ import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
 import com.ahmedbadr.myai.swarm.SwarmExecutionState
-import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmPlanCancelledException
 import com.ahmedbadr.myai.swarm.SwarmSubTask
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
@@ -39,7 +35,6 @@ import com.ahmedbadr.myai.swarm.resolveSwarmModels
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
-import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
