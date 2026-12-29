@@ -389,25 +389,31 @@ internal class AutoCompactionBackoffTracker(
         nowMillis >= state.nextAttemptAtMillis
     }
 
-    fun recordFailure(conversationId: String, nowMillis: Long) = synchronized(lock) {
-        val previousFailures = states[conversationId]?.failures ?: 0
-        val failures = (previousFailures + 1).coerceAtMost(62)
-        var delay = baseDelayMillis.coerceAtLeast(0L)
-        repeat((failures - 1).coerceAtMost(62)) {
-            delay = if (delay > maxDelayMillis.coerceAtLeast(0L) / 2L) {
-                maxDelayMillis.coerceAtLeast(0L)
-            } else delay * 2L
+    fun recordFailure(conversationId: String, nowMillis: Long) {
+        synchronized(lock) {
+            val previousFailures = states[conversationId]?.failures ?: 0
+            val failures = (previousFailures + 1).coerceAtMost(62)
+            var delay = baseDelayMillis.coerceAtLeast(0L)
+            repeat((failures - 1).coerceAtMost(62)) {
+                delay = if (delay > maxDelayMillis.coerceAtLeast(0L) / 2L) {
+                    maxDelayMillis.coerceAtLeast(0L)
+                } else delay * 2L
+            }
+            delay = delay.coerceAtMost(maxDelayMillis.coerceAtLeast(0L))
+            val nextAt = if (Long.MAX_VALUE - nowMillis < delay) Long.MAX_VALUE else nowMillis + delay
+            states[conversationId] = FailureState(failures, nextAt)
         }
-        delay = delay.coerceAtMost(maxDelayMillis.coerceAtLeast(0L))
-        val nextAt = if (Long.MAX_VALUE - nowMillis < delay) Long.MAX_VALUE else nowMillis + delay
-        states[conversationId] = FailureState(failures, nextAt)
     }
 
-    fun recordSuccess(conversationId: String) = synchronized(lock) {
-        states.remove(conversationId)
+    fun recordSuccess(conversationId: String) {
+        synchronized(lock) {
+            states.remove(conversationId)
+        }
     }
 
-    fun clear(conversationId: String) = synchronized(lock) {
-        states.remove(conversationId)
+    fun clear(conversationId: String) {
+        synchronized(lock) {
+            states.remove(conversationId)
+        }
     }
 }
