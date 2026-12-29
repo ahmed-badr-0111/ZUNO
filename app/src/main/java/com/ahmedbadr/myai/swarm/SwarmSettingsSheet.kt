@@ -108,7 +108,8 @@ internal fun SwarmSettingsSheet(
     onUpdateCustomSafetySettings: (List<ModelSafetySetting>) -> Unit,
     onResetDefaults: () -> Unit,
     onOpenApiPoolSettings: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onToggleBackgroundRunService: ((Boolean) -> Unit)? = null
 ) {
     val resolved = resolveSwarmModels(config, availableModels, activeChatModelId)
     val effectiveWorkerDescriptor = availableModels.firstOrNull { it.id == resolved.nonSearchWorkerModelId }
@@ -281,6 +282,16 @@ internal fun SwarmSettingsSheet(
                         else "Keep 15% of available quota locked for Chat during Swarm runs.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.06f))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Adaptive Turbo Hedge", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Race slow lanes on spare keys outside Chat Reserve; cancels the slower request immediately.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = config.turboHedgeEnabled,
+                            onCheckedChange = { onUpdateConfig(config.copy(turboHedgeEnabled = it)) })
+                    }
                 }
 
                 SettingsSection("Judge Output Style · Kitchen vs Dining Room", Icons.Rounded.EditNote) {
@@ -355,6 +366,19 @@ internal fun SwarmSettingsSheet(
                         }
                         Switch(checked = config.oneShotReturnToChat,
                             onCheckedChange = { onUpdateConfig(config.copy(oneShotReturnToChat = it)) })
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.06f))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Background Swarm Run", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Keep long runs alive with a live progress notification and Stop action when switching apps or locking the screen.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = config.backgroundRunServiceEnabled,
+                            onCheckedChange = { enabled ->
+                                if (onToggleBackgroundRunService != null) onToggleBackgroundRunService(enabled)
+                                else onUpdateConfig(config.copy(backgroundRunServiceEnabled = enabled))
+                            })
                     }
                 }
             }
