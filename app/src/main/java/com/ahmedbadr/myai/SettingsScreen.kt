@@ -1,5 +1,26 @@
 package com.ahmedbadr.myai
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
@@ -17,7 +38,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Autorenew
@@ -31,7 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -107,6 +126,12 @@ internal fun zunoSwitchColors(): SwitchColors =
         disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     )
 
+internal enum class SettingsTab(val label: String) {
+    API_QUOTA("API & Quota"),
+    MODEL_SAFETY("Model & Safety"),
+    APP_MEMORY("App & Memory")
+}
+
 @Composable
 internal fun SettingsScreen(
     modifier: Modifier,
@@ -174,34 +199,65 @@ internal fun SettingsScreen(
     onTtsVoiceChange: (String) -> Unit = {},
     privacyNoticesSuppressed: Boolean = false,
     onRestorePrivacyNotices: () -> Unit = {},
-    onResetAllAccountCooldowns: (() -> Unit)? = null
+    onResetAllAccountCooldowns: (() -> Unit)? = null,
+    initialTab: SettingsTab = SettingsTab.API_QUOTA,
+    hasUnsavedModelChanges: Boolean = false,
+    isTtsPreviewLoading: Boolean = false,
+    isTtsPreviewPlaying: Boolean = false,
+    canPreviewTtsVoice: Boolean = false,
+    onToggleTtsVoicePreview: () -> Unit = {},
+    ttsPreviewError: String? = null
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
+    var accountButtonWidthPx by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    LaunchedEffect(initialTab) { selectedTab = initialTab }
+    val apiTabScroll = rememberScrollState()
+    val modelTabScroll = rememberScrollState()
+    val appTabScroll = rememberScrollState()
     val selectedAccount = accounts.firstOrNull { it.id == selectedAccountId }
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-            ) {
+
+    Column(modifier = modifier) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))) {
                 androidx.compose.material3.IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to chat", tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                 Text("Manage API accounts & model behavior", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
+        Surface(Modifier.fillMaxWidth().padding(horizontal = 2.dp), shape = com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.PillShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))) {
+            Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                SettingsTab.entries.forEach { tab ->
+                    val active = selectedTab == tab
+                    Surface(Modifier.weight(1f).clickable { selectedTab = tab },
+                        shape = com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.PillShape,
+                        color = if (active) com.ahmedbadr.myai.ui.theme.ZunoDesignTokens.CtaPrimaryContainer else Color.Transparent) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            if (tab == SettingsTab.MODEL_SAFETY && hasUnsavedModelChanges) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFF59E0B)))
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(tab.label, style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Crossfade(targetState = selectedTab, label = "settingsTab") { tab ->
+                when (tab) {
+                    SettingsTab.API_QUOTA -> Column(Modifier.fillMaxSize().verticalScroll(apiTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ZunoSettingsCard {
             ZunoSectionHeader(
                 icon = Icons.Rounded.Autorenew,
@@ -234,7 +290,7 @@ internal fun SettingsScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.weight(1f)) {
                     OutlinedButton(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { accountButtonWidthPx = it.width },
                         enabled = accounts.isNotEmpty() && !isBusy,
                         onClick = { accountMenuExpanded = true },
                         shape = RoundedCornerShape(14.dp),
@@ -247,6 +303,9 @@ internal fun SettingsScreen(
                     ZunoElevatedDropdownMenu(
                         expanded = accountMenuExpanded,
                         onDismissRequest = { accountMenuExpanded = false },
+                        modifier = Modifier.then(if (accountButtonWidthPx > 0) Modifier.width(with(LocalDensity.current) {
+                            accountButtonWidthPx.toDp()
+                        }) else Modifier).heightIn(max = 320.dp)
                     ) {
                         accounts.forEach { account ->
                             val isSelected = account.id == selectedAccountId
@@ -443,13 +502,12 @@ internal fun SettingsScreen(
                                             shape = RoundedCornerShape(50),
                                             color = accountAccentColor.copy(alpha = 0.14f)
                                         ) {
-                                            Text(
-                                                accountSeverityLabel,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = accountAccentColor
-                                            )
+                                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Box(Modifier.size(6.dp).clip(CircleShape).background(accountAccentColor))
+                                                Text(accountSeverityLabel, style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold, color = accountAccentColor)
+                                            }
                                         }
                                     }
                                     if (account.hasActiveCooldown) {
@@ -487,9 +545,22 @@ internal fun SettingsScreen(
                                             }
                                             val lastHttpSuffix = if (row.health.state == ApiPoolAccountStatus.READY && row.health.lastHttpStatus > 0 && row.health.lastHttpStatus != 200) " · Last HTTP ${row.health.lastHttpStatus}" else ""
                                             Text(
-                                                "Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · Fail: ${row.health.failures}$lastHttpSuffix",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                buildAnnotatedString {
+                                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                                        append("Today: ${row.usage.requestsToday} · 1m: ${row.usage.requestsLastMinute} · OK: ${row.health.successes} · ")
+                                                    }
+                                                    withStyle(SpanStyle(
+                                                        color = if (row.health.failures > 0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontWeight = if (row.health.failures > 0) FontWeight.SemiBold else FontWeight.Normal
+                                                    )) { append("Fail: ${row.health.failures}") }
+                                                    if (lastHttpSuffix.isNotEmpty()) {
+                                                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" · ") }
+                                                        withStyle(SpanStyle(color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)) {
+                                                            append("Last HTTP ${row.health.lastHttpStatus}")
+                                                        }
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall
                                             )
                                         }
                                     }
@@ -501,9 +572,36 @@ internal fun SettingsScreen(
             }
         }
 
+
+                    }
+                    SettingsTab.MODEL_SAFETY -> Column(Modifier.fillMaxSize().verticalScroll(modelTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        ModelSettingsPanel(
+            capability = capability,
+            thinkingLevel = thinkingLevel,
+            onThinkingLevelChange = onThinkingLevelChange,
+            maxOutputTokens = maxOutputTokens,
+            systemInstruction = systemInstruction,
+            onSystemInstructionChange = onSystemInstructionChange,
+            creativity = creativity,
+            onCreativityChange = onCreativityChange,
+            safetySettings = safetySettings,
+            onSafetySettingsChange = onSafetySettingsChange,
+            errorMessage = modelSettingsErrorText,
+            onSave = onSaveModelSettings,
+            onDismissError = onDismissModelSettingsError,
+            onMaxOutputTokensChange = onMaxOutputTokensChange,
+            thinkingBudget = thinkingBudget,
+            onThinkingBudgetChange = onThinkingBudgetChange,
+            onResetToDefaults = onResetModelSettings,
+            hasUnsavedChanges = hasUnsavedModelChanges
+        )
+    }
+                    SettingsTab.APP_MEMORY -> Column(Modifier.fillMaxSize().verticalScroll(appTabScroll).padding(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ZunoSettingsCard {
             ZunoSectionHeader(
-                icon = Icons.Rounded.Tune,
+                icon = Icons.Rounded.Forum,
                 title = "Chat Display",
                 subtitle = "Control how long messages appear in chat."
             )
@@ -542,12 +640,25 @@ internal fun SettingsScreen(
                 title = "Voice & Privacy",
                 subtitle = "Read-aloud voice and privacy prompts"
             )
-            SettingDropdown(
-                label = "Read-aloud voice (TTS)",
-                value = GeminiTtsClient.resolveVoice(ttsVoice),
-                options = GeminiTtsClient.VOICE_OPTIONS,
-                onSelect = onTtsVoiceChange
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SettingDropdown("Read-aloud voice (TTS)", GeminiTtsClient.resolveVoice(ttsVoice), GeminiTtsClient.VOICE_OPTIONS, onTtsVoiceChange)
+                }
+                androidx.compose.material3.IconButton(
+                    modifier = Modifier.size(40.dp),
+                    enabled = isTtsPreviewPlaying || (canPreviewTtsVoice && !isTtsPreviewLoading),
+                    onClick = onToggleTtsVoicePreview
+                ) {
+                    if (isTtsPreviewLoading) androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp), strokeWidth = 2.dp
+                    ) else Icon(if (isTtsPreviewPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isTtsPreviewPlaying) "Stop voice preview" else "Preview voice",
+                        modifier = Modifier.size(20.dp))
+                }
+            }
+            ttsPreviewError?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Text(
                 "Used when reading assistant replies aloud (${GeminiTtsClient.MODEL_ID}).",
                 style = MaterialTheme.typography.bodySmall,
@@ -584,29 +695,33 @@ internal fun SettingsScreen(
             onDelete = onDeleteMemory,
             onAccept = onAcceptMemory,
             onReject = onRejectMemory,
-            onClearAll = onClearMemories
+            onClearAll = onClearMemories,
+            memoryStatus = memoryStatus
         )
-        memoryStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
-        ModelSettingsPanel(
-            capability = capability,
-            thinkingLevel = thinkingLevel,
-            onThinkingLevelChange = onThinkingLevelChange,
-            maxOutputTokens = maxOutputTokens,
-            systemInstruction = systemInstruction,
-            onSystemInstructionChange = onSystemInstructionChange,
-            creativity = creativity,
-            onCreativityChange = onCreativityChange,
-            safetySettings = safetySettings,
-            onSafetySettingsChange = onSafetySettingsChange,
-            errorMessage = modelSettingsErrorText,
-            onSave = onSaveModelSettings,
-            onDismissError = onDismissModelSettingsError,
-            onMaxOutputTokensChange = onMaxOutputTokensChange,
-            thinkingBudget = thinkingBudget,
-            onThinkingBudgetChange = onThinkingBudgetChange,
-            onResetToDefaults = onResetModelSettings
-        )
+
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(visible = hasUnsavedModelChanges) {
+            Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)), shadowElevation = 6.dp) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.EditNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text("Unsaved model changes", style = MaterialTheme.typography.labelMedium)
+                    }
+                    ZunoPrimaryButton(text = "Save", enabled = isModelSettingsDraftValid(capability, thinkingLevel, maxOutputTokens, thinkingBudget),
+                        onClick = {
+                            buildModelGenerationSettingsFromDraft(capability, thinkingLevel, maxOutputTokens, thinkingBudget,
+                                systemInstruction, creativity, safetySettings)?.let(onSaveModelSettings)
+                        }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
+                }
+            }
+        }
     }
 }
 
@@ -619,15 +734,18 @@ internal fun AddApiAccountDialog(
     var label by rememberSaveable { mutableStateOf("My account") }
     var project by rememberSaveable { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
 
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Add Gemini Account",
         icon = Icons.Rounded.Key,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = label,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { label = it },
                     label = { Text("Account name") },
                     singleLine = true,
@@ -636,6 +754,7 @@ internal fun AddApiAccountDialog(
                 )
                 OutlinedTextField(
                     value = project,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { project = it },
                     label = { Text("Project name") },
                     singleLine = true,
@@ -644,9 +763,21 @@ internal fun AddApiAccountDialog(
                 )
                 OutlinedTextField(
                     value = key,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { key = it },
                     label = { Text("Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = {
+                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { key = it }
+                            }) { Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste API key", modifier = Modifier.size(18.dp)) }
+                            androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
+                                Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKey) "Hide API key" else "Show API key", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = zunoOutlinedTextFieldColors()
@@ -661,7 +792,7 @@ internal fun AddApiAccountDialog(
                 onClick = {
                     val submittedKey = key
                     key = ""
-                    onSave(label, project, submittedKey)
+                    onSave(label.trim(), project.trim(), submittedKey.trim())
                 }
             )
         },
@@ -678,20 +809,34 @@ internal fun UpdateApiKeyDialog(
     onSave: (String) -> Unit
 ) {
     var key by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
 
     ZunoAlertDialog(
         onDismissRequest = onDismiss,
         title = "Update API Key",
         icon = Icons.Rounded.Key,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Account: $accountLabel · $projectLabel")
                 Text("The existing account and its settings will be kept.")
                 OutlinedTextField(
                     value = key,
+                    modifier = Modifier.fillMaxWidth(),
                     onValueChange = { key = it },
                     label = { Text("New Gemini API Key") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = {
+                                clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { key = it }
+                            }) { Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste API key", modifier = Modifier.size(18.dp)) }
+                            androidx.compose.material3.IconButton(onClick = { showKey = !showKey }) {
+                                Icon(if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showKey) "Hide API key" else "Show API key", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = zunoOutlinedTextFieldColors()
@@ -706,7 +851,7 @@ internal fun UpdateApiKeyDialog(
                 onClick = {
                     val submittedKey = key
                     key = ""
-                    onSave(submittedKey)
+                    onSave(submittedKey.trim())
                 }
             )
         },

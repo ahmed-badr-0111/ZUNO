@@ -1,9 +1,7 @@
 package com.ahmedbadr.myai
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,8 +50,8 @@ internal fun ModelUsagePanel(
                 UsageStatTile(
                     modifier = Modifier.weight(1f),
                     label = "Requests today",
-                    primaryValue = if (limit != null) "${number.format((limit - snapshot.requestsToday).coerceAtLeast(0))} left" else number.format(snapshot.requestsToday),
-                    secondaryValue = if (limit != null) "${number.format(snapshot.requestsToday)} / ${number.format(limit)}" else "No daily cap",
+                    primaryValue = if (limit != null) "${number.format(snapshot.requestsToday)} / ${number.format(limit)}" else number.format(snapshot.requestsToday),
+                    secondaryValue = if (limit != null) "${number.format((limit - snapshot.requestsToday).coerceAtLeast(0))} left" else "No daily cap",
                     progressFraction = limit?.let { if (it > 0) snapshot.requestsToday.toFloat() / it.toFloat() else 0f }
                 )
                 val minuteLimit = capability.requestsPerMinute
@@ -158,6 +156,8 @@ private fun UsageStatTile(
                 }
                 LinearProgressIndicator(
                     progress = { clamped },
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp).height(5.dp).clip(RoundedCornerShape(50)),
                     color = barColor,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
