@@ -641,7 +641,7 @@ internal class GenerationViewModel(
                     snap.phase != SwarmExecutionPhase.AWAITING_PLAN_APPROVAL
                 ) {
                     val partialMd = buildPartialFindingsMarkdown(
-                        trimmed, snap.lanes, snap.verifiedSources, snap.streamingJudgeText
+                        effectiveQuery, snap.lanes, snap.verifiedSources, snap.streamingJudgeText
                     )
                     if (partialMd.isNotBlank()) {
                         val judgeId = resolveSwarmModels(
@@ -655,7 +655,7 @@ internal class GenerationViewModel(
                             messageId = null,
                             recipe = config.recipe,
                             preset = config.preset,
-                            query = trimmed,
+                            query = effectiveQuery,
                             startedAtMillis = snap.startedAtMillis,
                             completedAtMillis = System.currentTimeMillis(),
                             skippedFollowUpWave = snap.skippedFollowUpWave,
@@ -677,7 +677,7 @@ internal class GenerationViewModel(
                             )
                         }
                         pendingSwarmPartial.value = PendingSwarmPartial(
-                            convId, trimmed, judgeId, partialMd, partialTrace, partialGrounding
+                            convId, effectiveQuery, judgeId, partialMd, partialTrace, partialGrounding
                         )
                     }
                 }
