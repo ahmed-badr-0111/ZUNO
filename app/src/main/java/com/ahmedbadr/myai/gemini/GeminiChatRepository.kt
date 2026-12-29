@@ -1,5 +1,9 @@
 package com.ahmedbadr.myai.gemini
 
+import com.ahmedbadr.myai.ContextCheckpointStore
+import com.ahmedbadr.myai.ROLLING_CHECKPOINT_ACK_MESSAGE
+import com.ahmedbadr.myai.formatRollingCheckpointUserTurn
+import com.ahmedbadr.myai.resolveActiveCheckpointBoundaryIndex
 import com.ahmedbadr.myai.data.repository.LocalDataRepository
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.security.ApiKeyVault
@@ -25,7 +29,7 @@ internal fun isRecoverableApiKeyReadFailure(error: Throwable): Boolean =
  * only after successful completion. Failed partial output can be explicitly saved
  * and a failed request can be retried without duplicating its user turn.
  */
-class GeminiChatRepository(
+class GeminiChatRepository internal constructor(
     private val localData: LocalDataRepository,
     private val apiAccounts: SecureApiAccountRepository,
     private val usageTracker: ModelUsageTracker,
@@ -33,12 +37,14 @@ class GeminiChatRepository(
     private val imageStore: GeminiImageAttachmentStore? = null,
     private val apiPool: SmartApiPool? = null,
     private val documentStore: GeminiDocumentAttachmentStore? = null,
-    private val filesClient: GeminiFilesClient = GeminiFilesClient()
+    private val filesClient: GeminiFilesClient = GeminiFilesClient(),
+    private val contextCheckpointStore: ContextCheckpointStore? = null
 ) {
     private data class PendingRemoteDocument(val turnIndex: Int, val document: StoredGeminiDocument)
     private data class LoadedHistory(
         val turns: List<GeminiTurn>,
-        val pendingRemoteDocuments: List<PendingRemoteDocument>
+        val pendingRemoteDocuments: List<PendingRemoteDocument>,
+        val lastUserMessageId: String? = null
     )
 
     private fun clearTurnBuffers(turns: List<GeminiTurn>) {
@@ -553,7 +559,7 @@ class GeminiChatRepository(
 
             usage?.let { usageTracker.recordTokenUsage(usedAccountId ?: accountId, modelId, it.totalTokenCount) }
             require(answer.isNotEmpty()) { "Gemini returned no text" }
-            localData.appendMessage(
+            val savedMessage = localData.appendMessage(
                 conversationId = conversationId,
                 role = "model",
                 content = answer.toString(),
@@ -561,14 +567,39 @@ class GeminiChatRepository(
                 status = "complete",
                 generationSettingsJson = GeminiGroundingMetadata.encodeForMessageMetadata(mergedGrounding)
             )
+            val measuredPromptTokens = usage?.promptTokenCount ?: 0
+            if (measuredPromptTokens > 0 && contextCheckpointStore != null) {
+                val anchorMessageId = loaded.lastUserMessageId ?: savedMessage.id
+                val anchorTokens = if (loaded.lastUserMessageId != null) {
+                    measuredPromptTokens
+                } else {
+                    measuredPromptTokens + estimateGeminiTextTokens(answer.toString())
+                }
+                runCatching {
+                    contextCheckpointStore.recordPromptTokenAnchor(
+                        conversationId = conversationId,
+                        promptTokenCount = anchorTokens,
+                        lastMeasuredMessageId = anchorMessageId
+                    )
+                }
+            }
         } finally {
             clearTurnBuffers(loadedHistory)
         }
     }
 
     private suspend fun loadHistory(conversationId: String, modelId: String): LoadedHistory = withContext(Dispatchers.IO) {
-        val storedMessages = localData.observeMessages(conversationId).first()
+        val allCompleteMessages = localData.observeMessages(conversationId).first()
             .filter { it.status == "complete" }
+        val activeCheckpoint = runCatching {
+            contextCheckpointStore?.loadRecord(conversationId)?.checkpoint
+        }.getOrNull()
+        val boundaryIndex = resolveActiveCheckpointBoundaryIndex(allCompleteMessages, activeCheckpoint)
+        val storedMessages = if (boundaryIndex != null) {
+            allCompleteMessages.drop(boundaryIndex + 1)
+        } else {
+            allCompleteMessages
+        }
         val documentsByTurn = storedMessages.map { stored ->
             if (stored.attachmentsJson.isNullOrBlank()) emptyList()
             else GeminiDocumentAttachmentStore.decodeDocumentMetadata(stored.attachmentsJson)
@@ -617,6 +648,16 @@ class GeminiChatRepository(
         val pendingRemote = mutableListOf<PendingRemoteDocument>()
         try {
             val turns = mutableListOf<GeminiTurn>()
+            if (boundaryIndex != null && activeCheckpoint != null) {
+                turns += GeminiTurn(
+                    role = "user",
+                    text = formatRollingCheckpointUserTurn(
+                        activeCheckpoint.summaryText,
+                        activeCheckpoint.compactedMessageCount
+                    )
+                )
+                turns += GeminiTurn(role = "model", text = ROLLING_CHECKPOINT_ACK_MESSAGE)
+            }
             storedMessages.forEachIndexed { turnIndex, stored ->
                 val role = when (stored.role.lowercase()) {
                     "user" -> "user"
@@ -684,7 +725,11 @@ class GeminiChatRepository(
                 turns += GeminiTurn(role, turnText, images, turnDocuments)
                 remoteForTurn.forEach { pendingRemote += PendingRemoteDocument(outputTurnIndex, it) }
             }
-            LoadedHistory(turns, pendingRemote)
+            LoadedHistory(
+                turns = turns,
+                pendingRemoteDocuments = pendingRemote,
+                lastUserMessageId = storedMessages.lastOrNull { it.role.equals("user", ignoreCase = true) }?.id
+            )
         } catch (error: Exception) {
             loadedBinaryBytes.forEach { it.fill(0) }
             throw error

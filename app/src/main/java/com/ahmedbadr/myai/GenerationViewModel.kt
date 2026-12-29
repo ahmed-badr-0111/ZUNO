@@ -15,9 +15,6 @@ import com.ahmedbadr.myai.gemini.GeminiGroundingMetadata
 import com.ahmedbadr.myai.gemini.ErrorRecoveryAction
 import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
 import com.ahmedbadr.myai.gemini.GeminiOperation
-import com.ahmedbadr.myai.gemini.GeminiApiException
-import com.ahmedbadr.myai.gemini.GeminiTtsException
-import com.ahmedbadr.myai.gemini.ModelGenerationSettings
 import com.ahmedbadr.myai.gemini.ModelUsageTracker
 import com.ahmedbadr.myai.gemini.ModelSafetySetting
 import com.ahmedbadr.myai.gemini.GroundingSource
@@ -28,7 +25,6 @@ import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
 import com.ahmedbadr.myai.swarm.SwarmExecutionState
-import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmPlanCancelledException
 import com.ahmedbadr.myai.swarm.SwarmSubTask
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
@@ -39,7 +35,6 @@ import com.ahmedbadr.myai.swarm.resolveSwarmModels
 import com.ahmedbadr.myai.gemini.SmartApiPool
 import com.ahmedbadr.myai.gemini.StoredGeminiDocument
 import com.ahmedbadr.myai.gemini.StoredGeminiImage
-import com.ahmedbadr.myai.gemini.isRecoverableApiKeyReadFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -147,12 +142,21 @@ internal class GenerationViewModel(
     private val usageTracker: ModelUsageTracker,
     private val memorySuggestionGenerator: MemorySuggestionGenerator,
     private val apiPool: SmartApiPool? = null,
-    private val swarmBlackBoxStore: SwarmBlackBoxStore? = null
+    private val swarmBlackBoxStore: SwarmBlackBoxStore? = null,
+    private val contextCheckpointStore: ContextCheckpointStore? = null
 ) : ViewModel() {
     private val generationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val compactionClient = GeminiGenerateContentClient()
     private var compactionJob: Job? = null
     private val compactionGuard = MonotonicOperationGuard()
+    private var autoCompactionJob: Job? = null
+    private val autoCompactionGuard = MonotonicOperationGuard()
+    private val autoCompactionBackoff = AutoCompactionBackoffTracker()
+
+    val isAutoCompacting = mutableStateOf(false)
+    val autoCompactingConversationId = mutableStateOf<String?>(null)
+    val autoCompactionVersion = mutableStateOf(0L)
+    val autoCompactionStatusMessage = mutableStateOf<String?>(null)
 
     val branchCompactionSheet = mutableStateOf<BranchCompactionSheetState?>(null)
     val isCompacting = mutableStateOf(false)
@@ -194,6 +198,178 @@ internal class GenerationViewModel(
     private var swarmJob: Job? = null
     private val swarmGuard = MonotonicOperationGuard()
     private var swarmUserStopRequested = false
+
+    fun cancelAutoCompaction() {
+        autoCompactionGuard.invalidate()
+        autoCompactionJob?.cancel()
+        autoCompactionJob = null
+        isAutoCompacting.value = false
+        autoCompactingConversationId.value = null
+    }
+
+    fun notifyContextRecordChanged() {
+        autoCompactionVersion.value += 1L
+    }
+
+    fun clearAutoCompactionBackoff(conversationId: String) {
+        autoCompactionBackoff.clear(conversationId)
+    }
+
+    fun clearAutoCompactionStatusMessage() {
+        autoCompactionStatusMessage.value = null
+    }
+
+    fun triggerRollingCompaction(
+        conversationId: String,
+        preferredAccountId: String,
+        activeModelId: String,
+        messages: List<CompactionSourceMessage>,
+        isManual: Boolean
+    ) {
+        val store = contextCheckpointStore ?: return
+        if (isSending.value || isPreparingSend.value || isSwarmRunning.value ||
+            isCompacting.value || backupBusy.value
+        ) return
+
+        if (isAutoCompacting.value) {
+            if (!isManual || autoCompactingConversationId.value == conversationId) return
+            cancelAutoCompaction()
+        }
+        if (isManual) {
+            autoCompactionBackoff.clear(conversationId)
+            autoCompactionStatusMessage.value = null
+        } else if (!autoCompactionBackoff.canAttempt(conversationId, System.currentTimeMillis())) {
+            return
+        }
+
+        val opId = autoCompactionGuard.begin()
+        isAutoCompacting.value = true
+        autoCompactingConversationId.value = conversationId
+        val job = generationScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val existingRecord = withContext(Dispatchers.IO) { store.loadRecord(conversationId) }
+                val plan = planRollingCompaction(
+                    messages = messages,
+                    activeCheckpoint = existingRecord?.checkpoint
+                )
+                if (!plan.canCompact || plan.targetUpToMessageId.isNullOrBlank()) {
+                    if (isManual && autoCompactionGuard.isCurrent(opId)) {
+                        autoCompactionStatusMessage.value = plan.reasonIfUnavailable
+                            ?: "Not enough earlier messages to compact yet."
+                    }
+                    return@launch
+                }
+
+                val summarizerModelId = selectRecommendedCompactionModelId(
+                    activeModelId,
+                    ModelCapabilityRegistry.chatModels.map {
+                        CompactionModelOption(it.id, it.tokensPerMinute ?: 0, it.requestsPerDay ?: 0)
+                    }
+                )
+                val transcript = buildCompactionTranscript(plan.newMessagesToCompact)
+                val prompt = buildRollingCompactionPrompt(plan.previousSummary, transcript)
+                val summarizerCap = ModelCapabilityRegistry.find(summarizerModelId)
+                val compactionSettings = ModelCapabilityRegistry.defaultSettings(summarizerModelId).copy(
+                    maxOutputTokens = 1536.coerceAtMost(summarizerCap?.maxOutputTokens ?: 1536)
+                )
+                val rawSummary = if (apiPool != null) {
+                    val accounts = localData.observeApiAccounts().first()
+                    runPooledApiRequestWithUsage(
+                        pool = apiPool,
+                        accounts = accounts,
+                        preferredAccountId = preferredAccountId,
+                        modelId = summarizerModelId,
+                        accountRepository = accountRepository,
+                        usageTracker = usageTracker
+                    ) { apiKey, onRequestAccepted, onTokenUsage ->
+                        compactionClient.generate(
+                            modelId = summarizerModelId,
+                            apiKey = apiKey,
+                            turns = listOf(GeminiTurn("user", prompt)),
+                            settings = compactionSettings,
+                            onRequestAccepted = onRequestAccepted,
+                            onTokenUsage = onTokenUsage
+                        )
+                    }.first
+                } else {
+                    var key: ByteArray? = null
+                    try {
+                        key = accountRepository.readApiKey(preferredAccountId)
+                        compactionClient.generate(
+                            modelId = summarizerModelId,
+                            apiKey = key,
+                            turns = listOf(GeminiTurn("user", prompt)),
+                            settings = compactionSettings,
+                            onRequestAccepted = {
+                                usageTracker.recordRequest(preferredAccountId, summarizerModelId)
+                            },
+                            onTokenUsage = { tokens ->
+                                usageTracker.recordTokenUsage(preferredAccountId, summarizerModelId, tokens)
+                            }
+                        )
+                    } finally {
+                        key?.fill(0)
+                    }
+                }
+                val cleaned = rawSummary.trim()
+                require(cleaned.isNotEmpty()) { "Compaction summary was empty." }
+                if (!autoCompactionGuard.isCurrent(opId)) return@launch
+                val targetStillExists = withContext(Dispatchers.IO) {
+                    localData.observeMessages(conversationId).first().any {
+                        it.id == plan.targetUpToMessageId && it.status == "complete"
+                    }
+                }
+                if (!targetStillExists || !autoCompactionGuard.isCurrent(opId)) return@launch
+
+                val previousSnapshot = existingRecord?.checkpoint?.let {
+                    ContextCheckpointSnapshot(
+                        it.upToMessageId,
+                        it.compactedMessageCount,
+                        it.summaryText,
+                        it.updatedAtMillis
+                    )
+                }
+                val newCheckpoint = ContextCheckpoint(
+                    upToMessageId = plan.targetUpToMessageId,
+                    compactedMessageCount = plan.totalCompactedMessageCount,
+                    summaryText = cleaned,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    previousCheckpoint = previousSnapshot
+                )
+                val saved = withContext(Dispatchers.IO) {
+                    store.saveCheckpoint(
+                        conversationId = conversationId,
+                        checkpoint = newCheckpoint,
+                        clearPromptAnchor = true
+                    )
+                }
+                if (saved != null && autoCompactionGuard.isCurrent(opId)) {
+                    autoCompactionBackoff.recordSuccess(conversationId)
+                    autoCompactionVersion.value += 1L
+                    if (isManual) {
+                        autoCompactionStatusMessage.value =
+                            "Compacted ${plan.totalCompactedMessageCount} earlier messages."
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                autoCompactionBackoff.recordFailure(conversationId, System.currentTimeMillis())
+                if (isManual && autoCompactionGuard.isCurrent(opId)) {
+                    autoCompactionStatusMessage.value = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Unable to compact context right now."
+                }
+            } finally {
+                if (autoCompactionGuard.isCurrent(opId)) {
+                    isAutoCompacting.value = false
+                    autoCompactingConversationId.value = null
+                    autoCompactionJob = null
+                }
+            }
+        }
+        autoCompactionJob = job
+        job.start()
+    }
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job =
         generationScope.launch(block = block)
@@ -336,6 +512,7 @@ internal class GenerationViewModel(
         customSquad: CustomSquad? = null,
         persistedUserGenerationSettingsJson: String? = null
     ) {
+        cancelAutoCompaction()
         val trimmed = query.trim()
         val displayUserText = persistedUserContent.trim().ifBlank { trimmed }
         if (trimmed.isBlank()) return
@@ -695,6 +872,7 @@ internal class GenerationViewModel(
         memorySuggestionsEnabled: Boolean,
         expectedRunId: Long? = null
     ) {
+        cancelAutoCompaction()
         if (expectedRunId != null) {
             if (!generationOwnership.isCurrent(expectedRunId)) return
             preparingJob = null
@@ -845,6 +1023,7 @@ internal class GenerationViewModel(
             } finally {
                 if (generationOwnership.isCurrent(runId)) {
                     if (completed) {
+                        autoCompactionVersion.value += 1L
                         streamingText.value = ""
                         streamingGrounding.value = null
                         retryContext.value = null
@@ -906,6 +1085,7 @@ internal class GenerationViewModel(
     }
 
     override fun onCleared() {
+        cancelAutoCompaction()
         generationScope.cancel()
         super.onCleared()
     }

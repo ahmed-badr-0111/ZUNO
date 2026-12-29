@@ -329,4 +329,36 @@ class ChatScrollPolicyTest {
             resolveComposerPrimaryActionMode(false, false, false, false, false, false, false, false, false, canStartMic = true))
     }
 
+
+    @Test
+    fun compactionDividerAddsExactlyOneLazyItemToTotalAndBottomIndex() {
+        assertEquals(
+            chatTotalLazyItemCount(7, showWelcome = false, showStreaming = true) + 1,
+            chatTotalLazyItemCount(7, showWelcome = false, showStreaming = true, hasCompactionDivider = true)
+        )
+        assertEquals(
+            resolveChatBottomItemIndex(7, showWelcome = false, showStreaming = true)!! + 1,
+            resolveChatBottomItemIndex(7, showWelcome = false, showStreaming = true, hasCompactionDivider = true)
+        )
+        assertEquals(
+            chatTotalLazyItemCount(3, showWelcome = true, showStreaming = false) + 1,
+            chatTotalLazyItemCount(3, showWelcome = true, showStreaming = false, hasCompactionDivider = true)
+        )
+        assertEquals(
+            resolveChatBottomItemIndex(3, showWelcome = true, showStreaming = false)!! + 1,
+            resolveChatBottomItemIndex(3, showWelcome = true, showStreaming = false, hasCompactionDivider = true)
+        )
+    }
+
+    @Test
+    fun messageLazyIndexAccountsForWelcomeAndCompactionBoundary() {
+        assertEquals(0, resolveMessageLazyItemIndex(0, showWelcome = false, compactionDividerAfterMessageIndex = 2))
+        assertEquals(2, resolveMessageLazyItemIndex(2, showWelcome = false, compactionDividerAfterMessageIndex = 2))
+        assertEquals(4, resolveMessageLazyItemIndex(3, showWelcome = false, compactionDividerAfterMessageIndex = 2))
+        assertEquals(5, resolveMessageLazyItemIndex(3, showWelcome = true, compactionDividerAfterMessageIndex = 2))
+        assertEquals(4, resolveMessageLazyItemIndex(3, showWelcome = true, compactionDividerAfterMessageIndex = null))
+        assertEquals(-1, resolveMessageLazyItemIndex(-1, showWelcome = false, compactionDividerAfterMessageIndex = 2))
+        assertEquals(-1, resolveMessageLazyItemIndex(-5, showWelcome = true, compactionDividerAfterMessageIndex = 2))
+    }
+
 }

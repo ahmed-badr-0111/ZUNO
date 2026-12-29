@@ -59,7 +59,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -210,8 +209,9 @@ fun MyAiApp(
     val smartApiPool = remember(context) { SmartApiPool(context) }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
     val documentStore = remember(context) { GeminiDocumentAttachmentStore(context) }
-    val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, documentStore, smartApiPool) {
-        GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool, documentStore = documentStore)
+    val contextCheckpointStore = remember(context) { ContextCheckpointStore(context) }
+    val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, documentStore, smartApiPool, contextCheckpointStore) {
+        GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool, documentStore = documentStore, contextCheckpointStore = contextCheckpointStore)
     }
     val transcriptionClient = remember { GeminiTranscriptionClient() }
     val audioUnderstandingClient = remember { GeminiAudioUnderstandingClient() }
@@ -244,7 +244,7 @@ fun MyAiApp(
         ?: error("ZUNO requires an Activity context.")
     val viewModelStoreOwner = activity as? ViewModelStoreOwner
         ?: error("ZUNO requires a ViewModelStoreOwner Activity.")
-    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator, smartApiPool) {
+    val generationOwner = remember(viewModelStoreOwner, localData, chatRepository, accountRepository, usageTracker, memorySuggestionGenerator, smartApiPool, contextCheckpointStore) {
         ViewModelProvider.create(viewModelStoreOwner, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -258,7 +258,8 @@ fun MyAiApp(
                     usageTracker = usageTracker,
                     memorySuggestionGenerator = memorySuggestionGenerator,
                     apiPool = smartApiPool,
-                    swarmBlackBoxStore = swarmBlackBoxStore
+                    swarmBlackBoxStore = swarmBlackBoxStore,
+                    contextCheckpointStore = contextCheckpointStore
                 ) as T
             }
         })[GenerationViewModel::class.java]
@@ -365,6 +366,8 @@ fun MyAiApp(
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
     var compactUserMessages by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("compact_user_messages", true)) }
+    var autoCompactEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("auto_compact_enabled", true)) }
+    var contextWorkingCeiling by remember(conversationPreferences) { mutableStateOf(sanitizeWorkingCeiling(conversationPreferences.getInt("context_working_ceiling", DEFAULT_CONTEXT_WORKING_CEILING))) }
     var memoryStatus by generationOwner.memoryStatus
     var draft by rememberSaveable { mutableStateOf("") }
     val detectedDraftLinks = remember(draft) { detectLinksInText(draft) }
@@ -430,6 +433,9 @@ fun MyAiApp(
         if (hasReconciledProcessDeath) savedDraftWasEditing = editingMessageId != null
     }
     var pendingJumpMessageId by remember { mutableStateOf<String?>(null) }
+    var activeContextRecord by remember(selectedConversationId) { mutableStateOf<ConversationContextRecord?>(null) }
+    var showContextCheckpointSheet by remember(selectedConversationId) { mutableStateOf(false) }
+    var chatPoolPulseText by remember { mutableStateOf<String?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(conversationSearchQuery) {
         if (conversationSearchQuery.isBlank()) {
@@ -1910,6 +1916,7 @@ fun MyAiApp(
                     val validConversationIds = persistedConversations.map { it.conversation.id }.toSet()
                     val validMessageIds = persistedMessages.map { it.id }.toSet()
                     swarmBlackBoxStore.cleanupOrphanedTraces(validConversationIds = validConversationIds, validMessageIds = validMessageIds)
+                    contextCheckpointStore.cleanupOrphanedCheckpoints(validConversationIds = validConversationIds, validMessageIds = validMessageIds)
                     val referencedImageNames = persistedMessages
                         .flatMap { message -> message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty() }
                         .map { it.fileName }.toSet()
@@ -1931,6 +1938,43 @@ fun MyAiApp(
         filterItemsForConversation(selectedConversationId, rawMessages) { it.conversationId }
     }
     val interruptedUserMessage = findInterruptedUserMessage(messages)
+    val showWelcome = shouldShowWelcomeEmptyState(messageCount = messages.size, selectedConversationId = selectedConversationId, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning)
+    val isAutoCompactingAny by generationOwner.isAutoCompacting
+    val autoCompactingConvId by generationOwner.autoCompactingConversationId
+    val autoCompactionVersion by generationOwner.autoCompactionVersion
+    val autoCompactionStatusMessage by generationOwner.autoCompactionStatusMessage
+    LaunchedEffect(accounts, selectedCapability.id, smartApiPoolEnabled, isSending, isSwarmRunning, showSettings, autoCompactionVersion) {
+        if (!showSettings && smartApiPoolEnabled && accounts.size > 1) {
+            val summary = withContext(Dispatchers.IO) {
+                aggregatePoolUsage(accounts.map { account ->
+                    smartApiPool.snapshot(account.id, selectedCapability.id) to
+                        usageTracker.snapshot(account.id, selectedCapability.id, System.currentTimeMillis())
+                })
+            }
+            chatPoolPulseText = "${summary.readyAccountCount}/${summary.accountCount} keys"
+        } else chatPoolPulseText = null
+    }
+
+    val isAutoCompactingThisChat = isAutoCompactingAny && autoCompactingConvId == selectedConversationId
+    LaunchedEffect(selectedConversationId, autoCompactionVersion) {
+        val loaded = selectedConversationId?.let { convId ->
+            withContext(Dispatchers.IO) { runCatching { contextCheckpointStore.loadRecord(convId) }.getOrNull() }
+        }
+        activeContextRecord = loaded
+        if (loaded?.checkpoint == null) showContextCheckpointSheet = false
+    }
+    val activeCheckpoint = activeContextRecord?.checkpoint
+    val activeCheckpointBoundaryIndex = remember(messages, activeCheckpoint) {
+        resolveActiveCheckpointBoundaryIndex(messages, activeCheckpoint)
+    }
+    val hasCompactionDivider = activeCheckpointBoundaryIndex != null && activeCheckpoint != null
+    val activeMemoryText = remember(memories, memoryEnabled) {
+        if (memoryEnabled) memories.filter { it.status == "active" }.joinToString("\n") { "- ${it.title}: ${it.content}" } else ""
+    }
+    val contextMeterBreakdown = remember(messages, activeContextRecord, draft, currentModelSettings?.systemInstruction, activeMemoryText, selectedImages.size, selectedDocuments, selectedCapability, contextWorkingCeiling) {
+        computeContextMeterBreakdown(messages = messages, record = activeContextRecord, draft = draft, systemInstruction = currentModelSettings?.systemInstruction.orEmpty(), activeMemoryText = activeMemoryText, stagedImageCount = selectedImages.size, stagedDocuments = selectedDocuments, capability = selectedCapability, selectedWorkingCeiling = contextWorkingCeiling)
+    }
+
     val listState = rememberLazyListState()
     var autoFollowStreaming by remember(selectedConversationId) { mutableStateOf(true) }
     val canLaunchSwarmNow = canStartSwarm(
@@ -2049,11 +2093,12 @@ fun MyAiApp(
     val safeActiveMatchIndex = if (inChatMatchIds.isEmpty()) -1 else activeSearchMatchIndex.coerceIn(0, inChatMatchIds.lastIndex)
     val activeSearchMatchMessageId = if (safeActiveMatchIndex in inChatMatchIds.indices) inChatMatchIds[safeActiveMatchIndex] else null
 
-    LaunchedEffect(selectedConversationId, messages, pendingJumpMessageId) {
+    LaunchedEffect(selectedConversationId, messages, pendingJumpMessageId, showWelcome, activeCheckpointBoundaryIndex) {
         val targetMessageId = pendingJumpMessageId ?: return@LaunchedEffect
         val targetIndex = messages.indexOfFirst { it.id == targetMessageId }
-        if (targetIndex >= 0) {
-            listState.animateScrollToItem(targetIndex)
+        val lazyIndex = resolveMessageLazyItemIndex(targetIndex, showWelcome, activeCheckpointBoundaryIndex)
+        if (lazyIndex >= 0) {
+            listState.animateScrollToItem(lazyIndex)
             pendingJumpMessageId = null
         }
     }
@@ -2063,10 +2108,11 @@ fun MyAiApp(
             highlightedMessageId = null
         }
     }
-    LaunchedEffect(activeSearchMatchMessageId) {
+    LaunchedEffect(activeSearchMatchMessageId, showWelcome, activeCheckpointBoundaryIndex) {
         if (activeSearchMatchMessageId != null) {
             val targetIndex = messages.indexOfFirst { it.id == activeSearchMatchMessageId }
-            if (targetIndex >= 0) listState.animateScrollToItem(targetIndex)
+            val lazyIndex = resolveMessageLazyItemIndex(targetIndex, showWelcome, activeCheckpointBoundaryIndex)
+            if (lazyIndex >= 0) listState.animateScrollToItem(lazyIndex)
         }
     }
 
@@ -2119,6 +2165,32 @@ fun MyAiApp(
             )
         }
 
+    LaunchedEffect(
+        selectedConversationId, selectedCapability.id, messages.size, autoCompactionVersion,
+        activeContextRecord?.updatedAtMillis, activeContextRecord?.lastMeasuredPromptTokens,
+        autoCompactEnabled, contextWorkingCeiling,
+        isSending, isPreparingSend, isSwarmRunning, isBranchOrCompactionBusy, backupBusy,
+        isForking, isTranscribing, isAnalyzingAudio, liveVoiceSession, isLiveVoiceConnecting,
+        liveSession, isLiveConnecting, workspaceWorld
+    ) {
+        if (!autoCompactEnabled || workspaceWorld != WorkspaceWorld.CHAT) return@LaunchedEffect
+        val convId = selectedConversationId ?: return@LaunchedEffect
+        val accId = accountHydration.effectiveSelectedAccountId ?: return@LaunchedEffect
+        if (isSending || isPreparingSend || isSwarmRunning || isBranchOrCompactionBusy ||
+            backupBusy || isForking || isTranscribing || isAnalyzingAudio ||
+            liveVoiceSession != null || isLiveVoiceConnecting || liveSession != null || isLiveConnecting
+        ) return@LaunchedEffect
+        val lastMsg = messages.lastOrNull() ?: return@LaunchedEffect
+        if (lastMsg.role == "user" || lastMsg.status != "complete") return@LaunchedEffect
+        if (!contextMeterBreakdown.isOverCompactionThreshold) return@LaunchedEffect
+        generationOwner.triggerRollingCompaction(
+            conversationId = convId,
+            preferredAccountId = accId,
+            activeModelId = selectedModelId,
+            messages = buildCompactionSourceMessages(messages.filter { it.status == "complete" }),
+            isManual = false
+        )
+    }
     fun estimateMessageListTokens(items: List<CompactionSourceMessage>): Int =
         items.sumOf { msg -> estimateTextTokens(msg.content) + (if (msg.attachmentsJson.isNullOrBlank()) 0 else 128) }
 
@@ -2159,6 +2231,19 @@ fun MyAiApp(
                 preservedVerbatimCount = plan.preservedVerbatimMessages.size
             )
         )
+    }
+
+    suspend fun reconcileContextCheckpointAfterMutation(conversationId: String, editedMessageId: String? = null) {
+        generationOwner.cancelAutoCompaction()
+        generationOwner.clearAutoCompactionBackoff(conversationId)
+        withContext(Dispatchers.IO) {
+            val remaining = localData.observeMessages(conversationId).first()
+            val existing = contextCheckpointStore.loadRecord(conversationId)
+            val next = invalidateCheckpointForMutation(existing, remaining, editedMessageId = editedMessageId)
+            if (next == null) contextCheckpointStore.deleteCheckpointForConversation(conversationId)
+            else contextCheckpointStore.saveRecord(next)
+        }
+        generationOwner.notifyContextRecordChanged()
     }
 
     fun startNewChat(closeDrawer: Boolean = false) {
@@ -2242,6 +2327,14 @@ fun MyAiApp(
                         clonedAttachmentsByMessageId = clonedAttachmentsByMessageId,
                         existingTitles = existingTitles
                     )
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val sourceRecord = contextCheckpointStore.loadRecord(conversationId)
+                            val forkedMessages = localData.observeMessages(forked.id).first()
+                            val remapped = remapCheckpointForFork(sourceRecord, split.persistedPrefix, forkedMessages, forked.id)
+                            if (remapped != null) contextCheckpointStore.saveRecord(remapped)
+                        }
+                    }
                     runCatching { imageStore.delete(discardedImages) }
                     runCatching { documentStore.delete(discardedDocuments) }
                     selectedConversationId = forked.id
@@ -2515,6 +2608,7 @@ fun MyAiApp(
                         val removed = localData.replaceMessageAndDeleteFollowing(
                             editingId, message, attachmentsJson, ModelSettingsCodec.encode(settings)
                         )
+                        reconcileContextCheckpointAfterMutation(conversationId, editedMessageId = editingId)
                         val stillReferencedNames = localData.observeMessages(conversationId).first().flatMap { stored ->
                             stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                         }.map { it.fileName }.toSet() + retainedNames
@@ -2830,6 +2924,7 @@ fun MyAiApp(
                             }
     }
 
+
     fun startRegenerating(userMessage: MessageEntity) {
         val accountId = selectedAccountId ?: return
         if (isSending || isPreparingSend || isForking || selectedConversationId != userMessage.conversationId) return
@@ -2839,6 +2934,7 @@ fun MyAiApp(
         generationOwner.launchPreparation { prepRunId ->
             try {
                 val removed = localData.deleteMessagesAfter(userMessage.id)
+                reconcileContextCheckpointAfterMutation(userMessage.conversationId, editedMessageId = null)
                 if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 val stillReferencedNames = localData.observeMessages(userMessage.conversationId).first().flatMap { stored ->
                     stored.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
@@ -3089,6 +3185,17 @@ fun MyAiApp(
                                 }
                                 poolHealthRefreshTrigger++
                             }
+                        },
+                        autoCompactEnabled = autoCompactEnabled,
+                        onAutoCompactEnabledChange = { enabled ->
+                            autoCompactEnabled = enabled
+                            conversationPreferences.edit().putBoolean("auto_compact_enabled", enabled).apply()
+                        },
+                        contextWorkingCeiling = contextWorkingCeiling,
+                        onContextWorkingCeilingChange = { ceiling ->
+                            val safe = sanitizeWorkingCeiling(ceiling)
+                            contextWorkingCeiling = safe
+                            conversationPreferences.edit().putInt("context_working_ceiling", safe).apply()
                         },
                         onResetAllAccountCooldowns = {
                             scope.launch {
@@ -3373,11 +3480,10 @@ fun MyAiApp(
                             )
                         }
 
-                        val showWelcome = shouldShowWelcomeEmptyState(messageCount = messages.size, selectedConversationId = selectedConversationId, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning)
                         val showStreaming = streamingText.isNotEmpty() || isSending
-                        val totalChatItems = chatTotalLazyItemCount(messages.size, showWelcome, showStreaming)
+                        val totalChatItems = chatTotalLazyItemCount(messages.size, showWelcome, showStreaming, hasCompactionDivider = hasCompactionDivider)
                         val bottomChatItemIndex = resolveChatBottomItemIndex(
-                            messages.size, showWelcome, showStreaming
+                            messages.size, showWelcome, showStreaming, hasCompactionDivider = hasCompactionDivider
                         )
                         escalateTargetMessageId?.let { targetId ->
                             val targetTrace = conversationSwarmTraces[targetId]
@@ -3545,13 +3651,11 @@ fun MyAiApp(
                                         )
                                     }
                                 }
-                                itemsIndexed(
-                                    messages,
-                                    key = { _, item -> item.id },
-                                    contentType = { _, item ->
-                                        if (item.role == "user") "user-message" else "assistant-message"
-                                    }
-                                ) { index, message ->
+                                messages.forEachIndexed { index, message ->
+                                    item(
+                                        key = message.id,
+                                        contentType = if (message.role == "user") "user-message" else "assistant-message"
+                                    ) {
                                     val previousUserMessage = previousUserMessages[message.id]
                                     MessageBubble(
                                         message = message,
@@ -3632,6 +3736,15 @@ fun MyAiApp(
                                             )
                                         }
                                     )
+                                    }
+                                    if (hasCompactionDivider && index == activeCheckpointBoundaryIndex) {
+                                        item(key = "zuno-context-compaction-divider", contentType = "context-compaction-divider") {
+                                            ContextCompactionDividerRow(
+                                                compactedMessageCount = activeCheckpoint!!.compactedMessageCount,
+                                                onClick = { showContextCheckpointSheet = true }
+                                            )
+                                        }
+                                    }
                                 }
                                 if (showStreaming) {
                                     item(key = "streaming-response", contentType = "streaming-response") {
@@ -4099,8 +4212,34 @@ fun MyAiApp(
                                     } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 && draft.isNotBlank()) {
                                         Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     }
-                                }
-                            )
+                                },
+                            ),
+                            contextMeterBreakdown = if (workspaceWorld == WorkspaceWorld.CHAT && !showWelcome && messages.isNotEmpty()) contextMeterBreakdown else null,
+                                autoCompactEnabled = autoCompactEnabled,
+                                isAutoCompacting = isAutoCompactingThisChat,
+                                autoCompactionStatusMessage = autoCompactionStatusMessage,
+                                poolPulseText = chatPoolPulseText,
+                                hasActiveCheckpoint = hasCompactionDivider,
+                                canCompactContextNow = selectedConversationId != null &&
+                                    accountHydration.effectiveSelectedAccountId != null && !isSending &&
+                                    !isPreparingSend && !isSwarmRunning && !isBranchOrCompactionBusy &&
+                                    !backupBusy && !isForking && !isAutoCompactingThisChat &&
+                                    messages.count { it.status == "complete" } >= 4,
+                                onCompactContextNow = {
+                                    val convId = selectedConversationId
+                                    val accId = accountHydration.effectiveSelectedAccountId
+                                    if (convId != null && accId != null) {
+                                        generationOwner.triggerRollingCompaction(
+                                            conversationId = convId,
+                                            preferredAccountId = accId,
+                                            activeModelId = selectedModelId,
+                                            messages = buildCompactionSourceMessages(messages.filter { it.status == "complete" }),
+                                            isManual = true
+                                        )
+                                    }
+                                },
+                                onOpenContextCheckpoint = { if (activeCheckpoint != null) showContextCheckpointSheet = true },
+                                onDismissAutoCompactionStatus = { generationOwner.clearAutoCompactionStatusMessage() }
                         )
                         }
                     }
@@ -4119,6 +4258,33 @@ fun MyAiApp(
                 }
             }
             }
+    if (showContextCheckpointSheet && activeCheckpoint != null && selectedConversationId != null) {
+        ContextCheckpointSheet(
+            checkpoint = activeCheckpoint,
+            isBusy = isSending || isPreparingSend || isSwarmRunning || isAutoCompactingThisChat,
+            onDismiss = { showContextCheckpointSheet = false },
+            onSaveEditedSummary = { edited ->
+                val convId = selectedConversationId ?: return@ContextCheckpointSheet
+                scope.launch {
+                    val updated = activeCheckpoint.copy(summaryText = edited, updatedAtMillis = System.currentTimeMillis())
+                    withContext(Dispatchers.IO) { contextCheckpointStore.saveCheckpoint(convId, updated, clearPromptAnchor = true) }
+                    generationOwner.notifyContextRecordChanged()
+                    showContextCheckpointSheet = false
+                    Toast.makeText(context, "Context checkpoint updated.", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onUndoCheckpoint = {
+                val convId = selectedConversationId ?: return@ContextCheckpointSheet
+                scope.launch {
+                    withContext(Dispatchers.IO) { contextCheckpointStore.undoCheckpoint(convId) }
+                    generationOwner.clearAutoCompactionBackoff(convId)
+                    generationOwner.notifyContextRecordChanged()
+                    showContextCheckpointSheet = false
+                    Toast.makeText(context, "Context compaction undone.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
     if (showCustomSquadsSheet) {
         CustomSquadsSheet(
             squads = customSquads,
@@ -4399,6 +4565,11 @@ fun MyAiApp(
                             activeSearchMatchIndex = 0
                             pendingJumpMessageId = null
                             highlightedMessageId = null
+                        }
+                        generationOwner.cancelAutoCompaction()
+                        generationOwner.clearAutoCompactionBackoff(deletingId)
+                        withContext(Dispatchers.IO) {
+                            runCatching { contextCheckpointStore.deleteCheckpointForConversation(deletingId) }
                         }
                         deletePersistedRecordThenCleanup(
                             deleteRecord = { localData.deleteConversation(deletingId) },
