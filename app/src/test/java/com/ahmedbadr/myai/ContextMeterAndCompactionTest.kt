@@ -263,7 +263,7 @@ class ContextMeterAndCompactionTest {
             store.saveRecord(ConversationContextRecord("deleted-boundary", checkpoint = ContextCheckpoint("missing", 1, "No fallback", 1L)))
 
             val staleTemp = directory.resolve("checkpoint_stale.json.tmp")
-            Files.writeString(staleTemp, "partial")
+            staleTemp.toFile().writeText("partial")
             Files.setLastModifiedTime(staleTemp, FileTime.fromMillis(1L))
 
             val deleted = store.cleanupOrphanedCheckpoints(
