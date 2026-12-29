@@ -113,7 +113,7 @@ class ContextMeterAndCompactionTest {
         val warning = computeContextMeterBreakdown(
             messages = emptyList(),
             record = null,
-            draft = "x".repeat(144_000),
+            draft = "x".repeat(72_000),
             systemInstruction = "",
             activeMemoryText = "",
             stagedImageCount = 0,
@@ -124,7 +124,7 @@ class ContextMeterAndCompactionTest {
         val over = computeContextMeterBreakdown(
             messages = emptyList(),
             record = null,
-            draft = "x".repeat(160_000),
+            draft = "x".repeat(80_000),
             systemInstruction = "",
             activeMemoryText = "",
             stagedImageCount = 0,
@@ -157,7 +157,7 @@ class ContextMeterAndCompactionTest {
         val second = planRollingCompaction(secondBatch, activeCheckpoint = checkpoint)
         assertTrue(second.canCompact)
         assertEquals("First rolling summary", second.previousSummary)
-        assertEquals(listOf("u5", "m6", "u7", "m8"), second.newMessagesToCompact.map { it.id })
+        assertEquals(listOf("u5", "m6", "u7", "m8", "u9", "m10", "u11", "m12"), second.newMessagesToCompact.map { it.id })
         assertEquals(listOf("u13", "m14", "u15", "m16"), second.preservedRecentTail.map { it.id })
 
         val tooFew = planRollingCompaction(turns(1), activeCheckpoint = null)
