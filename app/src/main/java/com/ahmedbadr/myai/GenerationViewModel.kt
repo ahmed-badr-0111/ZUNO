@@ -33,6 +33,7 @@ import com.ahmedbadr.myai.swarm.SwarmSubTask
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
 import com.ahmedbadr.myai.swarm.ZunoSwarmEngine
 import com.ahmedbadr.myai.swarm.buildPartialFindingsMarkdown
+import com.ahmedbadr.myai.swarm.formatAgentDocumentSummaryLabel
 import com.ahmedbadr.myai.swarm.toSwarmModelDescriptor
 import com.ahmedbadr.myai.swarm.resolveSwarmModels
 import com.ahmedbadr.myai.gemini.SmartApiPool
