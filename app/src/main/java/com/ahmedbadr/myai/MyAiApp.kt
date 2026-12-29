@@ -1949,6 +1949,7 @@ fun MyAiApp(
         filterItemsForConversation(selectedConversationId, rawMessages) { it.conversationId }
     }
     val interruptedUserMessage = findInterruptedUserMessage(messages)
+    val showWelcome = shouldShowWelcomeEmptyState(messageCount = messages.size, selectedConversationId = selectedConversationId, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning)
     val isAutoCompactingAny by generationOwner.isAutoCompacting
     val autoCompactingConvId by generationOwner.autoCompactingConversationId
     val autoCompactionVersion by generationOwner.autoCompactionVersion
@@ -3475,7 +3476,6 @@ fun MyAiApp(
                             )
                         }
 
-                        val showWelcome = shouldShowWelcomeEmptyState(messageCount = messages.size, selectedConversationId = selectedConversationId, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning)
                         val showStreaming = streamingText.isNotEmpty() || isSending
                         val totalChatItems = chatTotalLazyItemCount(messages.size, showWelcome, showStreaming, hasCompactionDivider = hasCompactionDivider)
                         val bottomChatItemIndex = resolveChatBottomItemIndex(
@@ -4208,7 +4208,33 @@ fun MyAiApp(
                                     } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 && draft.isNotBlank()) {
                                         Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     }
-                                }
+                                },
+                                contextMeterBreakdown = if (workspaceWorld == WorkspaceWorld.CHAT && !showWelcome && messages.isNotEmpty()) contextMeterBreakdown else null,
+                                autoCompactEnabled = autoCompactEnabled,
+                                isAutoCompacting = isAutoCompactingThisChat,
+                                autoCompactionStatusMessage = autoCompactionStatusMessage,
+                                poolPulseText = chatPoolPulseText,
+                                hasActiveCheckpoint = hasCompactionDivider,
+                                canCompactContextNow = selectedConversationId != null &&
+                                    accountHydration.effectiveSelectedAccountId != null && !isSending &&
+                                    !isPreparingSend && !isSwarmRunning && !isBranchOrCompactionBusy &&
+                                    !backupBusy && !isForking && !isAutoCompactingThisChat &&
+                                    messages.count { it.status == "complete" } >= 4,
+                                onCompactContextNow = {
+                                    val convId = selectedConversationId
+                                    val accId = accountHydration.effectiveSelectedAccountId
+                                    if (convId != null && accId != null) {
+                                        generationOwner.triggerRollingCompaction(
+                                            conversationId = convId,
+                                            preferredAccountId = accId,
+                                            activeModelId = selectedModelId,
+                                            messages = buildCompactionSourceMessages(messages.filter { it.status == "complete" }),
+                                            isManual = true
+                                        )
+                                    }
+                                },
+                                onOpenContextCheckpoint = { if (activeCheckpoint != null) showContextCheckpointSheet = true },
+                                onDismissAutoCompactionStatus = { generationOwner.clearAutoCompactionStatusMessage() }
                             )
                         )
                         }
