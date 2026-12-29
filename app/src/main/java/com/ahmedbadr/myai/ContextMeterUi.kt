@@ -92,6 +92,7 @@ internal fun ChatContextMeterCard(
         else -> MaterialTheme.colorScheme.primary
     }
     val borderColor = accentColor.copy(alpha = 0.30f)
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -155,7 +156,7 @@ internal fun ChatContextMeterCard(
                     Canvas(
                         modifier = Modifier.fillMaxWidth().height(10.dp).clip(ZunoDesignTokens.PillShape)
                     ) {
-                        drawRect(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        drawRect(trackColor)
                         val bufferStartX = size.width * AUTO_COMPACT_TRIGGER_RATIO
                         drawRect(
                             color = Color(0xFFF59E0B).copy(alpha = 0.12f),
