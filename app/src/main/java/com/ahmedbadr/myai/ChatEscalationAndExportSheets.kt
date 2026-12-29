@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -162,7 +161,7 @@ internal fun EscalateToAgentSheet(
                             overflow = TextOverflow.Ellipsis,
                             onTextLayout = { if (it.hasVisualOverflow) replyHasOverflow = true }
                         )
-                        if (replyHasOverflow || replyExpanded || replyBody.length > 160 || replyBody.contains('\\n')) {
+                        if (replyHasOverflow || replyExpanded || replyBody.length > 160 || replyBody.contains('\n')) {
                             Text(
                                 if (replyExpanded) "Show less" else "Show more",
                                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
