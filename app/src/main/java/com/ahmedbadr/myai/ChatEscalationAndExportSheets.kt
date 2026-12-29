@@ -11,11 +11,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.Surface
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -34,10 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ahmedbadr.myai.swarm.CustomSquad
 import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.CustomSquadPattern
+import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,7 +65,10 @@ internal fun EscalateToAgentSheet(
     availableCustomSquads: List<CustomSquad> = emptyList<CustomSquad>(),
     defaultCustomSquadId: String? = null,
     onDismiss: () -> Unit,
-    onLaunch: (SwarmRecipe, String, CustomSquad?) -> Unit
+    onLaunch: (SwarmRecipe, String, CustomSquad?) -> Unit,
+    targetReplyFullText: String = targetReplyPreview,
+    targetReplyAgentLabel: String? = null,
+    readyKeysCount: Int = 1
 ) {
     var selectedRecipe by remember(targetMessageId, defaultRecipe) { mutableStateOf(defaultRecipe) }
     var selectedCustomSquadId by remember(targetMessageId, defaultCustomSquadId) {
@@ -61,104 +77,251 @@ internal fun EscalateToAgentSheet(
     val activeSquad = availableCustomSquads.firstOrNull { it.id == selectedCustomSquadId }
         ?: availableCustomSquads.firstOrNull()
     var focusNote by remember(targetMessageId) { mutableStateOf("") }
+    val replyBody = targetReplyFullText.ifBlank { targetReplyPreview }
+    var replyExpanded by remember(targetMessageId) { mutableStateOf(false) }
+    var replyHasOverflow by remember(targetMessageId, replyBody) { mutableStateOf(false) }
+    val effectiveCanLaunch = canLaunch && readyKeysCount > 0 &&
+        (selectedRecipe != SwarmRecipe.CUSTOM_SQUAD || activeSquad != null)
+    val launchLabel = when (selectedRecipe) {
+        SwarmRecipe.WAR_ROOM -> "Launch War Room"
+        SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
+        SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
+        SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.let { "Launch ${it.name}" } ?: "Launch Custom Squad"
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().imePadding().padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Escalate to Agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (targetQuestionPreview.isNotBlank()) {
-                    Text(targetQuestionPreview, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(targetReplyPreview, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(modifier = Modifier.fillMaxWidth().imePadding()) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FilterChip(
-                    selected = selectedRecipe == SwarmRecipe.WAR_ROOM,
-                    onClick = { selectedRecipe = SwarmRecipe.WAR_ROOM },
-                    label = { Text("War Room") }
-                )
-                FilterChip(
-                    selected = selectedRecipe == SwarmRecipe.DEEP_RESEARCH,
-                    onClick = { selectedRecipe = SwarmRecipe.DEEP_RESEARCH },
-                    label = { Text("Deep Analysis") }
-                )
-                FilterChip(
-                    selected = selectedRecipe == SwarmRecipe.BEST_OF_N,
-                    onClick = { selectedRecipe = SwarmRecipe.BEST_OF_N },
-                    label = { Text("Best-of-N") }
-                )
-                FilterChip(
-                    selected = selectedRecipe == SwarmRecipe.CUSTOM_SQUAD,
-                    onClick = { selectedRecipe = SwarmRecipe.CUSTOM_SQUAD },
-                    enabled = availableCustomSquads.isNotEmpty(),
-                    label = { Text("My Squad") }
-                )
-            }
-            if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD && availableCustomSquads.isNotEmpty()) {
+                Text("Escalate to Agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        if (targetQuestionPreview.isNotBlank()) {
+                            Text(
+                                "Your question",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                targetQuestionPreview,
+                                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            HorizontalDivider(color = ZunoDesignTokens.HairlineDivider)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Target reply",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            targetReplyAgentLabel?.takeIf { it.isNotBlank() }?.let { agentLabel ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                ) {
+                                    Text(
+                                        agentLabel,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            replyBody,
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (replyExpanded) 14 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { if (it.hasVisualOverflow) replyHasOverflow = true }
+                        )
+                        if (replyHasOverflow || replyExpanded || replyBody.length > 160 || replyBody.contains('\\n')) {
+                            Text(
+                                if (replyExpanded) "Show less" else "Show more",
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                                    replyExpanded = !replyExpanded
+                                }.padding(vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    availableCustomSquads.forEach { squad ->
-                        FilterChip(
-                            selected = squad.id == activeSquad?.id,
-                            onClick = { selectedCustomSquadId = squad.id },
-                            label = { Text(squad.name) }
+                    FilterChip(
+                        selected = selectedRecipe == SwarmRecipe.WAR_ROOM,
+                        onClick = { selectedRecipe = SwarmRecipe.WAR_ROOM },
+                        label = { Text("War Room") }
+                    )
+                    FilterChip(
+                        selected = selectedRecipe == SwarmRecipe.DEEP_RESEARCH,
+                        onClick = { selectedRecipe = SwarmRecipe.DEEP_RESEARCH },
+                        label = { Text("Deep Analysis") }
+                    )
+                    FilterChip(
+                        selected = selectedRecipe == SwarmRecipe.BEST_OF_N,
+                        onClick = { selectedRecipe = SwarmRecipe.BEST_OF_N },
+                        label = { Text("Best-of-N") }
+                    )
+                    FilterChip(
+                        selected = selectedRecipe == SwarmRecipe.CUSTOM_SQUAD,
+                        onClick = { selectedRecipe = SwarmRecipe.CUSTOM_SQUAD },
+                        enabled = availableCustomSquads.isNotEmpty(),
+                        label = { Text("My Squad") }
+                    )
+                }
+                if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD && availableCustomSquads.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        availableCustomSquads.forEach { squad ->
+                            FilterChip(
+                                selected = squad.id == activeSquad?.id,
+                                onClick = { selectedCustomSquadId = squad.id },
+                                label = { Text(squad.name) }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    when (selectedRecipe) {
+                        SwarmRecipe.WAR_ROOM ->
+                            "Challenge the reply, verify claims, and catch flaws against your original question."
+                        SwarmRecipe.DEEP_RESEARCH ->
+                            "Explore missed angles of your question deeply, building on this reply without repeating it."
+                        SwarmRecipe.BEST_OF_N ->
+                            "Re-answer your question with parallel solvers using this reply as reference context."
+                        SwarmRecipe.CUSTOM_SQUAD ->
+                            activeSquad?.description?.ifBlank { null }
+                                ?: "Run your custom multi-agent squad on this reply."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) {
+                    if (activeSquad != null) {
+                        Text(
+                            "${activeSquad.members.size} members · " +
+                                if (activeSquad.pattern == CustomSquadPattern.LEAD_AND_CRITICS) {
+                                    "Lead + Critics"
+                                } else {
+                                    "Parallel Specialists"
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (availableCustomSquads.isEmpty()) {
+                        Text(
+                            "No custom squads yet — create one from Agent -> Squads.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-            }
-            Text(
-                when (selectedRecipe) {
-                    SwarmRecipe.WAR_ROOM -> "Challenge the reply, verify claims, and correct weak points."
-                    SwarmRecipe.DEEP_RESEARCH -> "Explore the topic deeply and uncover missed dimensions."
-                    SwarmRecipe.BEST_OF_N -> "Compare parallel solvers & pick the strongest answer"
-                    SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.description?.ifBlank { null }
-                        ?: "Run your custom multi-agent squad on this reply."
-                },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = focusNote, onValueChange = { if (it.length <= 600) focusNote = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Focus instruction (optional)") },
-                placeholder = { Text("What should the agents pay special attention to?") },
-                minLines = 1, maxLines = 3, shape = MaterialTheme.shapes.medium
-            )
-            Text(
-                "Includes original question + target reply" +
-                    if (priorTurnsCount > 0) " · $priorTurnsCount prior turns" else "",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            ZunoPrimaryButton(
-                onClick = { onLaunch(selectedRecipe, focusNote.trim(), if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) activeSquad else null) },
-                enabled = canLaunch,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    when (selectedRecipe) {
-                        SwarmRecipe.WAR_ROOM -> "Launch War Room"
-                        SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
-                        SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
-                        SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.let { "Launch ${it.name}" } ?: "Launch Custom Squad"
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                OutlinedTextField(
+                    value = focusNote,
+                    onValueChange = { if (it.length <= 600) focusNote = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Focus instruction (optional)") },
+                    placeholder = { Text("What should the agents pay special attention to?") },
+                    minLines = 1,
+                    maxLines = 3,
+                    shape = MaterialTheme.shapes.medium
                 )
             }
-            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium) { Text("Cancel") }
+            HorizontalDivider(color = ZunoDesignTokens.HairlineDivider)
+            Column(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    (if (targetQuestionPreview.isNotBlank()) {
+                        "Includes original question + target reply"
+                    } else {
+                        "Includes target reply"
+                    }) + when {
+                        priorTurnsCount == 1 -> " · 1 prior message"
+                        priorTurnsCount > 1 -> " · $priorTurnsCount prior messages"
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (readyKeysCount <= 0) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            "No ready API keys available — check API & Quota in Settings.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ZunoSecondaryButton(onClick = onDismiss) { Text("Cancel", maxLines = 1) }
+                    ZunoPrimaryButton(
+                        onClick = {
+                            onLaunch(
+                                selectedRecipe,
+                                focusNote.trim(),
+                                if (selectedRecipe == SwarmRecipe.CUSTOM_SQUAD) activeSquad else null
+                            )
+                        },
+                        enabled = effectiveCanLaunch,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(launchLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }
