@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
@@ -88,6 +89,7 @@ import com.ahmedbadr.myai.gemini.ApiPoolAccountStatus
 import com.ahmedbadr.myai.gemini.GeminiTtsClient
 import com.ahmedbadr.myai.ui.components.ZunoCard
 import com.ahmedbadr.myai.ui.components.ZunoPrimaryButton
+import com.ahmedbadr.myai.ui.components.ZunoSelectablePill
 import com.ahmedbadr.myai.ui.components.ZunoElevatedDropdownMenu
 
 @Composable
@@ -206,7 +208,11 @@ internal fun SettingsScreen(
     isTtsPreviewPlaying: Boolean = false,
     canPreviewTtsVoice: Boolean = false,
     onToggleTtsVoicePreview: () -> Unit = {},
-    ttsPreviewError: String? = null
+    ttsPreviewError: String? = null,
+    autoCompactEnabled: Boolean = true,
+    onAutoCompactEnabledChange: (Boolean) -> Unit = {},
+    contextWorkingCeiling: Int = DEFAULT_CONTEXT_WORKING_CEILING,
+    onContextWorkingCeilingChange: (Int) -> Unit = {}
 ) {
     var accountMenuExpanded by remember { mutableStateOf(false) }
     var accountButtonWidthPx by remember { mutableIntStateOf(0) }
@@ -682,6 +688,66 @@ internal fun SettingsScreen(
                     Text("Restore privacy notices")
                 }
             }
+        }
+
+        ZunoSettingsCard {
+            ZunoSectionHeader(
+                icon = Icons.Rounded.Compress,
+                title = "Context & Auto-Compaction",
+                subtitle = "Keep long chats fast and within free-tier limits."
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "Silent background auto-compaction",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Compacts older messages in the background past 60% of the working ceiling while keeping recent turns verbatim.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoCompactEnabled,
+                    onCheckedChange = onAutoCompactEnabledChange,
+                    colors = zunoSwitchColors()
+                )
+            }
+            HorizontalDivider(color = ZunoDesignTokens.HairlineDivider)
+            Text(
+                "Practical working ceiling",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CONTEXT_WORKING_CEILING_OPTIONS.forEach { ceiling ->
+                    ZunoSelectablePill(
+                        label = "${ceiling / 1_000}K",
+                        selected = contextWorkingCeiling == ceiling,
+                        onClick = { onContextWorkingCeilingChange(ceiling) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Text(
+                "Caps active chat context for cleaner replies. Models with lower per-minute token caps (such as Gemma 4) automatically stay within their safe TPM ceiling.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         MemoryManagerPanel(
