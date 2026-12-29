@@ -70,18 +70,19 @@ private data class LabeledDocumentBlock(val label: String, val text: String)
 
 private fun formatPackedChunkLabel(labels: List<String>): String {
     if (labels.isEmpty()) return "Document"
-    if (labels.size == 1) return labels.first()
-    val prefix = labels.first().substringBefore(" · ", "")
-    if (prefix.isNotEmpty() && labels.all { it.startsWith("$prefix · ") }) {
-        val firstSuffix = labels.first().substringAfter("$prefix · ")
-        val lastSuffix = labels.last().substringAfter("$prefix · ")
-        return if (labels.size == 2) {
+    val uniqueLabels = labels.distinct()
+    if (uniqueLabels.size == 1) return uniqueLabels.first()
+    val prefix = uniqueLabels.first().substringBefore(" · ", "")
+    if (prefix.isNotEmpty() && uniqueLabels.all { it.startsWith("$prefix · ") }) {
+        val firstSuffix = uniqueLabels.first().substringAfter("$prefix · ")
+        val lastSuffix = uniqueLabels.last().substringAfter("$prefix · ")
+        return if (uniqueLabels.size == 2) {
             "$prefix · $firstSuffix, $lastSuffix"
         } else {
-            "$prefix · $firstSuffix … $lastSuffix (${labels.size} parts)"
+            "$prefix · $firstSuffix … $lastSuffix (${uniqueLabels.size} parts)"
         }
     }
-    return "${labels.first()} +${labels.size - 1} more"
+    return "${uniqueLabels.first()} +${uniqueLabels.size - 1} more"
 }
 
 private fun chooseChunkBoundary(text: String, start: Int, proposedEnd: Int): Int {
@@ -154,25 +155,43 @@ internal fun buildMapReduceChunks(
             currentChunkLabels += block.label
             covered += block.text.length
         } else {
-            if (currentChunkText.isNotEmpty()) flushCurrentChunk()
+            if (currentChunkText.isNotEmpty() &&
+                chunkCharLimit - currentChunkText.length - 2 < (chunkCharLimit / 4).coerceAtLeast(512)
+            ) {
+                flushCurrentChunk()
+            }
             var offset = 0
             while (offset < block.text.length) {
                 if (chunks.size >= safeMax) {
                     truncated = true
                     break
                 }
-                val proposed = (offset + chunkCharLimit).coerceAtMost(block.text.length)
+                val sepLen = if (currentChunkText.isEmpty()) 0 else 2
+                val overlapPrefix = if (offset > 0 && previousTail.isNotEmpty()) {
+                    "[Context overlap]\n$previousTail\n[Current passage]\n"
+                } else ""
+                val availableForPart = chunkCharLimit - currentChunkText.length - sepLen - overlapPrefix.length
+                if (availableForPart < (chunkCharLimit / 5).coerceAtLeast(256) && currentChunkText.isNotEmpty()) {
+                    flushCurrentChunk()
+                    continue
+                }
+                val effectiveRoom = (
+                    chunkCharLimit - currentChunkText.length -
+                        (if (currentChunkText.isEmpty()) 0 else 2) - overlapPrefix.length
+                    ).coerceAtLeast(1)
+                val proposed = (offset + effectiveRoom).coerceAtMost(block.text.length)
                 val end = chooseChunkBoundary(block.text, offset, proposed)
                 val part = block.text.substring(offset, end)
-                val prefix = if (offset > 0 && previousTail.isNotEmpty()) previousTail else ""
-                val combined = if (prefix.isEmpty()) part else "[Context overlap]\n$prefix\n[Current passage]\n$part"
-                chunks += SwarmMapReduceChunk(
-                    chunks.size + 1, 0, block.label, combined, estimateGeminiTextTokens(combined)
-                )
+                if (currentChunkText.isNotEmpty()) currentChunkText.append("\n\n")
+                currentChunkText.append(overlapPrefix).append(part)
+                if (currentChunkLabels.lastOrNull() != block.label) currentChunkLabels += block.label
                 covered += part.length
                 previousTail = part.takeLast(overlapChars.coerceAtLeast(0))
                 if (end <= offset) break
                 offset = end
+                if (offset < block.text.length || currentChunkText.length >= (chunkCharLimit * 85) / 100) {
+                    flushCurrentChunk()
+                }
             }
             previousTail = ""
             if (truncated) break
@@ -210,7 +229,7 @@ You are the MAP worker in a source-grounded document analysis pipeline.
 Analyze only the supplied passage. Do not use web search, outside knowledge, or invent missing facts.
 Preserve the language of the source and the user's query; answer in that language.
 Extract precise findings, key facts, definitions, dates, names, numbers, claims, evidence, contradictions, and uncertainties.
-Keep citations as source labels and quote only short phrases when needed. Do not infer beyond the passage.
+Cite the exact filenames, section headers, or page numbers shown in the === ... === source headers (for example, [MainActivity.kt] or [Page 3]). Keep citations as source labels and quote only short phrases when needed. Do not infer beyond the passage.
 User request: ${userQuery.ifBlank { MAP_REDUCE_DEFAULT_QUERY }}
 Passage ${chunk.index} of ${chunk.totalChunks} — ${chunk.sourceLabel}:
 ${chunk.content}
@@ -225,9 +244,10 @@ internal fun buildTreeReducePrompt(
     appendLine("Preserve the language of the source material and user request.")
     appendLine("User request: ${userQuery.ifBlank { MAP_REDUCE_DEFAULT_QUERY }}")
     appendLine("Combine overlapping findings, preserve distinct evidence and source labels, surface disagreements and uncertainty, and avoid losing specific details.")
-    childSummaries.forEachIndexed { index, item ->
+    appendLine("Preserve exact filenames, class names, and page numbers as citations. Do NOT invent or cite internal batch labels like CHILD 1, Group 1, or Reduction 1.")
+    childSummaries.forEach { item ->
         appendLine()
-        appendLine("CHILD ${index + 1}: ${item.first}")
+        appendLine("Source: ${item.first}")
         appendLine(item.second)
     }
     appendLine()
@@ -253,9 +273,10 @@ internal fun buildMapReduceJudgePrompt(
     if (customStyleInstruction.isNotBlank()) appendLine("Style instruction (apply only to presentation, never to facts): $customStyleInstruction")
     reducedFindings.forEachIndexed { index, item ->
         appendLine()
-        appendLine("REDUCED FINDINGS ${index + 1} — ${item.first}")
+        appendLine("Source: ${item.first}")
         appendLine(item.second)
     }
     appendLine()
+    appendLine("Cite exact source filenames, class names, or page numbers (e.g., [PanicSensor.kt], [Page 2]). NEVER output internal pipeline tags such as [CHILD 1], [REDUCED FINDINGS 2], [Reduction 1], or [Group 1] in the final answer.")
     appendLine("Deliver an organized synthesis with an executive summary, major findings, supporting source references, contradictions or caveats, and actionable conclusions where requested.")
 }
