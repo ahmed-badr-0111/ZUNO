@@ -1973,31 +1973,7 @@ fun MyAiApp(
     val contextMeterBreakdown = remember(messages, activeContextRecord, draft, currentModelSettings?.systemInstruction, activeMemoryText, selectedImages.size, selectedDocuments, selectedCapability, contextWorkingCeiling) {
         computeContextMeterBreakdown(messages = messages, record = activeContextRecord, draft = draft, systemInstruction = currentModelSettings?.systemInstruction.orEmpty(), activeMemoryText = activeMemoryText, stagedImageCount = selectedImages.size, stagedDocuments = selectedDocuments, capability = selectedCapability, selectedWorkingCeiling = contextWorkingCeiling)
     }
-    LaunchedEffect(
-        selectedConversationId, messages.size, activeContextRecord?.updatedAtMillis,
-        activeContextRecord?.lastMeasuredPromptTokens, autoCompactEnabled, contextWorkingCeiling,
-        isSending, isPreparingSend, isSwarmRunning, isBranchOrCompactionBusy, backupBusy,
-        isForking, isTranscribing, isAnalyzingAudio, liveVoiceSession, isLiveVoiceConnecting,
-        liveSession, isLiveConnecting, workspaceWorld
-    ) {
-        if (!autoCompactEnabled || workspaceWorld != WorkspaceWorld.CHAT) return@LaunchedEffect
-        val convId = selectedConversationId ?: return@LaunchedEffect
-        val accId = accountHydration.effectiveSelectedAccountId ?: return@LaunchedEffect
-        if (isSending || isPreparingSend || isSwarmRunning || isBranchOrCompactionBusy ||
-            backupBusy || isForking || isTranscribing || isAnalyzingAudio ||
-            liveVoiceSession != null || isLiveVoiceConnecting || liveSession != null || isLiveConnecting
-        ) return@LaunchedEffect
-        val lastMsg = messages.lastOrNull() ?: return@LaunchedEffect
-        if (lastMsg.role == "user" || lastMsg.status != "complete") return@LaunchedEffect
-        if (!contextMeterBreakdown.isOverCompactionThreshold) return@LaunchedEffect
-        generationOwner.triggerRollingCompaction(
-            conversationId = convId,
-            preferredAccountId = accId,
-            activeModelId = selectedModelId,
-            messages = buildCompactionSourceMessages(messages.filter { it.status == "complete" }),
-            isManual = false
-        )
-    }
+
     val listState = rememberLazyListState()
     var autoFollowStreaming by remember(selectedConversationId) { mutableStateOf(true) }
     val canLaunchSwarmNow = canStartSwarm(
@@ -2188,6 +2164,31 @@ fun MyAiApp(
             )
         }
 
+    LaunchedEffect(
+        selectedConversationId, messages.size, activeContextRecord?.updatedAtMillis,
+        activeContextRecord?.lastMeasuredPromptTokens, autoCompactEnabled, contextWorkingCeiling,
+        isSending, isPreparingSend, isSwarmRunning, isBranchOrCompactionBusy, backupBusy,
+        isForking, isTranscribing, isAnalyzingAudio, liveVoiceSession, isLiveVoiceConnecting,
+        liveSession, isLiveConnecting, workspaceWorld
+    ) {
+        if (!autoCompactEnabled || workspaceWorld != WorkspaceWorld.CHAT) return@LaunchedEffect
+        val convId = selectedConversationId ?: return@LaunchedEffect
+        val accId = accountHydration.effectiveSelectedAccountId ?: return@LaunchedEffect
+        if (isSending || isPreparingSend || isSwarmRunning || isBranchOrCompactionBusy ||
+            backupBusy || isForking || isTranscribing || isAnalyzingAudio ||
+            liveVoiceSession != null || isLiveVoiceConnecting || liveSession != null || isLiveConnecting
+        ) return@LaunchedEffect
+        val lastMsg = messages.lastOrNull() ?: return@LaunchedEffect
+        if (lastMsg.role == "user" || lastMsg.status != "complete") return@LaunchedEffect
+        if (!contextMeterBreakdown.isOverCompactionThreshold) return@LaunchedEffect
+        generationOwner.triggerRollingCompaction(
+            conversationId = convId,
+            preferredAccountId = accId,
+            activeModelId = selectedModelId,
+            messages = buildCompactionSourceMessages(messages.filter { it.status == "complete" }),
+            isManual = false
+        )
+    }
     fun estimateMessageListTokens(items: List<CompactionSourceMessage>): Int =
         items.sumOf { msg -> estimateTextTokens(msg.content) + (if (msg.attachmentsJson.isNullOrBlank()) 0 else 128) }
 
@@ -2228,6 +2229,19 @@ fun MyAiApp(
                 preservedVerbatimCount = plan.preservedVerbatimMessages.size
             )
         )
+    }
+
+    suspend fun reconcileContextCheckpointAfterMutation(conversationId: String, editedMessageId: String? = null) {
+        generationOwner.cancelAutoCompaction()
+        generationOwner.clearAutoCompactionBackoff(conversationId)
+        withContext(Dispatchers.IO) {
+            val remaining = localData.observeMessages(conversationId).first()
+            val existing = contextCheckpointStore.loadRecord(conversationId)
+            val next = invalidateCheckpointForMutation(existing, remaining, editedMessageId = editedMessageId)
+            if (next == null) contextCheckpointStore.deleteCheckpointForConversation(conversationId)
+            else contextCheckpointStore.saveRecord(next)
+        }
+        generationOwner.notifyContextRecordChanged()
     }
 
     fun startNewChat(closeDrawer: Boolean = false) {
@@ -2908,18 +2922,6 @@ fun MyAiApp(
                             }
     }
 
-    suspend fun reconcileContextCheckpointAfterMutation(conversationId: String, editedMessageId: String? = null) {
-        generationOwner.cancelAutoCompaction()
-        generationOwner.clearAutoCompactionBackoff(conversationId)
-        withContext(Dispatchers.IO) {
-            val remaining = localData.observeMessages(conversationId).first()
-            val existing = contextCheckpointStore.loadRecord(conversationId)
-            val next = invalidateCheckpointForMutation(existing, remaining, editedMessageId = editedMessageId)
-            if (next == null) contextCheckpointStore.deleteCheckpointForConversation(conversationId)
-            else contextCheckpointStore.saveRecord(next)
-        }
-        generationOwner.notifyContextRecordChanged()
-    }
 
     fun startRegenerating(userMessage: MessageEntity) {
         val accountId = selectedAccountId ?: return
