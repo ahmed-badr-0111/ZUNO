@@ -3,6 +3,7 @@ package com.ahmedbadr.myai.swarm
 import com.ahmedbadr.myai.data.local.entity.ApiAccountEntity
 import com.ahmedbadr.myai.data.repository.SecureApiAccountRepository
 import com.ahmedbadr.myai.gemini.ChatFeatureFlags
+import com.ahmedbadr.myai.gemini.AcquiredApiKeyLease
 import com.ahmedbadr.myai.gemini.GeminiApiException
 import com.ahmedbadr.myai.gemini.GeminiErrorExplainer
 import com.ahmedbadr.myai.gemini.GeminiGenerateContentClient
@@ -34,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
@@ -347,6 +349,393 @@ internal class ZunoSwarmEngine(
     private fun explainedMessage(error: Exception): String =
         GeminiErrorExplainer.explain(error, GeminiOperation.CHAT).message
 
+    private fun acquireHedgeLease(
+        request: SwarmRunRequest,
+        modelId: String,
+        laneId: String,
+        excludedAccountIds: Set<String>
+    ): AcquiredApiKeyLease? = pool.acquireHedgeSpareLease(
+        accounts = request.accounts,
+        modelId = modelId,
+        agentId = "$laneId#hedge",
+        runId = request.runId,
+        preferredAccountId = request.preferredAccountId,
+        usageByAccountId = usageSnapshotFor(request.accounts, modelId),
+        excludedAccountIds = excludedAccountIds,
+        reserveFraction = request.config.reserveFraction,
+        dailyLimit = ModelCapabilityRegistry.find(modelId)?.requestsPerDay,
+        rpmLimit = ModelCapabilityRegistry.find(modelId)?.requestsPerMinute,
+        tpmLimit = ModelCapabilityRegistry.find(modelId)?.tokensPerMinute
+    )
+
+    private data class HedgeAttemptOutcome(
+        val result: SwarmWorkerResult,
+        val accountLabel: String,
+        val totalTokens: Int,
+        val errorNote: String?,
+        val isHedge: Boolean
+    )
+
+    private suspend fun runHedgedWorkerLane(
+        request: SwarmRunRequest,
+        laneId: String,
+        role: SwarmAgentRole,
+        model: SwarmModelDescriptor,
+        prompt: String,
+        lane: SwarmLaneTrace,
+        started: Long,
+        settings: ModelGenerationSettings,
+        effectiveFlags: ChatFeatureFlags,
+        responseMimeType: String
+    ): SwarmWorkerResult {
+        val winning = coroutineScope {
+            val winner = CompletableDeferred<HedgeAttemptOutcome>()
+            val raceLock = Any()
+            var primaryFinished = false
+            var hedgeStarted = false
+            var hedgeFinished = false
+            var primaryFallbackOutcome: HedgeAttemptOutcome? = null
+            val activePrimaryAccountId = AtomicReference<String?>(null)
+            val excludedForHedge = Collections.synchronizedSet(mutableSetOf<String>())
+
+            fun maybeResolveFallbackLocked() {
+                if (!winner.isCompleted && primaryFinished && (!hedgeStarted || hedgeFinished)) {
+                    winner.complete(
+                        primaryFallbackOutcome ?: HedgeAttemptOutcome(
+                            SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED),
+                            "",
+                            0,
+                            "Worker failed",
+                            isHedge = false
+                        )
+                    )
+                }
+            }
+
+            val primaryJob = launch {
+                var primaryAcceptedByServer = false
+                var lastAccountLabel = lane.accountLabel
+                val excludedAccountIds = mutableSetOf<String>()
+                var leaseWaits = 0
+                var networkRetries = 0
+                try {
+                    leaseLoop@ while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val acquired = acquireLease(request, model.id, laneId, excludedAccountIds)
+                        if (acquired == null) {
+                            if (pool.activeLeaseCount(model.id) > 0 && leaseWaits < maxLeaseWaitAttempts) {
+                                leaseWaits++
+                                delay(leaseWaitRetryDelayMillis)
+                                continue@leaseLoop
+                            }
+                            synchronized(raceLock) {
+                                primaryFallbackOutcome = HedgeAttemptOutcome(
+                                    SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED),
+                                    lastAccountLabel,
+                                    0,
+                                    "No available API key for ${model.id}",
+                                    isHedge = false
+                                )
+                            }
+                            return@launch
+                        }
+                        activePrimaryAccountId.set(acquired.account.id)
+                        excludedForHedge.add(acquired.account.id)
+                        lastAccountLabel = formatLaneAccountLabel(acquired.account)
+                        if (!winner.isCompleted) {
+                            updateLane(lane.copy(accountLabel = lastAccountLabel, status = SwarmLaneStatus.RUNNING))
+                        }
+                        try {
+                            val apiKey = try {
+                                gateway.readApiKey(acquired.account.id)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                if (!isRecoverableApiKeyReadFailure(error)) throw error
+                                pool.recordCredentialError(acquired.account.id)
+                                excludedAccountIds.add(acquired.account.id)
+                                continue@leaseLoop
+                            }
+                            try {
+                                while (true) {
+                                    var requestAcceptedForAttempt = false
+                                    try {
+                                        val result = gateway.generateDetailed(
+                                            modelId = model.id,
+                                            apiKey = apiKey,
+                                            turns = listOf(GeminiTurn("user", prompt)),
+                                            settings = settings,
+                                            onRequestAccepted = {
+                                                if (!requestAcceptedForAttempt) {
+                                                    requestAcceptedForAttempt = true
+                                                    primaryAcceptedByServer = true
+                                                    gateway.recordRequest(acquired.account.id, model.id)
+                                                    acceptedCalls.incrementAndGet()
+                                                    updateState { it.copy(totalCalls = acceptedCalls.get()) }
+                                                }
+                                            },
+                                            onTokenUsage = { tokens ->
+                                                if (tokens > 0) {
+                                                    gateway.recordTokenUsage(acquired.account.id, model.id, tokens)
+                                                    totalTokens.addAndGet(tokens)
+                                                    updateState { it.copy(totalTokens = totalTokens.get()) }
+                                                }
+                                            },
+                                            featureFlags = effectiveFlags,
+                                            responseMimeType = responseMimeType
+                                        )
+                                        pool.recordSuccess(acquired.account.id, model.id)
+                                        if (result.blockedBySafety) {
+                                            winner.complete(
+                                                HedgeAttemptOutcome(
+                                                    SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FILTERED_SAFETY),
+                                                    lastAccountLabel,
+                                                    result.totalTokens ?: 0,
+                                                    "Filtered by safety (${result.finishReason ?: "SAFETY"})",
+                                                    isHedge = false
+                                                )
+                                            )
+                                            return@launch
+                                        }
+                                        val sources = result.grounding?.sources.orEmpty().map { source ->
+                                            SwarmGroundingSource(
+                                                title = source.title,
+                                                url = source.uri,
+                                                domain = extractDomain(source.uri).ifBlank { null }
+                                            )
+                                        }
+                                        winner.complete(
+                                            HedgeAttemptOutcome(
+                                                SwarmWorkerResult(laneId, result.text, sources),
+                                                lastAccountLabel,
+                                                result.totalTokens ?: 0,
+                                                null,
+                                                isHedge = false
+                                            )
+                                        )
+                                        return@launch
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        val failure = requestFailure(error)
+                                        val status = failure.status
+                                        if (status != null) {
+                                            if (isSafeGeminiFailover(status, failure.errorReason, failure.errorService)) {
+                                                pool.recordFailure(
+                                                    acquired.account.id, model.id, status, failure.retryAfterSeconds,
+                                                    isInvalidApiKey = isInvalidApiKeyError(status, failure.errorReason, failure.errorService),
+                                                    isDailyQuotaExceeded = failure.isDailyQuotaExceeded
+                                                )
+                                                excludedAccountIds.add(acquired.account.id)
+                                                continue@leaseLoop
+                                            }
+                                            synchronized(raceLock) {
+                                                primaryFallbackOutcome = HedgeAttemptOutcome(
+                                                    SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED),
+                                                    lastAccountLabel,
+                                                    0,
+                                                    explainedMessage(error),
+                                                    isHedge = false
+                                                )
+                                            }
+                                            return@launch
+                                        }
+                                        if (error is IOException && networkRetries < 1) {
+                                            networkRetries++
+                                            delay(networkRetryDelayMillis)
+                                            continue
+                                        }
+                                        synchronized(raceLock) {
+                                            primaryFallbackOutcome = HedgeAttemptOutcome(
+                                                SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED),
+                                                lastAccountLabel,
+                                                0,
+                                                explainedMessage(error),
+                                                isHedge = false
+                                            )
+                                        }
+                                        return@launch
+                                    }
+                                }
+                            } finally {
+                                apiKey.fill(0)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            synchronized(raceLock) {
+                                primaryFallbackOutcome = HedgeAttemptOutcome(
+                                    SwarmWorkerResult(laneId, "", status = SwarmLaneStatus.FAILED),
+                                    lastAccountLabel,
+                                    0,
+                                    explainedMessage(error),
+                                    isHedge = false
+                                )
+                            }
+                            return@launch
+                        } finally {
+                            pool.releaseLease(acquired.lease.leaseId)
+                        }
+                    }
+                } finally {
+                    if (!primaryAcceptedByServer) reservedCalls.decrementAndGet()
+                    activePrimaryAccountId.set(null)
+                    synchronized(raceLock) {
+                        primaryFinished = true
+                        maybeResolveFallbackLocked()
+                    }
+                }
+            }
+
+            val hedgeJob = launch {
+                delay(resolveHedgeDelayMillis(request.config.preset))
+                synchronized(raceLock) {
+                    if (winner.isCompleted || primaryFinished) return@launch
+                    hedgeStarted = true
+                }
+                try {
+                    if (!tryReserveCallSlot(
+                            reservedCalls,
+                            request.config.maxCallsPerRun,
+                            reserveTailForJudge = 1
+                        )
+                    ) return@launch
+
+                    var hedgeAcceptedByServer = false
+                    var hedgeLease: AcquiredApiKeyLease? = null
+                    try {
+                        val excluded = synchronized(excludedForHedge) {
+                            excludedForHedge.toSet()
+                        } + listOfNotNull(activePrimaryAccountId.get())
+                        hedgeLease = acquireHedgeLease(request, model.id, laneId, excluded)
+                            ?: return@launch
+                        val apiKey = try {
+                            gateway.readApiKey(hedgeLease.account.id)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (!isRecoverableApiKeyReadFailure(error)) throw error
+                            pool.recordCredentialError(hedgeLease.account.id)
+                            return@launch
+                        }
+                        try {
+                            var requestAcceptedForAttempt = false
+                            val result = gateway.generateDetailed(
+                                modelId = model.id,
+                                apiKey = apiKey,
+                                turns = listOf(GeminiTurn("user", prompt)),
+                                settings = settings,
+                                onRequestAccepted = {
+                                    if (!requestAcceptedForAttempt) {
+                                        requestAcceptedForAttempt = true
+                                        hedgeAcceptedByServer = true
+                                        gateway.recordRequest(hedgeLease.account.id, model.id)
+                                        acceptedCalls.incrementAndGet()
+                                        updateState { it.copy(totalCalls = acceptedCalls.get()) }
+                                    }
+                                },
+                                onTokenUsage = { tokens ->
+                                    if (tokens > 0) {
+                                        gateway.recordTokenUsage(hedgeLease.account.id, model.id, tokens)
+                                        totalTokens.addAndGet(tokens)
+                                        updateState { it.copy(totalTokens = totalTokens.get()) }
+                                    }
+                                },
+                                featureFlags = effectiveFlags,
+                                responseMimeType = responseMimeType
+                            )
+                            pool.recordSuccess(hedgeLease.account.id, model.id)
+                            if (!result.blockedBySafety && result.text.isNotBlank()) {
+                                val sources = result.grounding?.sources.orEmpty().map { source ->
+                                    SwarmGroundingSource(
+                                        title = source.title,
+                                        url = source.uri,
+                                        domain = extractDomain(source.uri).ifBlank { null }
+                                    )
+                                }
+                                winner.complete(
+                                    HedgeAttemptOutcome(
+                                        SwarmWorkerResult(laneId, result.text, sources),
+                                        formatLaneAccountLabel(hedgeLease.account),
+                                        result.totalTokens ?: 0,
+                                        null,
+                                        isHedge = true
+                                    )
+                                )
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            val failure = requestFailure(error)
+                            val status = failure.status
+                            if (status != null && isSafeGeminiFailover(
+                                    status, failure.errorReason, failure.errorService
+                                )
+                            ) {
+                                pool.recordFailure(
+                                    hedgeLease.account.id, model.id, status, failure.retryAfterSeconds,
+                                    isInvalidApiKey = isInvalidApiKeyError(status, failure.errorReason, failure.errorService),
+                                    isDailyQuotaExceeded = failure.isDailyQuotaExceeded
+                                )
+                            }
+                        } finally {
+                            apiKey.fill(0)
+                        }
+                    } finally {
+                        hedgeLease?.let { pool.releaseLease(it.lease.leaseId) }
+                        if (!hedgeAcceptedByServer) reservedCalls.decrementAndGet()
+                    }
+                } finally {
+                    synchronized(raceLock) {
+                        hedgeFinished = true
+                        maybeResolveFallbackLocked()
+                    }
+                }
+            }
+
+            val selected = winner.await()
+            if (selected.isHedge) {
+                primaryJob.cancel(CancellationException("Hedge winner selected"))
+            } else {
+                hedgeJob.cancel(CancellationException("Primary winner selected"))
+            }
+            selected
+        }
+
+        val duration = clock() - started
+        if (winning.result.status == SwarmLaneStatus.COMPLETED) {
+            recordCompletedWorkerDuration(duration)
+            appendGrounding(winning.result.sources)
+            if (winning.isHedge) {
+                val wins = hedgedWins.incrementAndGet()
+                updateState { it.copy(hedgedWinCount = wins) }
+            }
+            updateLane(
+                lane.copy(
+                    accountLabel = winning.accountLabel.ifBlank { lane.accountLabel },
+                    status = SwarmLaneStatus.COMPLETED,
+                    outputText = winning.result.text,
+                    durationMillis = duration,
+                    totalTokens = winning.totalTokens,
+                    sourcesCount = winning.result.sources.size,
+                    hedgedWin = winning.isHedge
+                )
+            )
+        } else {
+            updateLane(
+                lane.copy(
+                    accountLabel = winning.accountLabel.ifBlank { lane.accountLabel },
+                    status = winning.result.status,
+                    errorNote = winning.errorNote,
+                    durationMillis = duration,
+                    totalTokens = winning.totalTokens,
+                    hedgedWin = false
+                )
+            )
+        }
+        return winning.result
+    }
+
     private suspend fun runPooledWorkerLane(
         request: SwarmRunRequest,
         laneId: String,
@@ -384,6 +773,21 @@ internal class ZunoSwarmEngine(
                     model.id, effectiveFlags.googleSearchEnabled, effectiveFlags.urlContextEnabled
                 )
             ) "application/json" else null
+            if (request.config.turboHedgeEnabled && isRoleEligibleForTurboHedge(role)) {
+                reserved = false
+                return runHedgedWorkerLane(
+                    request = request,
+                    laneId = laneId,
+                    role = role,
+                    model = model,
+                    prompt = prompt,
+                    lane = lane,
+                    started = started,
+                    settings = settings,
+                    effectiveFlags = effectiveFlags,
+                    responseMimeType = responseMimeType.orEmpty()
+                )
+            }
             val excludedAccountIds = mutableSetOf<String>()
             var leaseWaits = 0
             var networkRetries = 0
