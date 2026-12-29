@@ -276,6 +276,7 @@ fun MyAiApp(
     val isSwarmRunning = generationOwner.isSwarmRunning.value
     val swarmState = generationOwner.swarmState.value
     val pendingSwarmPartial = generationOwner.pendingSwarmPartial.value
+    val pendingSwarmRetry by generationOwner.pendingSwarmRetry
     var workspaceWorldName by rememberSaveable { mutableStateOf(WorkspaceWorld.CHAT.name) }
     val workspaceWorld = if (workspaceWorldName == WorkspaceWorld.AGENT.name) WorkspaceWorld.AGENT else WorkspaceWorld.CHAT
     val availableSwarmModels = remember { ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() } }
@@ -2644,6 +2645,7 @@ fun MyAiApp(
                     ?: localData.createConversation(selectedModelId = modelId).id
                 if (!generationOwner.isCurrentRun(prepRunId)) return@launchPreparation
                 selectedConversationId = conversationId
+                generationOwner.clearPendingSwarmRetry(conversationId)
                 val retry = RetryContext(
                     conversationId = conversationId,
                     accountId = accountId,
@@ -2979,6 +2981,7 @@ fun MyAiApp(
 
 
     fun startRegenerating(userMessage: MessageEntity) {
+        generationOwner.clearPendingSwarmRetry(userMessage.conversationId)
         val accountId = selectedAccountId ?: return
         if (isSending || isPreparingSend || isForking || selectedConversationId != userMessage.conversationId) return
         val modelId = selectedModelId
@@ -3537,10 +3540,30 @@ fun MyAiApp(
                             retryContext?.conversationId != interruptedUserMessage.conversationId
                         ) {
                             val interrupted = interruptedUserMessage
-                            InterruptedResponseCard(
-                                enabled = selectedAccountId != null && !isSending && !isSwarmRunning,
-                                onRetry = { retryInterruptedMessage(interrupted) }
-                            )
+                            val matchingSwarmRetry = pendingSwarmRetry?.takeIf {
+                                it.conversationId == interrupted.conversationId && it.userMessageId == interrupted.id
+                            }
+                            if (matchingSwarmRetry != null) {
+                                InterruptedResponseCard(
+                                    enabled = swarmReadyKeysCount > 0 && !isSending && !isSwarmRunning,
+                                    subtitle = if (matchingSwarmRetry.attachedDocuments.isNotEmpty()) {
+                                        "The Agent Map-Reduce run was interrupted. Retry with your attached documents without duplicating the message."
+                                    } else {
+                                        "The Agent Swarm run was interrupted. Retry without duplicating the message."
+                                    },
+                                    onRetry = {
+                                        generationOwner.retryFailedSwarmRun(
+                                            accountsOverride = accounts,
+                                            preferredAccountIdOverride = selectedAccountId
+                                        )
+                                    }
+                                )
+                            } else {
+                                InterruptedResponseCard(
+                                    enabled = selectedAccountId != null && !isSending && !isSwarmRunning,
+                                    onRetry = { retryInterruptedMessage(interrupted) }
+                                )
+                            }
                         }
 
                         val showStreaming = streamingText.isNotEmpty() || isSending
@@ -3741,6 +3764,7 @@ fun MyAiApp(
                                             scope.launch { imageStore.delete(discardedImages); documentStore.delete(discardedDocuments) }
                                             val originalImages = message.attachmentsJson?.let(imageStore::decodeMetadata).orEmpty()
                                             val originalDocuments = message.attachmentsJson?.let(GeminiDocumentAttachmentStore::decodeDocumentMetadata).orEmpty()
+                                            generationOwner.clearPendingSwarmRetry(message.conversationId)
                                             editingMessageId = message.id
                                             draft = message.content
                                             selectedImages = originalImages
@@ -3895,7 +3919,18 @@ fun MyAiApp(
                             RetryAndPartialActionsRow(
                                 showSavePartial = streamingText.isNotBlank() && !partialSaved,
                                 onSavePartial = { generationOwner.savePartialResponse() },
-                                onRetry = { retryContext?.let { startStreaming(it, retry = true) } }
+                                onRetry = {
+                                    if (pendingSwarmRetry?.conversationId == selectedConversationId) {
+                                        if (swarmReadyKeysCount > 0) {
+                                            generationOwner.retryFailedSwarmRun(
+                                                accountsOverride = accounts,
+                                                preferredAccountIdOverride = selectedAccountId
+                                            )
+                                        }
+                                    } else {
+                                        retryContext?.let { startStreaming(it, retry = true) }
+                                    }
+                                }
                             )
                         }
 
@@ -4654,6 +4689,7 @@ fun MyAiApp(
                             )) {
                             generationOwner.clearRetryContext()
                         }
+                        generationOwner.clearPendingSwarmRetry(deletingId)
                         if (shouldResetActiveChatUiOnConversationDelete(deletingId, selectedConversationId)) {
                             val discardedImages = imagesToDeleteWhenDraftIsDiscarded(selectedImages, editingOriginalImageNames)
                             val discardedDocuments = documentsToDeleteWhenDraftIsDiscarded()
