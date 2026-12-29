@@ -1897,17 +1897,6 @@ fun MyAiApp(
     LaunchedEffect(selectedModelId) {
         conversationPreferences.edit().putString("selected_model_id", selectedModelId).apply()
     }
-    LaunchedEffect(accounts, selectedCapability.id, smartApiPoolEnabled, isSending, isSwarmRunning, showSettings, autoCompactionVersion) {
-        if (!showSettings && smartApiPoolEnabled && accounts.size > 1) {
-            val summary = withContext(Dispatchers.IO) {
-                aggregatePoolUsage(accounts.map { account ->
-                    smartApiPool.snapshot(account.id, selectedCapability.id) to
-                        usageTracker.snapshot(account.id, selectedCapability.id, System.currentTimeMillis())
-                })
-            }
-            chatPoolPulseText = "${summary.readyAccountCount}/${summary.accountCount} keys"
-        } else chatPoolPulseText = null
-    }
 
     val titleEligibleConversationIds = remember(conversations) {
         defaultTitleConversationIds(conversations.orEmpty())
@@ -1954,6 +1943,18 @@ fun MyAiApp(
     val autoCompactingConvId by generationOwner.autoCompactingConversationId
     val autoCompactionVersion by generationOwner.autoCompactionVersion
     val autoCompactionStatusMessage by generationOwner.autoCompactionStatusMessage
+    LaunchedEffect(accounts, selectedCapability.id, smartApiPoolEnabled, isSending, isSwarmRunning, showSettings, autoCompactionVersion) {
+        if (!showSettings && smartApiPoolEnabled && accounts.size > 1) {
+            val summary = withContext(Dispatchers.IO) {
+                aggregatePoolUsage(accounts.map { account ->
+                    smartApiPool.snapshot(account.id, selectedCapability.id) to
+                        usageTracker.snapshot(account.id, selectedCapability.id, System.currentTimeMillis())
+                })
+            }
+            chatPoolPulseText = "${summary.readyAccountCount}/${summary.accountCount} keys"
+        } else chatPoolPulseText = null
+    }
+
     val isAutoCompactingThisChat = isAutoCompactingAny && autoCompactingConvId == selectedConversationId
     LaunchedEffect(selectedConversationId, autoCompactionVersion) {
         val loaded = selectedConversationId?.let { convId ->
