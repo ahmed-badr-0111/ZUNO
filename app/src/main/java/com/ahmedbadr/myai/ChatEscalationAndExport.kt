@@ -196,6 +196,8 @@ internal fun buildEscalationPayload(
             "Run Best-of-N with independent contestants solving and verifying the original question. Catch flaws and calculation or logic errors in the initial chat reply. The Final Judge must synthesize or select the strongest verified answer in the same language as the user."
         SwarmRecipe.CUSTOM_SQUAD ->
             "Use the $squadLabel custom squad to analyze, verify, and improve the initial chat reply. Each squad member should evaluate the question and reply strictly from their assigned role, and the Final Judge must deliver a verified, well-structured final answer in the same language as the user."
+        SwarmRecipe.MAP_REDUCE ->
+            "Use Parallel Map-Reduce to analyze the source material thoroughly and deliver a verified, well-structured final answer in the same language as the user."
     }
     val engineQuery = buildString {
         append(instruction)
@@ -216,6 +218,7 @@ internal fun buildEscalationPayload(
         SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis escalation"
         SwarmRecipe.BEST_OF_N -> "Best-of-N escalation"
         SwarmRecipe.CUSTOM_SQUAD -> "Squad ($squadLabel)"
+        SwarmRecipe.MAP_REDUCE -> "Map-Reduce escalation"
     }
     val persistedUserContent = when {
         focusNote.isNotBlank() -> prefix + ": " + focusNote.trim().take(180)
@@ -276,13 +279,17 @@ internal fun buildSafeMarkdownFileName(
     return baseName + ".md"
 }
 
-internal fun formatSwarmRecipeDisplayLabel(recipe: SwarmRecipe, customSquadName: String? = null): String =
-    when (recipe) {
-        SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"
-        SwarmRecipe.WAR_ROOM -> "War Room"
-        SwarmRecipe.BEST_OF_N -> "Best-of-N"
-        SwarmRecipe.CUSTOM_SQUAD -> customSquadName?.trim()?.ifBlank { null }?.let { "Squad · $it" } ?: "Custom Squad"
-    }
+internal fun formatSwarmRecipeDisplayLabel(
+    recipe: SwarmRecipe,
+    customSquadName: String? = null,
+    documentSummaryLabel: String? = null
+): String = when (recipe) {
+    SwarmRecipe.DEEP_RESEARCH -> "Deep Analysis"
+    SwarmRecipe.WAR_ROOM -> "War Room"
+    SwarmRecipe.BEST_OF_N -> "Best-of-N"
+    SwarmRecipe.CUSTOM_SQUAD -> customSquadName?.trim()?.ifBlank { null }?.let { "Squad · $it" } ?: "Custom Squad"
+    SwarmRecipe.MAP_REDUCE -> documentSummaryLabel?.trim()?.ifBlank { null }?.let { "Map-Reduce · $it" } ?: "Map-Reduce"
+}
 
 internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
     when (role) {
@@ -295,6 +302,8 @@ internal fun formatSwarmRoleDisplayLabel(role: SwarmAgentRole): String =
         SwarmAgentRole.JUDGE -> "JUDGE"
         SwarmAgentRole.CONTESTANT -> "CONTESTANT"
         SwarmAgentRole.SPECIALIST -> "SPECIALIST"
+        SwarmAgentRole.MAPPER -> "MAPPER"
+        SwarmAgentRole.REDUCER -> "REDUCER"
     }
 
 private fun escapeDetailsCloseTag(text: String): String {
@@ -316,7 +325,7 @@ private fun escapeDetailsCloseTag(text: String): String {
 internal fun formatSwarmTraceDetailsMarkdown(trace: SwarmRunTrace): String = buildString {
     append("<details>\n")
     append("<summary>Agent Swarm Trace — ")
-    append(formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName))
+    append(formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName, trace.documentSummaryLabel))
     append(" (")
     append(trace.preset.name.replace('_', ' '))
     append(" · ")
@@ -387,7 +396,7 @@ internal fun formatMessageToMarkdown(
     }
     append("- Mode: ")
     append(if (trace != null) {
-        "Agent · " + formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName)
+        "Agent · " + formatSwarmRecipeDisplayLabel(trace.recipe, trace.customSquadName, trace.documentSummaryLabel)
     } else {
         "Chat"
     })
