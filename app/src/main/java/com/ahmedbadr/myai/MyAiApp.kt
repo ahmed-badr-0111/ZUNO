@@ -152,6 +152,14 @@ import com.ahmedbadr.myai.swarm.CustomSquadEditorSheet
 import com.ahmedbadr.myai.swarm.CustomSquadStore
 import com.ahmedbadr.myai.swarm.CustomSquadsSheet
 import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
+import com.ahmedbadr.myai.swarm.SwarmExtractedDocument
+import com.ahmedbadr.myai.swarm.AgentDocumentIntake
+import com.ahmedbadr.myai.swarm.MAX_AGENT_DOCUMENTS
+import com.ahmedbadr.myai.swarm.MAX_AGENT_TOTAL_BYTES
+import com.ahmedbadr.myai.swarm.MAX_TOTAL_EXTRACTED_CHARS
+import com.ahmedbadr.myai.swarm.MAP_REDUCE_DEFAULT_QUERY
+import com.ahmedbadr.myai.swarm.formatAgentDocumentSummaryLabel
+import com.ahmedbadr.myai.swarm.planMapReduceExecution
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.builtInCustomSquads
 import com.ahmedbadr.myai.swarm.SwarmPreferencesStore
@@ -272,6 +280,9 @@ fun MyAiApp(
     val workspaceWorld = if (workspaceWorldName == WorkspaceWorld.AGENT.name) WorkspaceWorld.AGENT else WorkspaceWorld.CHAT
     val availableSwarmModels = remember { ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() } }
     var swarmConfig by remember { mutableStateOf(SwarmConfig()) }
+    var agentAttachedDocuments by remember { mutableStateOf<List<SwarmExtractedDocument>>(emptyList<SwarmExtractedDocument>()) }
+    var isExtractingAgentDocument by remember { mutableStateOf(false) }
+    var agentDocumentError by remember { mutableStateOf<String?>(null) }
     var customSquads by remember { mutableStateOf<List<CustomSquad>>(builtInCustomSquads()) }
     var showCustomSquadsSheet by remember { mutableStateOf(false) }
     var editingCustomSquad by remember { mutableStateOf<CustomSquad?>(null) }
@@ -759,6 +770,48 @@ fun MyAiApp(
         }
     }
     val scope = rememberCoroutineScope()
+    val agentDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            isExtractingAgentDocument = true
+            agentDocumentError = null
+            try {
+                val (currentDocs, firstError) = withContext(Dispatchers.IO) {
+                    val docs = agentAttachedDocuments.toMutableList()
+                    var currentTotalBytes = docs.sumOf { it.sizeBytes }
+                    var currentTotalChars = docs.sumOf { it.totalChars }
+                    var error: String? = null
+                    for (uri in uris) {
+                        if (docs.size >= MAX_AGENT_DOCUMENTS) {
+                            error = error ?: "Up to $MAX_AGENT_DOCUMENTS documents can be attached for Agent Map-Reduce."
+                            break
+                        }
+                        val result = runCatching { AgentDocumentIntake.extractFromUri(context, uri) }
+                        val extracted = result.getOrElse { err ->
+                            error = error ?: (err.message ?: "Unable to read one of the selected documents.")
+                            continue
+                        }
+                        if (currentTotalBytes + extracted.sizeBytes > MAX_AGENT_TOTAL_BYTES) {
+                            error = error ?: "The selected documents exceed the total Agent attachment size limit."
+                            continue
+                        }
+                        if (currentTotalChars + extracted.totalChars > MAX_TOTAL_EXTRACTED_CHARS) {
+                            error = error ?: "The selected documents exceed the total extracted-text limit."
+                            continue
+                        }
+                        docs += extracted
+                        currentTotalBytes += extracted.sizeBytes
+                        currentTotalChars += extracted.totalChars
+                    }
+                    docs to error
+                }
+                agentAttachedDocuments = currentDocs
+                agentDocumentError = firstError
+            } finally {
+                isExtractingAgentDocument = false
+            }
+        }
+    }
     fun toggleSettingsTtsPreview() {
         if (isTtsPreviewPlaying || isTtsPreviewLoading) {
             stopSettingsTtsPreview()
@@ -3386,10 +3439,20 @@ fun MyAiApp(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val hasAgentDocuments = agentAttachedDocuments.isNotEmpty()
+                        val effectiveAgentRecipe = if (hasAgentDocuments) SwarmRecipe.MAP_REDUCE else swarmConfig.recipe
+                        val activeMapReducePlan = remember(agentAttachedDocuments, swarmConfig.preset, swarmReadyKeysCount, swarmConfig.maxCallsPerRun, swarmConfig.manualConcurrencyCap) {
+                            if (agentAttachedDocuments.isEmpty()) null else planMapReduceExecution(
+                                documents = agentAttachedDocuments, preset = swarmConfig.preset,
+                                readyKeyCount = swarmReadyKeysCount, maxCallsPerRun = swarmConfig.maxCallsPerRun,
+                                manualConcurrencyCap = swarmConfig.manualConcurrencyCap
+                            )
+                        }
                         val preFlight = estimatePreFlightSwarm(
-                            recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
+                            recipe = effectiveAgentRecipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
                             manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun,
-                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null
+                            customSquad = if (effectiveAgentRecipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
+                            attachedDocuments = agentAttachedDocuments
                         )
                         ChatTopBar(
                             selectedModelId = selectedModelId,
@@ -3646,7 +3709,7 @@ fun MyAiApp(
                                             onAnalyzeUrl = { if (!effectiveFeatureFlags.urlContextEnabled) urlContextEnabled = true },
                                             onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
                                             isAgentWorld = workspaceWorld == WorkspaceWorld.AGENT,
-                                            activeAgentRecipe = swarmConfig.recipe,
+                                            activeAgentRecipe = effectiveAgentRecipe,
                                             activeCustomSquad = activeCustomSquad
                                         )
                                     }
@@ -4193,23 +4256,66 @@ fun MyAiApp(
                                 selectedCustomSquadName = activeCustomSquad.name,
                                 onOpenCustomSquads = { showCustomSquadsSheet = true },
                                 preFlightEstimate = preFlight, isSwarmRunning = isSwarmRunning,
-                                canLaunchSwarm = canLaunchSwarmNow && swarmReadyKeysCount > 0,
+                                canLaunchSwarm = canLaunchSwarmNow && swarmReadyKeysCount > 0 && !isExtractingAgentDocument,
+                                attachedDocuments = agentAttachedDocuments,
+                                isExtractingDocument = isExtractingAgentDocument,
+                                documentIntakeError = agentDocumentError,
+                                mapReducePlan = activeMapReducePlan,
+                                onAttachDocuments = {
+                                    if (!isSwarmRunning && !isExtractingAgentDocument) {
+                                        agentDocumentError = null
+                                        agentDocumentPicker.launch(arrayOf("*/*"))
+                                    }
+                                },
+                                onRemoveAttachedDocument = { docId ->
+                                    if (!isSwarmRunning) {
+                                        agentAttachedDocuments = agentAttachedDocuments.filterNot { it.id == docId }
+                                        agentDocumentError = null
+                                    }
+                                },
+                                onClearAttachedDocuments = {
+                                    if (!isSwarmRunning) {
+                                        agentAttachedDocuments = emptyList<SwarmExtractedDocument>()
+                                        agentDocumentError = null
+                                    }
+                                },
+                                onDismissDocumentError = { agentDocumentError = null },
                                 onLaunchOrStopSwarm = {
-                                    if (isSwarmRunning) generationOwner.stopSwarmRun()
-                                    else if (canLaunchSwarmNow && swarmReadyKeysCount > 0 && draft.isNotBlank()) {
-                                        val query = draft.trim(); draft = ""
+                                    if (isSwarmRunning) {
+                                        generationOwner.stopSwarmRun()
+                                    } else if (canLaunchSwarmNow && swarmReadyKeysCount > 0 && !isExtractingAgentDocument &&
+                                        (draft.isNotBlank() || agentAttachedDocuments.isNotEmpty())
+                                    ) {
+                                        val rawDraft = draft.trim()
+                                        val docsSnapshot = agentAttachedDocuments
+                                        val isMapReduceLaunch = docsSnapshot.isNotEmpty()
+                                        val launchConfig = if (isMapReduceLaunch) swarmConfig.copy(recipe = SwarmRecipe.MAP_REDUCE) else swarmConfig
+                                        val queryForEngine = if (isMapReduceLaunch) rawDraft.ifBlank { MAP_REDUCE_DEFAULT_QUERY } else rawDraft
+                                        val docLabel = formatAgentDocumentSummaryLabel(docsSnapshot)
+                                        val persistedUser = if (isMapReduceLaunch) {
+                                            if (rawDraft.isNotBlank()) "Map-Reduce ($docLabel): $rawDraft" else "Map-Reduce: Analyze $docLabel"
+                                        } else rawDraft
+                                        draft = ""
+                                        if (isMapReduceLaunch) {
+                                            agentAttachedDocuments = emptyList<SwarmExtractedDocument>()
+                                            agentDocumentError = null
+                                        }
                                         val recentTurns = messages.takeLast(6).map { it.role to it.content }
                                         generationOwner.startSwarmRun(
-                                            conversationId = selectedConversationId, query = query, config = swarmConfig,
+                                            conversationId = selectedConversationId, query = queryForEngine, config = launchConfig,
                                             accounts = accounts, preferredAccountId = selectedAccountId,
                                             activeChatModelId = selectedModelId, recentChatTurns = recentTurns,
                                             chatSystemInstruction = currentModelSettings?.systemInstruction.orEmpty(),
                                             chatSafetySettings = currentModelSettings?.safetySettings.orEmpty(),
                                             customAgentSafetySettings = customAgentSafetySettings,
-                                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
+                                            persistedUserContent = persistedUser,
+                                            customSquad = if (!isMapReduceLaunch && swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
+                                            attachedDocuments = docsSnapshot,
                                             onConversationCreated = { newId -> selectedConversationId = newId }
                                         )
-                                    } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 && draft.isNotBlank()) {
+                                    } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 &&
+                                        (draft.isNotBlank() || agentAttachedDocuments.isNotEmpty())
+                                    ) {
                                         Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     }
                                 },
