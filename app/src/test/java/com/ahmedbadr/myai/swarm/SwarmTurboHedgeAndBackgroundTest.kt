@@ -71,7 +71,7 @@ class SwarmTurboHedgeAndBackgroundTest {
 
     @Test
     fun acquireHedgeSpareLeaseStrictlyProtectsChatReserveAndExcludesPrimary() {
-        val accounts = testAccounts(3)
+        val accounts = testAccounts(4)
         val pool = SmartApiPool(TestPoolStore())
         val usage = mapOf(
             "account-1" to ModelUsageSnapshot(0, 0, 0L, 0L, false),
