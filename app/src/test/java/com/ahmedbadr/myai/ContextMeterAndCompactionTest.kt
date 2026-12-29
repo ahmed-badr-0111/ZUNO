@@ -178,9 +178,13 @@ class ContextMeterAndCompactionTest {
         )
 
         val editedCompacted = invalidateCheckpointForMutation(record, messages, editedMessageId = "u1")
-        assertEquals("m2", editedCompacted?.checkpoint?.upToMessageId)
+        assertNull(editedCompacted?.checkpoint)
+        val editedAfterPreviousBoundary = invalidateCheckpointForMutation(record, messages, editedMessageId = "u3")
+        assertEquals("m2", editedAfterPreviousBoundary?.checkpoint?.upToMessageId)
         val deletedPastBoundary = invalidateCheckpointForMutation(record, listOf(message("u1"), message("m2"), message("u3")))
-        assertNull(deletedPastBoundary?.checkpoint)
+        assertEquals("m2", deletedPastBoundary?.checkpoint?.upToMessageId)
+        val deletedPastBothBoundaries = invalidateCheckpointForMutation(record, listOf(message("u1"), message("u3")))
+        assertNull(deletedPastBothBoundaries?.checkpoint)
         val editedAfterBoundary = invalidateCheckpointForMutation(record, messages, editedMessageId = "u5")
         assertEquals("m4", editedAfterBoundary?.checkpoint?.upToMessageId)
         assertNull(editedAfterBoundary?.lastMeasuredPromptTokens)
@@ -229,7 +233,7 @@ class ContextMeterAndCompactionTest {
 
             val anchored = store.recordPromptTokenAnchor("keep", 12_000, "m3")
             assertEquals(first, anchored?.checkpoint)
-            assertEquals(12_000, anchored?.lastMeasuredPromptTokens)
+            assertEquals(12_000, anchored?.lastMeasuredPromptTokens ?: -1)
 
             val second = ContextCheckpoint(
                 upToMessageId = "m4",
