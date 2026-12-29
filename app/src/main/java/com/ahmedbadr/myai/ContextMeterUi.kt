@@ -3,7 +3,6 @@ package com.ahmedbadr.myai
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -245,7 +245,7 @@ internal fun ChatContextMeterCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             IconButton(onClick = onDismissStatusMessage, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.KeyboardArrowUp, "Dismiss status", Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Close, "Dismiss status", Modifier.size(16.dp))
                             }
                         }
                     }
