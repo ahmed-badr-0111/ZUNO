@@ -68,6 +68,22 @@ internal fun groupForTreeReduce(items: List<String>, fanIn: Int): List<List<Stri
 
 private data class LabeledDocumentBlock(val label: String, val text: String)
 
+private fun formatPackedChunkLabel(labels: List<String>): String {
+    if (labels.isEmpty()) return "Document"
+    if (labels.size == 1) return labels.first()
+    val prefix = labels.first().substringBefore(" · ", "")
+    if (prefix.isNotEmpty() && labels.all { it.startsWith("$prefix · ") }) {
+        val firstSuffix = labels.first().substringAfter("$prefix · ")
+        val lastSuffix = labels.last().substringAfter("$prefix · ")
+        return if (labels.size == 2) {
+            "$prefix · $firstSuffix, $lastSuffix"
+        } else {
+            "$prefix · $firstSuffix … $lastSuffix (${labels.size} parts)"
+        }
+    }
+    return "${labels.first()} +${labels.size - 1} more"
+}
+
 private fun chooseChunkBoundary(text: String, start: Int, proposedEnd: Int): Int {
     if (proposedEnd >= text.length) return text.length
     val floor = start + ((proposedEnd - start) * 2 / 3)
@@ -98,32 +114,71 @@ internal fun buildMapReduceChunks(
     val safeTarget = targetChunkTokens.coerceAtLeast(1)
     val safeMax = maxChunks.coerceIn(1, MAP_REDUCE_MAX_CHUNKS_HARD_CAP)
     val scaled = if (totalTokens > safeTarget.toLong() * safeMax) {
-        ((totalTokens.toLong() + safeMax - 1) / safeMax).coerceAtMost(hardMaxChunkTokens.toLong()).toInt()
+        (((totalTokens.toLong() * 115L + 99L) / 100L + safeMax - 1) / safeMax)
+            .coerceAtMost(hardMaxChunkTokens.toLong()).toInt()
     } else safeTarget
     val effectiveTokens = scaled.coerceIn(1, hardMaxChunkTokens.coerceAtLeast(1))
     val chunkCharLimit = (effectiveTokens.toLong() * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
     val chunks = mutableListOf<SwarmMapReduceChunk>()
+    val currentChunkText = StringBuilder()
+    val currentChunkLabels = mutableListOf<String>()
     var previousTail = ""
     var truncated = false
     var covered = 0
-    for (block in blocks) {
-        var offset = 0
-        while (offset < block.text.length) {
-            if (chunks.size >= safeMax) { truncated = true; break }
-            val proposed = (offset + chunkCharLimit).coerceAtMost(block.text.length)
-            val end = chooseChunkBoundary(block.text, offset, proposed)
-            val part = block.text.substring(offset, end)
-            val prefix = if (offset > 0 && previousTail.isNotEmpty()) previousTail else ""
-            val combined = if (prefix.isEmpty()) part else "[Context overlap]\n$prefix\n[Current passage]\n$part"
-            chunks += SwarmMapReduceChunk(chunks.size + 1, 0, block.label, combined, estimateGeminiTextTokens(combined))
-            covered += part.length
-            previousTail = part.takeLast(overlapChars.coerceAtLeast(0))
-            if (end <= offset) break
-            offset = end
-        }
-        if (truncated) break
-        previousTail = ""
+
+    fun flushCurrentChunk() {
+        if (currentChunkText.isEmpty()) return
+        val text = currentChunkText.toString()
+        chunks += SwarmMapReduceChunk(
+            chunks.size + 1, 0, formatPackedChunkLabel(currentChunkLabels), text,
+            estimateGeminiTextTokens(text)
+        )
+        currentChunkText.clear()
+        currentChunkLabels.clear()
     }
+
+    for (block in blocks) {
+        if (block.text.length <= chunkCharLimit) {
+            val separatorLen = if (currentChunkText.isEmpty()) 0 else 2
+            if (currentChunkText.isNotEmpty() &&
+                currentChunkText.length + separatorLen + block.text.length > chunkCharLimit
+            ) {
+                flushCurrentChunk()
+            }
+            if (chunks.size >= safeMax) {
+                truncated = true
+                break
+            }
+            if (currentChunkText.isNotEmpty()) currentChunkText.append("\n\n")
+            currentChunkText.append(block.text)
+            currentChunkLabels += block.label
+            covered += block.text.length
+        } else {
+            if (currentChunkText.isNotEmpty()) flushCurrentChunk()
+            var offset = 0
+            while (offset < block.text.length) {
+                if (chunks.size >= safeMax) {
+                    truncated = true
+                    break
+                }
+                val proposed = (offset + chunkCharLimit).coerceAtMost(block.text.length)
+                val end = chooseChunkBoundary(block.text, offset, proposed)
+                val part = block.text.substring(offset, end)
+                val prefix = if (offset > 0 && previousTail.isNotEmpty()) previousTail else ""
+                val combined = if (prefix.isEmpty()) part else "[Context overlap]\n$prefix\n[Current passage]\n$part"
+                chunks += SwarmMapReduceChunk(
+                    chunks.size + 1, 0, block.label, combined, estimateGeminiTextTokens(combined)
+                )
+                covered += part.length
+                previousTail = part.takeLast(overlapChars.coerceAtLeast(0))
+                if (end <= offset) break
+                offset = end
+            }
+            previousTail = ""
+            if (truncated) break
+        }
+    }
+    if (currentChunkText.isNotEmpty()) flushCurrentChunk()
     val indexed = chunks.mapIndexed { index, chunk -> chunk.copy(index = index + 1, totalChunks = chunks.size) }
     if (covered < totalText) truncated = true
     return indexed to truncated
