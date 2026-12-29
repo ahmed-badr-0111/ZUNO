@@ -2166,8 +2166,9 @@ fun MyAiApp(
         }
 
     LaunchedEffect(
-        selectedConversationId, messages.size, activeContextRecord?.updatedAtMillis,
-        activeContextRecord?.lastMeasuredPromptTokens, autoCompactEnabled, contextWorkingCeiling,
+        selectedConversationId, selectedCapability.id, messages.size, autoCompactionVersion,
+        activeContextRecord?.updatedAtMillis, activeContextRecord?.lastMeasuredPromptTokens,
+        autoCompactEnabled, contextWorkingCeiling,
         isSending, isPreparingSend, isSwarmRunning, isBranchOrCompactionBusy, backupBusy,
         isForking, isTranscribing, isAnalyzingAudio, liveVoiceSession, isLiveVoiceConnecting,
         liveSession, isLiveConnecting, workspaceWorld
