@@ -1,9 +1,9 @@
 package com.ahmedbadr.myai.swarm
 
 internal enum class WorkspaceWorld { CHAT, AGENT }
-internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM, BEST_OF_N, CUSTOM_SQUAD }
+internal enum class SwarmRecipe { DEEP_RESEARCH, WAR_ROOM, BEST_OF_N, CUSTOM_SQUAD, MAP_REDUCE }
 internal enum class SwarmPreset { TURBO, BALANCED, GOD_MODE }
-internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE, CONTESTANT, SPECIALIST }
+internal enum class SwarmAgentRole { PLANNER, WEB_SEARCHER, GAP_DETECTOR, VERIFIER, ARCHITECT, CRITIC, JUDGE, CONTESTANT, SPECIALIST, MAPPER, REDUCER }
 internal enum class SwarmReserveMode { SOFT, STRICT }
 internal enum class SwarmSafetyMode { MATCH_CHAT, CUSTOM }
 internal enum class SwarmJudgeStyleMode { CLEAN_NEUTRAL, CUSTOM_AGENT, BORROW_CHAT_STYLE }
@@ -123,5 +123,6 @@ internal data class SwarmRunTrace(
     val totalTokens: Int = 0,
     val lanes: List<SwarmLaneTrace> = emptyList(),
     val verifiedSources: List<SwarmNumberedSource> = emptyList(),
-    val customSquadName: String? = null
+    val customSquadName: String? = null,
+    val documentSummaryLabel: String? = null
 )
