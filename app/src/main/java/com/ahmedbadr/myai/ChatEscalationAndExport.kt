@@ -332,7 +332,12 @@ internal fun formatSwarmTraceDetailsMarkdown(trace: SwarmRunTrace): String = bui
     append(trace.totalCalls)
     append(" calls · ")
     append(trace.totalTokens)
-    append(" tokens)</summary>\n\n")
+    append(" tokens")
+    if (trace.hedgedWinCount > 0) {
+        append(" · Hedged wins: ")
+        append(trace.hedgedWinCount)
+    }
+    append(")</summary>\n\n")
 
     if (trace.lanes.isEmpty()) {
         append("_No lane details recorded._\n")
@@ -346,6 +351,7 @@ internal fun formatSwarmTraceDetailsMarkdown(trace: SwarmRunTrace): String = bui
                 append(formatSwarmRoleDisplayLabel(lane.role))
                 append(" — ")
                 append(lane.title)
+                if (lane.hedgedWin) append(" [Hedged]")
                 append("\n\n")
                 append("- Model: ")
                 append(lane.modelId)
