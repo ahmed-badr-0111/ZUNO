@@ -82,6 +82,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
@@ -116,6 +117,9 @@ import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
 import com.ahmedbadr.myai.swarm.CustomSquad
 import com.ahmedbadr.myai.swarm.CustomSquadPattern
 import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.SwarmExtractedDocument
+import com.ahmedbadr.myai.swarm.SwarmMapReducePlan
+import com.ahmedbadr.myai.swarm.MAX_AGENT_DOCUMENTS
 import com.ahmedbadr.myai.swarm.SwarmPreFlightEstimate
 import com.ahmedbadr.myai.swarm.SwarmPreset
 import com.ahmedbadr.myai.swarm.SwarmRecipe
@@ -132,6 +136,7 @@ internal fun resolveAgentComposerPlaceholder(recipe: SwarmRecipe, activeSquadNam
     SwarmRecipe.WAR_ROOM -> "Stress-test in War Room..."
     SwarmRecipe.BEST_OF_N -> "Compare answers in Best-of-N..."
     SwarmRecipe.CUSTOM_SQUAD -> activeSquadName?.trim()?.takeIf { it.isNotEmpty() }?.let { "Ask $it..." } ?: "Ask your squad..."
+    SwarmRecipe.MAP_REDUCE -> "Ask about your attached documents..."
 }
 
 internal fun abbreviateSquadChipLabel(squadName: String?, maxChars: Int = 11): String {
@@ -160,7 +165,15 @@ internal data class SwarmComposerUiState(
     internal val preFlightEstimate: SwarmPreFlightEstimate = SwarmPreFlightEstimate(0, 1, 2, 0),
     internal val isSwarmRunning: Boolean = false,
     internal val canLaunchSwarm: Boolean = false,
-    internal val onLaunchOrStopSwarm: () -> Unit = {}
+    internal val onLaunchOrStopSwarm: () -> Unit = {},
+    internal val attachedDocuments: List<SwarmExtractedDocument> = emptyList<SwarmExtractedDocument>(),
+    internal val isExtractingDocument: Boolean = false,
+    internal val documentIntakeError: String? = null,
+    internal val mapReducePlan: SwarmMapReducePlan? = null,
+    internal val onAttachDocuments: () -> Unit = {},
+    internal val onRemoveAttachedDocument: (String) -> Unit = {},
+    internal val onClearAttachedDocuments: () -> Unit = {},
+    internal val onDismissDocumentError: () -> Unit = {}
 )
 
 @Composable
@@ -619,12 +632,14 @@ internal fun ChatWelcomeEmptyState(
                 SwarmRecipe.DEEP_RESEARCH -> "ZUNO · Deep Analysis"
                 SwarmRecipe.BEST_OF_N -> "ZUNO · Best-of-N"
                 SwarmRecipe.CUSTOM_SQUAD -> activeCustomSquad?.name?.ifBlank { "Custom Squad" } ?: "Custom Squad"
+                SwarmRecipe.MAP_REDUCE -> "ZUNO · Parallel Map-Reduce"
             }
             val agentSubtitle = when (activeAgentRecipe) {
                 SwarmRecipe.WAR_ROOM -> "Stress-test a plan, code, or tough decision from multiple angles"
                 SwarmRecipe.DEEP_RESEARCH -> "Multi-step structured research and deep comparison"
                 SwarmRecipe.BEST_OF_N -> "Generate multiple candidates and synthesize the strongest answer"
                 SwarmRecipe.CUSTOM_SQUAD -> activeCustomSquad?.description?.ifBlank { "Custom multi-agent specialist squad" } ?: "Custom multi-agent specialist squad"
+                SwarmRecipe.MAP_REDUCE -> "Analyze large PDFs, documents, or code dumps in parallel across your API pool"
             }
             if (activeAgentRecipe == SwarmRecipe.CUSTOM_SQUAD) {
                 Surface(shape = ZunoDesignTokens.PillShape, color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)) {
@@ -966,6 +981,111 @@ internal fun ChatComposer(
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
             }
         }
+        if (swarmUiState.attachedDocuments.isNotEmpty() ||
+            swarmUiState.isExtractingDocument ||
+            !swarmUiState.documentIntakeError.isNullOrBlank()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (swarmUiState.isExtractingDocument) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 1.75.dp,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                        Text("Extracting document text locally...", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                swarmUiState.documentIntakeError?.takeIf { it.isNotBlank() }?.let { error ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = swarmUiState.onDismissDocumentError)
+                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.error)
+                        Text(error, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss document error",
+                            modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (swarmUiState.attachedDocuments.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Surface(shape = ZunoDesignTokens.PillShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                    Text("Map-Reduce", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary)
+                                }
+                                swarmUiState.mapReducePlan?.let { plan ->
+                                    val planSummary = "${plan.chunks.size} chunks · ~${plan.estimatedTotalCalls} calls · ${plan.plannedConcurrency}x" +
+                                        if (plan.wasBudgetTruncated) " · capped" else ""
+                                    Text(planSummary, modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                } ?: Spacer(Modifier.weight(1f))
+                                if (!swarmUiState.isSwarmRunning) {
+                                    Text("Clear", modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = swarmUiState.onClearAttachedDocuments)
+                                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.tertiary)
+                                }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                swarmUiState.attachedDocuments.forEach { doc ->
+                                    Surface(shape = RoundedCornerShape(11.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))) {
+                                        Row(modifier = Modifier.padding(start = 8.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text(doc.kind.badge, style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                                            Text(doc.displayName, modifier = Modifier.widthIn(max = 140.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis)
+                                            val docEstimate = doc.pageCount?.let { "${it}p" }
+                                                ?: formatContextMeterTokens(doc.estimatedTokens)
+                                            Text(docEstimate, style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            IconButton(modifier = Modifier.size(22.dp),
+                                                enabled = !swarmUiState.isSwarmRunning,
+                                                onClick = { swarmUiState.onRemoveAttachedDocument(doc.id) }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Remove ${doc.displayName}",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -989,8 +1109,23 @@ internal fun ChatComposer(
                         Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Agent settings", tint = MaterialTheme.colorScheme.tertiary)
                     }
                 }
+                Surface(modifier = Modifier.size(36.dp), shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    IconButton(
+                        enabled = !swarmUiState.isSwarmRunning && !swarmUiState.isExtractingDocument &&
+                            swarmUiState.attachedDocuments.size < MAX_AGENT_DOCUMENTS,
+                        onClick = swarmUiState.onAttachDocuments
+                    ) {
+                        Icon(Icons.Rounded.AttachFile, contentDescription = "Attach documents for Agent Map-Reduce",
+                            modifier = Modifier.size(18.dp),
+                            tint = if (swarmUiState.attachedDocuments.isNotEmpty()) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    val placeholder = resolveAgentComposerPlaceholder(swarmUiState.config.recipe, swarmUiState.selectedCustomSquadName)
+                    val effectivePlaceholderRecipe = if (swarmUiState.attachedDocuments.isNotEmpty())
+                        SwarmRecipe.MAP_REDUCE else swarmUiState.config.recipe
+                    val placeholder = resolveAgentComposerPlaceholder(effectivePlaceholderRecipe, swarmUiState.selectedCustomSquadName)
                     if (draft.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
@@ -1004,7 +1139,8 @@ internal fun ChatComposer(
                         maxLines = 5
                     )
                 }
-                val launchEnabled = swarmUiState.canLaunchSwarm && draft.isNotBlank()
+                val hasAgentDocs = swarmUiState.attachedDocuments.isNotEmpty()
+                val launchEnabled = swarmUiState.canLaunchSwarm && (draft.isNotBlank() || hasAgentDocs)
                 val agentActionMode = resolveComposerPrimaryActionMode(
                     isStopActionActive = swarmUiState.isSwarmRunning,
                     canSubmit = launchEnabled,
@@ -1014,7 +1150,7 @@ internal fun ChatComposer(
                     isSwarmRunning = swarmUiState.isSwarmRunning,
                     isEditing = isEditing,
                     hasDraftText = draft.isNotBlank(),
-                    hasStagedAttachments = hasStagedAttachments
+                    hasStagedAttachments = hasStagedAttachments || hasAgentDocs
                 )
                 val agentColor = when (agentActionMode) {
                     ComposerPrimaryActionMode.STOP -> MaterialTheme.colorScheme.error
