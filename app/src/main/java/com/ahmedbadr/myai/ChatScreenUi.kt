@@ -83,6 +83,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -95,9 +96,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -107,13 +113,38 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ahmedbadr.myai.gemini.ModelCapabilityRegistry
+import com.ahmedbadr.myai.swarm.CustomSquad
+import com.ahmedbadr.myai.swarm.CustomSquadPattern
 import com.ahmedbadr.myai.swarm.SwarmConfig
 import com.ahmedbadr.myai.swarm.SwarmPreFlightEstimate
+import com.ahmedbadr.myai.swarm.SwarmPreset
 import com.ahmedbadr.myai.swarm.SwarmRecipe
+import com.ahmedbadr.myai.swarm.SWARM_PRESET_DISPLAY_ORDER
+import com.ahmedbadr.myai.swarm.swarmPresetVisuals
 import com.ahmedbadr.myai.swarm.WorkspaceWorld
 import com.ahmedbadr.myai.ui.components.ZunoElevatedDropdownMenu
 import com.ahmedbadr.myai.ui.components.ZunoGroupedModelDropdownMenu
+import androidx.compose.foundation.layout.widthIn
 import com.ahmedbadr.myai.ui.theme.ZunoDesignTokens
+
+internal fun resolveAgentComposerPlaceholder(recipe: SwarmRecipe, activeSquadName: String?): String = when (recipe) {
+    SwarmRecipe.DEEP_RESEARCH -> "Ask Deep Analysis..."
+    SwarmRecipe.WAR_ROOM -> "Stress-test in War Room..."
+    SwarmRecipe.BEST_OF_N -> "Compare answers in Best-of-N..."
+    SwarmRecipe.CUSTOM_SQUAD -> activeSquadName?.trim()?.takeIf { it.isNotEmpty() }?.let { "Ask $it..." } ?: "Ask your squad..."
+}
+
+internal fun abbreviateSquadChipLabel(squadName: String?, maxChars: Int = 11): String {
+    val clean = squadName?.trim().orEmpty()
+    if (clean.isEmpty()) return "Squads"
+    if (clean.length <= maxChars) return clean
+    return clean.take((maxChars - 1).coerceAtLeast(1)).trimEnd() + "…"
+}
+
+internal fun formatAgentTopBarTelemetry(estimate: SwarmPreFlightEstimate): String {
+    if (estimate.readyKeysCount <= 0) return "No keys ready"
+    return "~${estimate.estimatedCalls} calls · ${estimate.maxParallelLanes}x · ${estimate.readyKeysCount} keys"
+}
 
 internal data class SwarmComposerUiState(
     internal val world: WorkspaceWorld = WorkspaceWorld.CHAT,
@@ -150,14 +181,27 @@ internal fun ChatTopBar(
     inChatSearchActive: Boolean = false,
     onToggleInChatSearch: () -> Unit = {},
     showNoAccountWarning: Boolean = !hasAccount,
-    isAgentWorld: Boolean = false
+    isAgentWorld: Boolean = false,
+    isSwarmRunning: Boolean = false,
+    swarmPreset: SwarmPreset = SwarmPreset.BALANCED,
+    onSelectSwarmPreset: (SwarmPreset) -> Unit = {},
+    swarmPreFlightEstimate: SwarmPreFlightEstimate? = null,
+    onPresetMenuExpandedChange: (Boolean) -> Unit = {}
 ) {
+    var presetMenuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(isAgentWorld) {
+        if (!isAgentWorld && presetMenuExpanded) {
+            presetMenuExpanded = false
+            onPresetMenuExpandedChange(false)
+        }
+    }
     DisposableEffect(Unit) {
-        onDispose { onModelMenuExpandedChange(false) }
+        onDispose { onModelMenuExpandedChange(false); onPresetMenuExpandedChange(false) }
     }
     val selectedModel = ModelCapabilityRegistry.find(selectedModelId)
+    val isActivelyRunning = isStreaming || isSwarmRunning
     val statusColor = when {
-        isStreaming -> MaterialTheme.colorScheme.primary
+        isActivelyRunning -> MaterialTheme.colorScheme.primary
         showNoAccountWarning -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.secondary
     }
@@ -194,63 +238,93 @@ internal fun ChatTopBar(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
                 if (isAgentWorld) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
-                    ) {
-                        Text(
-                            "AGENT",
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f))) {
+                        Text("AGENT", modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer)
                     }
                 }
+                Surface(modifier = Modifier.size(6.dp), shape = CircleShape, color = statusColor) {}
                 when {
-                    isStreaming -> Text("Streaming...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    showNoAccountWarning -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    isSwarmRunning -> Text("Running...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    isStreaming -> Text("Streaming...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    showNoAccountWarning -> Text("No API key", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1)
                 }
             }
-            Box {
-                Surface(
-                    modifier = Modifier.clickable(enabled = controlsEnabled) {
-                        onModelMenuExpandedChange(true)
-                    },
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            selectedModel?.displayName ?: selectedModelId,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(
-                            Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Choose chat model",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            AnimatedContent(targetState = isAgentWorld,
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                label = "topBarWorldSlot") { agentMode ->
+                if (!agentMode) {
+                    Box {
+                        Surface(modifier = Modifier.clickable(enabled = controlsEnabled) { onModelMenuExpandedChange(true) },
+                            shape = ZunoDesignTokens.PillShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))) {
+                            Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(selectedModel?.displayName ?: selectedModelId, style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Choose chat model",
+                                    modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        ZunoGroupedModelDropdownMenu(expanded = modelMenuExpanded,
+                            onDismissRequest = { onModelMenuExpandedChange(false) }, selectedModelId = selectedModelId,
+                            models = ModelCapabilityRegistry.chatModels.map { it.id to it.displayName }, onSelectModel = onSelectModel)
+                    }
+                } else {
+                    val presetVisuals = swarmPresetVisuals(swarmPreset)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box {
+                            Surface(modifier = Modifier.clickable(enabled = controlsEnabled) {
+                                presetMenuExpanded = true
+                                onPresetMenuExpandedChange(true)
+                            }, shape = ZunoDesignTokens.PillShape,
+                                color = presetVisuals.accentColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, presetVisuals.accentColor.copy(alpha = 0.72f))) {
+                                Row(Modifier.padding(start = 9.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(presetVisuals.icon, null, Modifier.size(14.dp), tint = presetVisuals.accentColor)
+                                    Text(presetVisuals.label.uppercase(), style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold, color = presetVisuals.accentColor, maxLines = 1)
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "Choose agent power tier",
+                                        Modifier.size(16.dp), tint = presetVisuals.accentColor.copy(alpha = 0.9f))
+                                }
+                            }
+                            ZunoElevatedDropdownMenu(expanded = presetMenuExpanded,
+                                onDismissRequest = { presetMenuExpanded = false; onPresetMenuExpandedChange(false) },
+                                modifier = Modifier.widthIn(min = 248.dp, max = 300.dp)) {
+                                SWARM_PRESET_DISPLAY_ORDER.forEach { preset ->
+                                    val visuals = swarmPresetVisuals(preset)
+                                    val selected = preset == swarmPreset
+                                    DropdownMenuItem(text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(visuals.label, style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) visuals.accentColor else MaterialTheme.colorScheme.onSurface)
+                                            Text(visuals.autoPolicyCaption, style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                        }
+                                    }, onClick = {
+                                        presetMenuExpanded = false
+                                        onPresetMenuExpandedChange(false)
+                                        onSelectSwarmPreset(preset)
+                                    }, leadingIcon = { Icon(visuals.icon, null, Modifier.size(18.dp), tint = visuals.accentColor) },
+                                        trailingIcon = if (selected) ({ Icon(Icons.Rounded.Check, null) }) else null)
+                                }
+                            }
+                        }
+                        swarmPreFlightEstimate?.let { estimate ->
+                            val isZeroKeys = estimate.readyKeysCount <= 0
+                            val telemetryText = "· " + formatAgentTopBarTelemetry(estimate)
+                            Text(telemetryText, style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isZeroKeys) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isZeroKeys) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-                ZunoGroupedModelDropdownMenu(
-                    expanded = modelMenuExpanded,
-                    onDismissRequest = { onModelMenuExpandedChange(false) },
-                    selectedModelId = selectedModelId,
-                    models = ModelCapabilityRegistry.chatModels.map { it.id to it.displayName },
-                    onSelectModel = onSelectModel
-                )
             }
         }
         if (showInChatSearchAction) {
@@ -293,25 +367,11 @@ internal fun ChatTopBar(
                 }
             }
         }
-        Surface(
-            modifier = Modifier.size(40.dp),
-            shape = CircleShape,
-            color = if (isAgentWorld) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = if (isAgentWorld) BorderStroke(
-                1.25.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-            ) else BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f)
-            )
-        ) {
+        Surface(Modifier.size(40.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (controlsEnabled) 0.65f else 0.25f))) {
             IconButton(enabled = controlsEnabled, onClick = onOpenSettings) {
-                Icon(
-                    Icons.Rounded.Settings,
-                    contentDescription = if (isAgentWorld) "Open agent swarm settings" else "Open settings",
-                    tint = if (isAgentWorld) MaterialTheme.colorScheme.tertiary
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f)
-                )
+                Icon(Icons.Rounded.Settings, contentDescription = "Open settings",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (controlsEnabled) 1f else 0.4f))
             }
         }
     }
@@ -433,7 +493,10 @@ internal fun ChatWelcomeEmptyState(
     onStartLiveVoice: () -> Unit = {},
     onAudioToText: () -> Unit = {},
     onAnalyzeUrl: () -> Unit = {},
-    onAddImage: () -> Unit = {}
+    onAddImage: () -> Unit = {},
+    isAgentWorld: Boolean = false,
+    activeAgentRecipe: SwarmRecipe = SwarmRecipe.DEEP_RESEARCH,
+    activeCustomSquad: CustomSquad? = null
 ) {
     val robotSize by animateDpAsState(
         targetValue = if (isLiveVoiceActive) 236.dp else 210.dp,
@@ -528,18 +591,68 @@ internal fun ChatWelcomeEmptyState(
                     contentScale = ContentScale.Fit
                 )
             }
+        } else if (isAgentWorld) {
+            Box(Modifier.size(250.dp), contentAlignment = Alignment.Center) {
+                Surface(Modifier.size(224.dp), shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.055f),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f))) {}
+                Box(Modifier.size(210.dp).background(
+                    Brush.radialGradient(listOf(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f), Color.Transparent)), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Image(painter = painterResource(id = R.drawable.zuno_robot), contentDescription = "ZUNO AI assistant",
+                        modifier = Modifier.size(robotSize), contentScale = ContentScale.Fit)
+                }
+                Surface(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 26.dp), shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))) {
+                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.padding(6.dp).size(14.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+            }
         } else {
-            Image(
-                painter = painterResource(id = R.drawable.zuno_robot),
-                contentDescription = "ZUNO AI assistant",
-                modifier = Modifier.size(robotSize),
-                contentScale = ContentScale.Fit
-            )
+            Image(painter = painterResource(id = R.drawable.zuno_robot), contentDescription = "ZUNO AI assistant",
+                modifier = Modifier.size(robotSize), contentScale = ContentScale.Fit)
         }
         Spacer(Modifier.height(12.dp))
-        Text("Welcome to ZUNO", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-        Spacer(Modifier.height(6.dp))
-        Text("How can I help you today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f))
+        if (isAgentWorld && !isLiveVoiceActive) {
+            val agentTitle = when (activeAgentRecipe) {
+                SwarmRecipe.WAR_ROOM -> "ZUNO · War Room"
+                SwarmRecipe.DEEP_RESEARCH -> "ZUNO · Deep Analysis"
+                SwarmRecipe.BEST_OF_N -> "ZUNO · Best-of-N"
+                SwarmRecipe.CUSTOM_SQUAD -> activeCustomSquad?.name?.ifBlank { "Custom Squad" } ?: "Custom Squad"
+            }
+            val agentSubtitle = when (activeAgentRecipe) {
+                SwarmRecipe.WAR_ROOM -> "Stress-test a plan, code, or tough decision from multiple angles"
+                SwarmRecipe.DEEP_RESEARCH -> "Multi-step structured research and deep comparison"
+                SwarmRecipe.BEST_OF_N -> "Generate multiple candidates and synthesize the strongest answer"
+                SwarmRecipe.CUSTOM_SQUAD -> activeCustomSquad?.description?.ifBlank { "Custom multi-agent specialist squad" } ?: "Custom multi-agent specialist squad"
+            }
+            if (activeAgentRecipe == SwarmRecipe.CUSTOM_SQUAD) {
+                Surface(shape = ZunoDesignTokens.PillShape, color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)) {
+                    Text(activeCustomSquad?.badge?.ifBlank { "SQUAD" } ?: "SQUAD",
+                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Text(agentTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(agentSubtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (activeAgentRecipe == SwarmRecipe.CUSTOM_SQUAD && activeCustomSquad != null) {
+                Spacer(Modifier.height(8.dp))
+                val patternLabel = if (activeCustomSquad.pattern == CustomSquadPattern.LEAD_AND_CRITICS) "Lead + Critics" else "Parallel Specialists"
+                Surface(shape = ZunoDesignTokens.PillShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text("${activeCustomSquad.members.size} members · $patternLabel",
+                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            Text("Welcome to ZUNO", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.height(6.dp))
+            Text("How can I help you today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f))
+        }
         if (isLiveVoiceActive) {
             Spacer(Modifier.height(10.dp))
             Text(
@@ -548,7 +661,7 @@ internal fun ChatWelcomeEmptyState(
                 color = if (liveVoiceStatus == VoiceStatus.MUTED) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
             )
-        } else if (hasQuickStarts) {
+        } else if (hasQuickStarts && !isAgentWorld) {
             Spacer(Modifier.height(14.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -781,68 +894,75 @@ internal fun ChatComposer(
         }
     }
     if (inAgentWorld && swarmUiState != null) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            @Composable
-            fun AgentChip(label: String, onClick: () -> Unit, selected: Boolean = false) {
-                Surface(
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
-                    shape = RoundedCornerShape(50),
-                    color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = if (selected) 0.75f else 0.35f))
-                ) {
-                    Text(
-                        label,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
-                    )
+        var deepMenuExpanded by remember { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                @Composable
+                fun AgentChip(label: String, onClick: () -> Unit, selected: Boolean = false,
+                    trailing: @Composable (() -> Unit)? = null) {
+                    Surface(Modifier.clip(ZunoDesignTokens.PillShape).clickable(onClick = onClick),
+                        shape = ZunoDesignTokens.PillShape,
+                        color = if (selected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = if (selected) 0.75f else 0.35f))) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
+                                color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                            trailing?.invoke()
+                        }
+                    }
+                }
+                Box {
+                    AgentChip("Deep", {
+                        if (swarmUiState.config.recipe != SwarmRecipe.DEEP_RESEARCH) swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH)
+                        else deepMenuExpanded = true
+                    }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
+                        if (swarmUiState.config.requirePlanApproval)
+                            Surface(Modifier.size(5.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {}
+                        Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ZunoElevatedDropdownMenu(expanded = deepMenuExpanded, onDismissRequest = { deepMenuExpanded = false }) {
+                        DropdownMenuItem(text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Review plan", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Pause after Wave 1 to edit angles", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }, leadingIcon = {
+                            Icon(if (swarmUiState.config.requirePlanApproval) Icons.Rounded.CheckCircle else Icons.Rounded.Visibility,
+                                null, tint = if (swarmUiState.config.requirePlanApproval) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }, trailingIcon = {
+                            val enabled = swarmUiState.config.requirePlanApproval
+                            Surface(shape = ZunoDesignTokens.PillShape,
+                                color = if (enabled) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Text(if (enabled) "ON" else "OFF", Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                                    color = if (enabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }, onClick = { swarmUiState.onToggleRequirePlanApproval(); deepMenuExpanded = false })
+                    }
+                }
+                AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
+                AgentChip("Best-of-N", { swarmUiState.onSelectRecipe(SwarmRecipe.BEST_OF_N) }, swarmUiState.config.recipe == SwarmRecipe.BEST_OF_N)
+                AgentChip(if (swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD)
+                    abbreviateSquadChipLabel(swarmUiState.selectedCustomSquadName, 11) else "Squads",
+                    swarmUiState.onOpenCustomSquads, swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            AgentChip("Deep Analysis", { swarmUiState.onSelectRecipe(SwarmRecipe.DEEP_RESEARCH) }, swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH)
-            AgentChip("War Room", { swarmUiState.onSelectRecipe(SwarmRecipe.WAR_ROOM) }, swarmUiState.config.recipe == SwarmRecipe.WAR_ROOM)
-            AgentChip("Best-of-N", { swarmUiState.onSelectRecipe(SwarmRecipe.BEST_OF_N) }, swarmUiState.config.recipe == SwarmRecipe.BEST_OF_N)
-            val squadChipLabel = if (swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD &&
-                !swarmUiState.selectedCustomSquadName.isNullOrBlank()
-            ) {
-                val trimmed = swarmUiState.selectedCustomSquadName.trim()
-                if (trimmed.length > 18) "${trimmed.take(18)}… ▾" else "$trimmed ▾"
-            } else "My Squads ▾"
-            AgentChip(squadChipLabel, swarmUiState.onOpenCustomSquads,
-                swarmUiState.config.recipe == SwarmRecipe.CUSTOM_SQUAD)
-            if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
-                AgentChip("Review plan", swarmUiState.onToggleRequirePlanApproval, swarmUiState.config.requirePlanApproval)
-            }
-            AgentChip(swarmUiState.config.preset.name.replace('_', ' '), swarmUiState.onCyclePreset)
-            val estimate = swarmUiState.preFlightEstimate
-            Surface(
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = swarmUiState.onOpenAgentSettings),
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
-            ) {
-                Text(
-                    "~${estimate.estimatedCalls} calls · ${estimate.maxParallelLanes}x · ${estimate.readyKeysCount} keys",
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
-            }
+            Box(Modifier.align(Alignment.CenterEnd).width(16.dp).fillMaxHeight()
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f))
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -858,14 +978,9 @@ internal fun ChatComposer(
                     }
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    val placeholder = if (swarmUiState.config.recipe == SwarmRecipe.DEEP_RESEARCH) {
-                        "Topic, comparison, or complex question for Deep Analysis..."
-                    } else {
-                        "Plan, code, or decision to stress-test in War Room..."
-                    }
-                    if (draft.isEmpty()) {
-                        Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    val placeholder = resolveAgentComposerPlaceholder(swarmUiState.config.recipe, swarmUiState.selectedCustomSquadName)
+                    if (draft.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
                         value = draft,
                         onValueChange = onDraftChange,
@@ -1162,7 +1277,8 @@ internal fun ChatComposer(
                 }
             }
             Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                if (draft.isEmpty()) Text("Type your message...", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (draft.isEmpty()) Text("Type your message...", style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     value = draft,
                     onValueChange = onDraftChange,
