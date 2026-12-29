@@ -34,7 +34,8 @@ internal data class SwarmExecutionState(
     val completedTrace: SwarmRunTrace? = null,
     val pendingPlanAngles: List<SwarmSubTask> = emptyList(),
     val customSquadName: String? = null,
-    val documentSummaryLabel: String? = null
+    val documentSummaryLabel: String? = null,
+    val hedgedWinCount: Int = 0
 ) {
     val isRunning: Boolean
         get() = phase in setOf(
