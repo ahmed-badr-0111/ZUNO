@@ -161,7 +161,8 @@ internal class ZunoSwarmEngine(
     private val networkRetryDelayMillis: Long = 750L,
     private val leaseWaitRetryDelayMillis: Long = 200L,
     private val maxLeaseWaitAttempts: Int = 8,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val hedgeDelayOverrideMillis: Long? = null
 ) {
     private val _state = MutableStateFlow(SwarmExecutionState())
     internal val state: StateFlow<SwarmExecutionState> = _state.asStateFlow()
@@ -171,6 +172,8 @@ internal class ZunoSwarmEngine(
     private val reservedCalls = AtomicInteger(0)
     private val acceptedCalls = AtomicInteger(0)
     private val totalTokens = AtomicInteger(0)
+    private val completedWorkerDurations = mutableListOf<Long>()
+    private val hedgedWins = AtomicInteger(0)
     private val groundingLock = Any()
     private val allGroundingSources = mutableListOf<SwarmGroundingSource>()
     private val pendingPlanApproval = AtomicReference<CompletableDeferred<List<SwarmSubTask>?>?>(null)
@@ -233,6 +236,18 @@ internal class ZunoSwarmEngine(
 
     private fun groundingSnapshot(): List<SwarmGroundingSource> =
         synchronized(groundingLock) { allGroundingSources.toList() }
+
+    private fun recordCompletedWorkerDuration(durationMillis: Long) {
+        if (durationMillis > 0L) {
+            synchronized(completedWorkerDurations) { completedWorkerDurations += durationMillis }
+        }
+    }
+
+    private fun resolveHedgeDelayMillis(preset: SwarmPreset): Long {
+        hedgeDelayOverrideMillis?.let { return it.coerceAtLeast(1L) }
+        val snapshot = synchronized(completedWorkerDurations) { completedWorkerDurations.toList() }
+        return computeAdaptiveHedgeDelayMillis(preset, snapshot)
+    }
 
     private fun reservePolicy(config: SwarmConfig): PoolReservePolicy =
         when (config.reserveMode) {
@@ -446,6 +461,7 @@ internal class ZunoSwarmEngine(
                                         domain = extractDomain(source.uri).ifBlank { null }
                                     )
                                 }
+                                recordCompletedWorkerDuration(clock() - started)
                                 appendGrounding(sources)
                                 lane = lane.copy(
                                     status = SwarmLaneStatus.COMPLETED,
@@ -731,6 +747,8 @@ internal class ZunoSwarmEngine(
         reservedCalls.set(0)
         acceptedCalls.set(0)
         totalTokens.set(0)
+        hedgedWins.set(0)
+        synchronized(completedWorkerDurations) { completedWorkerDurations.clear() }
         synchronized(groundingLock) { allGroundingSources.clear() }
         val activeCustomSquad = if (request.config.recipe == SwarmRecipe.CUSTOM_SQUAD) {
             request.customSquad?.takeIf { it.members.isNotEmpty() }?.let {
@@ -751,6 +769,7 @@ internal class ZunoSwarmEngine(
                 statusLabel = "Preparing agents",
                 startedAtMillis = startedAt,
                 customSquadName = activeCustomSquad?.name,
+                hedgedWinCount = hedgedWins.get(),
                 documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments)
             )
         }
@@ -1106,6 +1125,7 @@ internal class ZunoSwarmEngine(
                         totalCalls = acceptedCalls.get(), totalTokens = totalTokens.get(),
                         lanes = _state.value.lanes, verifiedSources = finalSources,
                         customSquadName = activeCustomSquad?.name,
+                        hedgedWinCount = hedgedWins.get(),
                         documentSummaryLabel = formatAgentDocumentSummaryLabel(request.attachedDocuments)
                     )
                     val groundingMetadata = finalSources.takeIf { it.isNotEmpty() }?.let { sources ->
@@ -1120,7 +1140,8 @@ internal class ZunoSwarmEngine(
                             phase = SwarmExecutionPhase.COMPLETED, statusLabel = "Completed",
                             verifiedSources = finalSources, totalCalls = acceptedCalls.get(),
                             totalTokens = totalTokens.get(), completedAtMillis = completedAt,
-                            completedTrace = trace, partialSynthesis = partialSynthesis
+                            completedTrace = trace, partialSynthesis = partialSynthesis,
+                            hedgedWinCount = hedgedWins.get()
                         )
                     }
                     runCatching { withContext(ioDispatcher) { blackBoxStore?.saveTrace(trace) } }
@@ -1431,7 +1452,8 @@ internal class ZunoSwarmEngine(
                     totalTokens = totalTokens.get(),
                     completedAtMillis = completedAt,
                     completedTrace = trace,
-                    partialSynthesis = partialSynthesis
+                    partialSynthesis = partialSynthesis,
+                    hedgedWinCount = hedgedWins.get()
                 )
             }
             runCatching { withContext(ioDispatcher) { blackBoxStore?.saveTrace(trace) } }
