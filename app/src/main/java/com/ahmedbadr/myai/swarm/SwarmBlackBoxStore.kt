@@ -43,6 +43,7 @@ internal class SwarmBlackBoxStore internal constructor(
         put("partialSynthesis", trace.partialSynthesis)
         put("totalCalls", trace.totalCalls)
         put("totalTokens", trace.totalTokens)
+        if (trace.hedgedWinCount > 0) put("hedgedWinCount", trace.hedgedWinCount)
         put("lanes", JSONArray().apply {
             trace.lanes.forEach { lane ->
                 put(JSONObject().apply {
@@ -58,6 +59,7 @@ internal class SwarmBlackBoxStore internal constructor(
                     put("durationMillis", lane.durationMillis)
                     put("totalTokens", lane.totalTokens)
                     put("sourcesCount", lane.sourcesCount)
+                    if (lane.hedgedWin) put("hedgedWin", true)
                 })
             }
         })
@@ -86,7 +88,8 @@ internal class SwarmBlackBoxStore internal constructor(
                 errorNote = item.optNullableString("errorNote"),
                 durationMillis = item.optLong("durationMillis"),
                 totalTokens = item.optInt("totalTokens"),
-                sourcesCount = item.optInt("sourcesCount")
+                sourcesCount = item.optInt("sourcesCount"),
+                hedgedWin = item.optBoolean("hedgedWin", false)
             )
         }
         val sources = root.optJSONArray("verifiedSources") ?: JSONArray()
@@ -110,7 +113,8 @@ internal class SwarmBlackBoxStore internal constructor(
             lanes = decodedLanes,
             verifiedSources = decodedSources,
             customSquadName = root.optNullableString("customSquadName"),
-            documentSummaryLabel = root.optString("documentSummaryLabel", "").trim().ifBlank { null }
+            documentSummaryLabel = root.optString("documentSummaryLabel", "").trim().ifBlank { null },
+            hedgedWinCount = root.optInt("hedgedWinCount", 0).coerceAtLeast(0)
         )
     }
 
