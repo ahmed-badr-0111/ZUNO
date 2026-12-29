@@ -11,6 +11,37 @@ import java.util.Locale
 internal const val DEFAULT_MOBILE_MAX_CONCURRENCY = 6
 internal const val DEFAULT_STAGGER_DELAY_MILLIS = 150L
 internal const val DEFAULT_BLACK_BOX_MAX_CHARS = 220_000
+internal const val TURBO_HEDGE_MIN_THRESHOLD_MILLIS = 3_500L
+internal const val TURBO_HEDGE_MAX_THRESHOLD_MILLIS = 20_000L
+
+internal fun isRoleEligibleForTurboHedge(role: SwarmAgentRole): Boolean =
+    role != SwarmAgentRole.JUDGE
+
+internal fun computeAdaptiveHedgeDelayMillis(
+    preset: SwarmPreset,
+    completedDurationsMillis: List<Long>,
+    minThresholdMillis: Long = TURBO_HEDGE_MIN_THRESHOLD_MILLIS,
+    maxThresholdMillis: Long = TURBO_HEDGE_MAX_THRESHOLD_MILLIS
+): Long {
+    val safeMin = minThresholdMillis.coerceAtLeast(1L)
+    val safeMax = maxThresholdMillis.coerceAtLeast(safeMin)
+    val valid = completedDurationsMillis.filter { it > 0L }.sorted()
+    if (valid.size < 2) {
+        val base = when (preset) {
+            SwarmPreset.TURBO -> 6_500L
+            SwarmPreset.BALANCED -> 9_000L
+            SwarmPreset.GOD_MODE -> 12_000L
+        }
+        return base.coerceIn(safeMin, safeMax)
+    }
+    val median = if (valid.size % 2 == 1) {
+        valid[valid.size / 2]
+    } else {
+        (valid[valid.size / 2 - 1] + valid[valid.size / 2]) / 2L
+    }
+    return ((median * 7L) / 4L).coerceIn(safeMin, safeMax)
+}
+
 private const val TRACE_TRUNCATION_SUFFIX = "\n[... truncated for local trace size cap]"
 
 internal fun computeAdaptiveConcurrency(
