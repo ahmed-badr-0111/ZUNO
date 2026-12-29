@@ -3380,7 +3380,11 @@ fun MyAiApp(
                             messages.size, showWelcome, showStreaming
                         )
                         escalateTargetMessageId?.let { targetId ->
-                            val defaultRecipe = if (conversationSwarmTraces[targetId]?.recipe == SwarmRecipe.WAR_ROOM) {
+                            val targetTrace = conversationSwarmTraces[targetId]
+                            val targetReplyAgentLabel = targetTrace?.let {
+                                formatSwarmRecipeDisplayLabel(it.recipe, it.customSquadName)
+                            }
+                            val defaultRecipe = if (targetTrace?.recipe == SwarmRecipe.WAR_ROOM) {
                                 SwarmRecipe.DEEP_RESEARCH
                             } else SwarmRecipe.WAR_ROOM
                             val preview = buildEscalationPayload(messages, targetId, defaultRecipe)
@@ -3390,9 +3394,12 @@ fun MyAiApp(
                                 targetReplyPreview = preview?.targetReplyPreview.orEmpty(),
                                 priorTurnsCount = preview?.priorContextTurns?.size ?: 0,
                                 defaultRecipe = defaultRecipe,
-                                canLaunch = canLaunchSwarmNow,
+                                canLaunch = canLaunchSwarmNow && swarmReadyKeysCount > 0,
                                 availableCustomSquads = customSquads,
                                 defaultCustomSquadId = activeCustomSquad.id,
+                                targetReplyFullText = preview?.targetReplyFullText.orEmpty(),
+                                targetReplyAgentLabel = targetReplyAgentLabel,
+                                readyKeysCount = swarmReadyKeysCount,
                                 onDismiss = { escalateTargetMessageId = null },
                                 onLaunch = { chosenRecipe, focusNote, chosenSquad ->
                                     val effectiveSquad = if (chosenRecipe == SwarmRecipe.CUSTOM_SQUAD) {
@@ -3404,6 +3411,8 @@ fun MyAiApp(
                                     if (payload == null) {
                                         escalateTargetMessageId = null
                                         Toast.makeText(context, "The selected assistant reply is no longer available.", Toast.LENGTH_SHORT).show()
+                                    } else if (swarmReadyKeysCount <= 0) {
+                                        Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     } else if (!canLaunchSwarmNow) {
                                         Toast.makeText(context, "Agent Swarm is currently unavailable.", Toast.LENGTH_SHORT).show()
                                     } else {
@@ -3424,7 +3433,9 @@ fun MyAiApp(
                                             customAgentSafetySettings = customAgentSafetySettings,
                                             onConversationCreated = { newId -> selectedConversationId = newId },
                                             persistedUserContent = payload.persistedUserContent,
-                                            customSquad = effectiveSquad
+                                            customSquad = effectiveSquad,
+                                            persistedUserGenerationSettingsJson =
+                                                encodeUserEscalationMetadata(payload.escalationMetadata)
                                         )
                                         autoFollowStreaming = true
                                         bottomChatItemIndex?.let { index ->

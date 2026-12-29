@@ -333,7 +333,8 @@ internal class GenerationViewModel(
         customAgentSafetySettings: List<ModelSafetySetting>,
         onConversationCreated: ((String) -> Unit)? = null,
         persistedUserContent: String = query,
-        customSquad: CustomSquad? = null
+        customSquad: CustomSquad? = null,
+        persistedUserGenerationSettingsJson: String? = null
     ) {
         val trimmed = query.trim()
         val displayUserText = persistedUserContent.trim().ifBlank { trimmed }
@@ -367,7 +368,8 @@ internal class GenerationViewModel(
                 localData.appendMessage(
                     conversationId = resolvedConversationId,
                     role = "user",
-                    content = displayUserText
+                    content = displayUserText,
+                    generationSettingsJson = persistedUserGenerationSettingsJson
                 )
 
                 val gateway = DefaultSwarmRuntimeGateway(

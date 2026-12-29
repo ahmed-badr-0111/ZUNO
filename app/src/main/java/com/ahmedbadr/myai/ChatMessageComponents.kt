@@ -301,6 +301,9 @@ internal fun MessageBubble(
     onExportMarkdown: () -> Unit = {}
 ) {
     val isUser = message.role == "user"
+    val escalationMetadata = if (isUser) remember(message.generationSettingsJson) {
+        decodeUserEscalationMetadata(message.generationSettingsJson)
+    } else null
     val grounding = if (isUser) null else remember(message.generationSettingsJson) {
         GeminiGroundingMetadata.decodeFromMessageMetadata(message.generationSettingsJson)
     }
@@ -400,6 +403,29 @@ internal fun MessageBubble(
     fun MessageBody(modifier: Modifier, includeAttachments: Boolean = true) {
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (includeAttachments) MessageAttachments()
+
+            if (isUser && escalationMetadata != null) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.28f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Text(
+                            formatEscalationBadgeText(escalationMetadata),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.92f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
 
             if (message.content.isNotBlank()) {
                 if (!isUser || !compactUserMessages) {

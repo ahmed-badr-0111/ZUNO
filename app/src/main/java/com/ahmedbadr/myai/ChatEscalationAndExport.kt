@@ -7,11 +7,119 @@ import com.ahmedbadr.myai.swarm.SwarmAgentRole
 import com.ahmedbadr.myai.swarm.SwarmLaneStatus
 import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
+import org.json.JSONObject
 
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+internal data class UserEscalationMetadata(
+    val recipe: SwarmRecipe,
+    val customSquadName: String? = null,
+    val targetMessageId: String = "",
+    val includesTargetReply: Boolean = true,
+    val priorMessagesCount: Int = 0,
+    val originalQuestion: String = ""
+)
+
+internal fun encodeUserEscalationMetadata(
+    metadata: UserEscalationMetadata,
+    existingJson: String? = null
+): String {
+    val root = existingJson?.takeIf { it.isNotBlank() }?.let { raw ->
+        runCatching { JSONObject(raw) }.getOrNull()
+    } ?: JSONObject()
+    val nested = JSONObject().apply {
+        put("recipe", metadata.recipe.name)
+        metadata.customSquadName?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            put("customSquadName", it)
+        }
+        put("targetMessageId", metadata.targetMessageId)
+        put("includesTargetReply", metadata.includesTargetReply)
+        put("priorMessagesCount", metadata.priorMessagesCount)
+        put("originalQuestion", metadata.originalQuestion.trim().take(2500))
+    }
+    root.put("zunoEscalation", nested)
+    return root.toString()
+}
+
+internal fun decodeUserEscalationMetadata(generationSettingsJson: String?): UserEscalationMetadata? =
+    runCatching {
+        val root = generationSettingsJson?.takeIf { it.isNotBlank() }?.let(::JSONObject)
+            ?: return@runCatching null
+        val nested = root.optJSONObject("zunoEscalation") ?: return@runCatching null
+        val recipeName = nested.optString("recipe").takeIf { it.isNotBlank() }
+            ?: return@runCatching null
+        val recipe = SwarmRecipe.entries.firstOrNull { it.name == recipeName }
+            ?: return@runCatching null
+        UserEscalationMetadata(
+            recipe = recipe,
+            customSquadName = nested.optString("customSquadName").trim().takeIf { it.isNotEmpty() },
+            targetMessageId = nested.optString("targetMessageId", ""),
+            includesTargetReply = nested.optBoolean("includesTargetReply", true),
+            priorMessagesCount = nested.optInt("priorMessagesCount", 0).coerceAtLeast(0),
+            originalQuestion = nested.optString("originalQuestion", "").trim()
+        )
+    }.getOrNull()
+
+internal fun stripLegacyEscalationPrefixes(rawContent: String): String {
+    var content = rawContent.trim()
+    val fixedPrefixes = listOf(
+        "Verify in War Room — ", "Verify in War Room: ",
+        "Deep Analysis escalation — ", "Deep Analysis escalation: ",
+        "Best-of-N escalation — ", "Best-of-N escalation: "
+    )
+    val barePrefixes = listOf(
+        "Verify in War Room", "Deep Analysis escalation", "Best-of-N escalation"
+    )
+    repeat(6) {
+        val bare = barePrefixes.firstOrNull { content == it }
+        if (bare != null) return ""
+        val fixed = fixedPrefixes.firstOrNull { content.startsWith(it) }
+        if (fixed != null) {
+            content = content.drop(fixed.length).trim()
+            return@repeat
+        }
+        if (content.startsWith("Squad (")) {
+            val closeIndex = content.indexOf(')', startIndex = 7)
+            if (closeIndex in 7..79) {
+                val remainder = content.substring(closeIndex + 1)
+                when {
+                    remainder.startsWith(" — ") -> content = remainder.drop(3).trim()
+                    remainder.startsWith(": ") -> content = remainder.drop(2).trim()
+                    remainder.isEmpty() -> return ""
+                    else -> return content
+                }
+                return@repeat
+            }
+        }
+        return content
+    }
+    return content
+}
+
+internal fun extractCleanOriginalQuestion(userMessage: MessageEntity?): String? {
+    if (userMessage == null) return null
+    decodeUserEscalationMetadata(userMessage.generationSettingsJson)
+        ?.originalQuestion?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    return stripLegacyEscalationPrefixes(userMessage.content).trim().takeIf { it.isNotEmpty() }
+}
+
+internal fun formatEscalationBadgeText(metadata: UserEscalationMetadata): String {
+    val recipeLabel = formatSwarmRecipeDisplayLabel(metadata.recipe, metadata.customSquadName)
+    val priorSuffix = when {
+        metadata.priorMessagesCount == 1 -> " + 1 prior message"
+        metadata.priorMessagesCount > 1 -> " + ${metadata.priorMessagesCount} prior messages"
+        else -> ""
+    }
+    val includedPart = if (metadata.includesTargetReply) "Includes target reply$priorSuffix"
+        else if (metadata.priorMessagesCount > 0) {
+            "Includes ${metadata.priorMessagesCount} prior ${if (metadata.priorMessagesCount == 1) "message" else "messages"}"
+        } else ""
+    return if (includedPart.isNotEmpty()) "↪ Escalated to $recipeLabel · $includedPart"
+        else "↪ Escalated to $recipeLabel"
+}
 
 internal data class EscalationPayload(
     val recipe: SwarmRecipe,
@@ -19,7 +127,15 @@ internal data class EscalationPayload(
     val engineQuery: String,
     val priorContextTurns: List<Pair<String, String>>,
     val targetQuestionPreview: String,
-    val targetReplyPreview: String
+    val targetReplyPreview: String,
+    val targetReplyFullText: String = targetReplyPreview,
+    val escalationMetadata: UserEscalationMetadata = UserEscalationMetadata(
+        recipe = recipe,
+        targetMessageId = "",
+        includesTargetReply = true,
+        priorMessagesCount = priorContextTurns.size,
+        originalQuestion = targetQuestionPreview
+    )
 )
 
 internal fun buildEscalationPayload(
@@ -66,7 +182,7 @@ internal fun buildEscalationPayload(
         return result.toString().trim().take(maxLength)
     }
 
-    val question = targetUserIndex?.let { messages[it].content }
+    val question = targetUserIndex?.let { extractCleanOriginalQuestion(messages[it]) }
     val targetQuestionPreview = question?.let { singleLine(it, 140) }.orEmpty()
     val targetReplyPreview = singleLine(targetMessage.content, 180)
 
@@ -113,7 +229,16 @@ internal fun buildEscalationPayload(
         engineQuery = engineQuery,
         priorContextTurns = priorContextTurns,
         targetQuestionPreview = targetQuestionPreview,
-        targetReplyPreview = targetReplyPreview
+        targetReplyPreview = targetReplyPreview,
+        targetReplyFullText = targetMessage.content.trim(),
+        escalationMetadata = UserEscalationMetadata(
+            recipe = recipe,
+            customSquadName = if (recipe == SwarmRecipe.CUSTOM_SQUAD) squadLabel else null,
+            targetMessageId = targetMessage.id,
+            includesTargetReply = true,
+            priorMessagesCount = priorContextTurns.size,
+            originalQuestion = question?.trim().orEmpty().take(2500)
+        )
     )
 }
 
