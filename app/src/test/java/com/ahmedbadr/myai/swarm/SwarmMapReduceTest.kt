@@ -86,7 +86,7 @@ class SwarmMapReduceTest {
 
         val source = "paragraph ".repeat(12_000)
         val document = document("large.txt", source)
-        val (chunks, truncated) = buildMapReduceChunks(listOf(document), targetChunkTokens = 100, maxChunks = 3, overlapChars = 40)
+        val (chunks, truncated) = buildMapReduceChunks(listOf(document), targetChunkTokens = 100, maxChunks = 3, overlapChars = 40, hardMaxChunkTokens = 200)
         assertTrue(chunks.size > 1)
         assertTrue(chunks[1].content.contains("[Context overlap]"))
         assertTrue(truncated)
