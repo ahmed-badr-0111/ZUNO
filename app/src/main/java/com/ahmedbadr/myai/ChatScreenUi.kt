@@ -471,7 +471,11 @@ internal fun NoApiAccountCard(enabled: Boolean, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-internal fun InterruptedResponseCard(enabled: Boolean, onRetry: () -> Unit) {
+internal fun InterruptedResponseCard(
+    enabled: Boolean,
+    onRetry: () -> Unit,
+    subtitle: String = "The last reply was not completed. Retry the saved message without duplicating it."
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -486,7 +490,7 @@ internal fun InterruptedResponseCard(enabled: Boolean, onRetry: () -> Unit) {
             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Response interrupted", style = MaterialTheme.typography.titleSmall)
-                Text("The last reply was not completed. Retry the saved message without duplicating it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(enabled = enabled, onClick = onRetry) { Text("Retry") }
         }
@@ -1103,23 +1107,16 @@ internal fun ChatComposer(
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                 ) {
                     IconButton(
+                        modifier = Modifier.fillMaxSize(),
                         enabled = !swarmUiState.isSwarmRunning,
                         onClick = swarmUiState.onOpenAgentSettings
                     ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Agent settings", tint = MaterialTheme.colorScheme.tertiary)
-                    }
-                }
-                Surface(modifier = Modifier.size(36.dp), shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    IconButton(
-                        enabled = !swarmUiState.isSwarmRunning && !swarmUiState.isExtractingDocument &&
-                            swarmUiState.attachedDocuments.size < MAX_AGENT_DOCUMENTS,
-                        onClick = swarmUiState.onAttachDocuments
-                    ) {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = "Attach documents for Agent Map-Reduce",
-                            modifier = Modifier.size(18.dp),
-                            tint = if (swarmUiState.attachedDocuments.isNotEmpty()) MaterialTheme.colorScheme.tertiary
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(
+                            Icons.Rounded.AutoFixHigh,
+                            contentDescription = "Agent settings",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
                     }
                 }
                 Box(Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -1138,6 +1135,37 @@ internal fun ChatComposer(
                         minLines = 1,
                         maxLines = 5
                     )
+                }
+                Surface(
+                    modifier = Modifier.size(38.dp),
+                    shape = CircleShape,
+                    color = if (swarmUiState.attachedDocuments.isNotEmpty()) {
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                    } else Color.Transparent,
+                    border = if (swarmUiState.attachedDocuments.isNotEmpty()) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+                    } else null
+                ) {
+                    IconButton(
+                        modifier = Modifier.fillMaxSize(),
+                        enabled = !swarmUiState.isSwarmRunning &&
+                            !swarmUiState.isExtractingDocument &&
+                            swarmUiState.attachedDocuments.size < MAX_AGENT_DOCUMENTS,
+                        onClick = swarmUiState.onAttachDocuments
+                    ) {
+                        Icon(
+                            Icons.Rounded.AttachFile,
+                            contentDescription = "Attach documents for Agent Map-Reduce",
+                            modifier = Modifier.size(20.dp),
+                            tint = if (swarmUiState.attachedDocuments.isNotEmpty()) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                    alpha = if (!swarmUiState.isSwarmRunning && !swarmUiState.isExtractingDocument) 0.9f else 0.4f
+                                )
+                            }
+                        )
+                    }
                 }
                 val hasAgentDocs = swarmUiState.attachedDocuments.isNotEmpty()
                 val launchEnabled = swarmUiState.canLaunchSwarm && (draft.isNotBlank() || hasAgentDocs)
