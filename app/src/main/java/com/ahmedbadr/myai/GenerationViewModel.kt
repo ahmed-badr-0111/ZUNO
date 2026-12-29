@@ -644,7 +644,7 @@ internal class GenerationViewModel(
                     role = "model",
                     content = outcome.finalText,
                     modelId = outcome.judgeModelId,
-                    status = if (outcome.partialSynthesis) "partial" else "complete",
+                    status = "complete",
                     generationSettingsJson = encodedGrounding
                 )
                 val promotedTrace = outcome.trace.copy(messageId = savedMessage.id)
