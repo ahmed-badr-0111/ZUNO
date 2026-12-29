@@ -29,7 +29,7 @@ internal fun isRecoverableApiKeyReadFailure(error: Throwable): Boolean =
  * only after successful completion. Failed partial output can be explicitly saved
  * and a failed request can be retried without duplicating its user turn.
  */
-class GeminiChatRepository(
+class GeminiChatRepository internal constructor(
     private val localData: LocalDataRepository,
     private val apiAccounts: SecureApiAccountRepository,
     private val usageTracker: ModelUsageTracker,
