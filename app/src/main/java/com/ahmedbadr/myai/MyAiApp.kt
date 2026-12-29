@@ -209,6 +209,7 @@ fun MyAiApp(
     val smartApiPool = remember(context) { SmartApiPool(context) }
     val imageStore = remember(context) { GeminiImageAttachmentStore(context) }
     val documentStore = remember(context) { GeminiDocumentAttachmentStore(context) }
+    val contextCheckpointStore = remember(context) { ContextCheckpointStore(context) }
     val chatRepository = remember(localData, accountRepository, usageTracker, imageStore, documentStore, smartApiPool, contextCheckpointStore) {
         GeminiChatRepository(localData, accountRepository, usageTracker, imageStore = imageStore, apiPool = smartApiPool, documentStore = documentStore, contextCheckpointStore = contextCheckpointStore)
     }
@@ -237,7 +238,6 @@ fun MyAiApp(
     val memorySuggestionGenerator = remember { MemorySuggestionGenerator() }
     val swarmPreferencesStore = remember(context) { SwarmPreferencesStore(context) }
     val swarmBlackBoxStore = remember(context) { SwarmBlackBoxStore(context) }
-    val contextCheckpointStore = remember(context) { ContextCheckpointStore(context) }
     val customSquadStore = remember(context) { CustomSquadStore(context) }
 
     val activity = remember(context) { context.findActivity() }
@@ -4213,7 +4213,8 @@ fun MyAiApp(
                                         Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                contextMeterBreakdown = if (workspaceWorld == WorkspaceWorld.CHAT && !showWelcome && messages.isNotEmpty()) contextMeterBreakdown else null,
+                            ),
+                            contextMeterBreakdown = if (workspaceWorld == WorkspaceWorld.CHAT && !showWelcome && messages.isNotEmpty()) contextMeterBreakdown else null,
                                 autoCompactEnabled = autoCompactEnabled,
                                 isAutoCompacting = isAutoCompactingThisChat,
                                 autoCompactionStatusMessage = autoCompactionStatusMessage,
@@ -4239,7 +4240,6 @@ fun MyAiApp(
                                 },
                                 onOpenContextCheckpoint = { if (activeCheckpoint != null) showContextCheckpointSheet = true },
                                 onDismissAutoCompactionStatus = { generationOwner.clearAutoCompactionStatusMessage() }
-                            )
                         )
                         }
                     }
