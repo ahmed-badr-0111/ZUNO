@@ -36,6 +36,9 @@ internal class SwarmBlackBoxStore internal constructor(
         put("startedAtMillis", trace.startedAtMillis)
         put("completedAtMillis", trace.completedAtMillis)
         put("customSquadName", trace.customSquadName ?: JSONObject.NULL)
+        if (!trace.documentSummaryLabel.isNullOrBlank()) {
+            put("documentSummaryLabel", trace.documentSummaryLabel.take(180))
+        }
         put("skippedFollowUpWave", trace.skippedFollowUpWave)
         put("partialSynthesis", trace.partialSynthesis)
         put("totalCalls", trace.totalCalls)
@@ -106,7 +109,8 @@ internal class SwarmBlackBoxStore internal constructor(
             totalTokens = root.optInt("totalTokens"),
             lanes = decodedLanes,
             verifiedSources = decodedSources,
-            customSquadName = root.optNullableString("customSquadName")
+            customSquadName = root.optNullableString("customSquadName"),
+            documentSummaryLabel = root.optString("documentSummaryLabel", "").trim().ifBlank { null }
         )
     }
 

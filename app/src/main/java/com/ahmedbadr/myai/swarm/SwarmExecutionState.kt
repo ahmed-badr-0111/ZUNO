@@ -7,7 +7,7 @@ import com.ahmedbadr.myai.gemini.ModelSafetySetting
 
 internal enum class SwarmExecutionPhase {
     IDLE, PLANNING, AWAITING_PLAN_APPROVAL, RESEARCHING, SOLVING, DETECTING_GAPS, VERIFYING,
-    ARCHITECTING, CRITIQUING, SYNTHESIZING, COMPLETED, CANCELLED, FAILED
+    ARCHITECTING, CRITIQUING, MAPPING, REDUCING, SYNTHESIZING, COMPLETED, CANCELLED, FAILED
 }
 
 internal data class SwarmExecutionState(
@@ -33,7 +33,8 @@ internal data class SwarmExecutionState(
     val errorMessage: String? = null,
     val completedTrace: SwarmRunTrace? = null,
     val pendingPlanAngles: List<SwarmSubTask> = emptyList(),
-    val customSquadName: String? = null
+    val customSquadName: String? = null,
+    val documentSummaryLabel: String? = null
 ) {
     val isRunning: Boolean
         get() = phase in setOf(
@@ -45,6 +46,8 @@ internal data class SwarmExecutionState(
             SwarmExecutionPhase.VERIFYING,
             SwarmExecutionPhase.ARCHITECTING,
             SwarmExecutionPhase.CRITIQUING,
+            SwarmExecutionPhase.MAPPING,
+            SwarmExecutionPhase.REDUCING,
             SwarmExecutionPhase.SYNTHESIZING
         )
 }
@@ -63,7 +66,8 @@ internal data class SwarmRunRequest(
     val customAgentSafetySettings: List<ModelSafetySetting> = emptyList(),
     val availableModels: List<SwarmModelDescriptor> =
         ModelCapabilityRegistry.chatModels.map { it.toSwarmModelDescriptor() },
-    val customSquad: CustomSquad? = null
+    val customSquad: CustomSquad? = null,
+    val attachedDocuments: List<SwarmExtractedDocument> = emptyList<SwarmExtractedDocument>()
 )
 
 internal data class SwarmRunOutcome(

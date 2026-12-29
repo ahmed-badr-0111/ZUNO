@@ -74,7 +74,8 @@ internal fun estimatePreFlightSwarm(
     preset: SwarmPreset,
     manualConcurrencyCap: Int?,
     maxCallsPerRun: Int,
-    customSquad: CustomSquad? = null
+    customSquad: CustomSquad? = null,
+    attachedDocuments: List<SwarmExtractedDocument> = emptyList<SwarmExtractedDocument>()
 ): SwarmPreFlightEstimate {
     val angles: Int
     val parallel: Int
@@ -107,6 +108,29 @@ internal fun estimatePreFlightSwarm(
             }
             parallel = computeAdaptiveConcurrency(readyKeyCount, waveParallelTarget, manualConcurrencyCap)
             calls = (memberCount + 1).coerceAtMost(maxCallsPerRun.coerceAtLeast(3))
+        }
+        SwarmRecipe.MAP_REDUCE -> {
+            if (attachedDocuments.isNotEmpty()) {
+                val plan = planMapReduceExecution(
+                    documents = attachedDocuments,
+                    preset = preset,
+                    readyKeyCount = readyKeyCount,
+                    maxCallsPerRun = maxCallsPerRun,
+                    manualConcurrencyCap = manualConcurrencyCap
+                )
+                return SwarmPreFlightEstimate(
+                    estimatedCalls = plan.estimatedTotalCalls.coerceAtLeast(2),
+                    maxParallelLanes = plan.plannedConcurrency.coerceAtLeast(1),
+                    plannedAngles = plan.chunks.size.coerceAtLeast(1),
+                    readyKeysCount = readyKeyCount.coerceAtLeast(0)
+                )
+            }
+            return SwarmPreFlightEstimate(
+                estimatedCalls = 2,
+                maxParallelLanes = 1,
+                plannedAngles = 1,
+                readyKeysCount = readyKeyCount.coerceAtLeast(0)
+            )
         }
     }
     return SwarmPreFlightEstimate(calls, parallel, angles, readyKeyCount.coerceAtLeast(0))
@@ -207,7 +231,7 @@ internal fun resolveSwarmThinking(
 internal fun workerTemperatureForRole(role: SwarmAgentRole): Double = when (role) {
     SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR, SwarmAgentRole.VERIFIER -> 0.2
     SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.CRITIC -> 0.35
-    SwarmAgentRole.ARCHITECT -> 0.4
+    SwarmAgentRole.ARCHITECT, SwarmAgentRole.MAPPER, SwarmAgentRole.REDUCER -> 0.4
     SwarmAgentRole.JUDGE, SwarmAgentRole.CONTESTANT, SwarmAgentRole.SPECIALIST -> SQUAD_TEMP_BALANCED
 }
 
@@ -215,7 +239,7 @@ internal fun workerMaxOutputTokensForRole(role: SwarmAgentRole, modelMaxOutputTo
     val desired = when (role) {
         SwarmAgentRole.PLANNER, SwarmAgentRole.GAP_DETECTOR -> 900
         SwarmAgentRole.WEB_SEARCHER, SwarmAgentRole.VERIFIER, SwarmAgentRole.CRITIC -> 1_200
-        SwarmAgentRole.ARCHITECT, SwarmAgentRole.CONTESTANT, SwarmAgentRole.SPECIALIST -> 1_800
+        SwarmAgentRole.ARCHITECT, SwarmAgentRole.CONTESTANT, SwarmAgentRole.SPECIALIST, SwarmAgentRole.MAPPER, SwarmAgentRole.REDUCER -> 1_800
         SwarmAgentRole.JUDGE -> 4_096
     }
     return desired.coerceAtMost(modelMaxOutputTokens)

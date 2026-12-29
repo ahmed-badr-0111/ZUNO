@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (93 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (95 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -141,6 +141,8 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `SmartApiPoolPolicy.kt` — Smart API pool selection and retry policy.
 ### `swarm/` (`com.ahmedbadr.myai.swarm`)
 - `SwarmBlackBoxStore.kt` — Secret-free local trace persistence in filesDir/swarm-traces/ with 250KB capping, messageId promotion, and orphan/stale-temp cleanup.
+- `SwarmDocumentExtractor.kt` — Offline Agent document intake and extraction for PDF (via pdfbox-android 2.0.27.0), DOCX, PPTX, ODT, ZIP source archives, code, and text with size, archive traversal, binary-content, and scanned-PDF safeguards.
+- `SwarmMapReducePolicy.kt` — Budget-aware document chunking with overlap, adaptive parallel Map lanes, and balanced hierarchical Tree Reduce planning.
 - `CustomSquadStore.kt` — Local JSON persistence for user-owned Custom Squads, three built-in starter templates, clone/CRUD operations, and input sanitization without Room migrations.
 - `SwarmExecutionState.kt` — Pure JVM live radar StateFlow models, execution phases, run request/outcome contracts, and partial-findings Markdown formatter.
 - `SwarmModels.kt` — Pure JVM ZunoSwarmEngine domain contracts, configuration, routing descriptors, and secret-free trace models.
