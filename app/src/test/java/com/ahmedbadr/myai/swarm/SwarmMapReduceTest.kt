@@ -100,6 +100,48 @@ class SwarmMapReduceTest {
     }
 
     @Test
+    fun buildMapReduceChunksPacksSmallSectionsAndZipFilesWithoutEarlyTruncation() {
+        val smallSections = (1..20).map { index ->
+            val name = "File$index.kt"
+            SwarmDocumentSection(name, ("// $name\nval packedValue$index = $index // small source section\n").repeat(12))
+        }
+        val smallDocument = SwarmExtractedDocument(
+            id = "source.zip", displayName = "source.zip", kind = AgentDocumentKind.ZIP,
+            sizeBytes = smallSections.sumOf { it.text.length }.toLong(),
+            sections = smallSections, totalChars = smallSections.sumOf { it.text.length },
+            estimatedTokens = (smallSections.sumOf { it.text.length } / 4).coerceAtLeast(1)
+        )
+        val (smallChunks, smallTruncated) = buildMapReduceChunks(
+            listOf(smallDocument), targetChunkTokens = 14_000, maxChunks = 8
+        )
+        assertFalse(smallTruncated)
+        assertEquals(1, smallChunks.size)
+        assertTrue(smallChunks.single().content.contains("File1.kt"))
+        assertTrue(smallChunks.single().content.contains("File20.kt"))
+        assertTrue(smallChunks.single().sourceLabel.contains("20 parts"))
+
+        val mediumSections = (1..24).map { index ->
+            val name = "Medium$index.kt"
+            SwarmDocumentSection(name, ("// $name: medium section content and supporting details. ").repeat(60))
+        }
+        val mediumDocument = SwarmExtractedDocument(
+            id = "medium.zip", displayName = "medium.zip", kind = AgentDocumentKind.ZIP,
+            sizeBytes = mediumSections.sumOf { it.text.length }.toLong(),
+            sections = mediumSections, totalChars = mediumSections.sumOf { it.text.length },
+            estimatedTokens = (mediumSections.sumOf { it.text.length } / 4).coerceAtLeast(1)
+        )
+        val (mediumChunks, mediumTruncated) = buildMapReduceChunks(
+            listOf(mediumDocument), targetChunkTokens = 6_000, maxChunks = 8
+        )
+        assertFalse(mediumTruncated)
+        assertTrue(mediumChunks.size in 2..8)
+        val packedMediumContent = mediumChunks.joinToString("\n") { it.content }
+        (1..24).forEach { index ->
+            assertTrue(packedMediumContent.contains("Medium$index.kt"))
+        }
+    }
+
+    @Test
     fun swarmEngineRunsParallelMapTreeReduceAndFinalJudgeWithoutWebTools() = runBlocking {
         val gateway = MapReduceGateway()
         val storeDir = java.io.File(System.getProperty("java.io.tmpdir"), "swarm-map-reduce-${System.nanoTime()}")
