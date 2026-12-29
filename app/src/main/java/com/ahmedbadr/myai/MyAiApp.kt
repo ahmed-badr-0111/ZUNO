@@ -458,9 +458,11 @@ fun MyAiApp(
     var conversationMenuExpanded by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var isHomeModelMenuExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettings, drawerState.isOpen) {
-        if (showSettings || drawerState.isOpen) {
+    var isHomePresetMenuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettings, drawerState.isOpen, workspaceWorld) {
+        if (showSettings || drawerState.isOpen || workspaceWorld != WorkspaceWorld.AGENT) {
             isHomeModelMenuExpanded = false
+            isHomePresetMenuExpanded = false
             modelMenuExpanded = false
         }
     }
@@ -3277,6 +3279,11 @@ fun MyAiApp(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val preFlight = estimatePreFlightSwarm(
+                            recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
+                            manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun,
+                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null
+                        )
                         ChatTopBar(
                             selectedModelId = selectedModelId,
                             modelMenuExpanded = modelMenuExpanded,
@@ -3297,14 +3304,20 @@ fun MyAiApp(
                             },
                             accountStatus = if (accountHydration.shouldShowNoApiKeyWarning) "No API account configured" else "Ready to chat",
                             isStreaming = isSending,
+                            isSwarmRunning = isSwarmRunning,
+                            swarmPreset = swarmConfig.preset,
+                            onSelectSwarmPreset = { newPreset ->
+                                val updated = swarmConfig.copy(preset = newPreset)
+                                swarmConfig = updated
+                                scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+                            },
+                            swarmPreFlightEstimate = preFlight,
+                            onPresetMenuExpandedChange = { isHomePresetMenuExpanded = it },
                             hasAccount = accountHydration.effectiveSelectedAccountId != null,
                             controlsEnabled = !isSending && !isPreparingSend && !isForking && !isBranchOrCompactionBusy && !isTranscribing && !isAnalyzingAudio && !isSwarmRunning &&
                                 liveVoiceSession == null && !isLiveVoiceConnecting,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            onOpenSettings = {
-                                if (workspaceWorld == WorkspaceWorld.AGENT) showAgentSettingsSheet = true
-                                else showSettings = true
-                            },
+                            onOpenSettings = { showSettings = true },
                             showNewChatAction = shouldShowTopBarNewChatAction(messageCount = messages.size, streamingText = streamingText, isSending = isSending, isSwarmRunning = isSwarmRunning),
                             onNewChat = { startNewChat(closeDrawer = false) },
                             showInChatSearchAction = messages.isNotEmpty(),
@@ -3514,7 +3527,10 @@ fun MyAiApp(
                                             onStartLiveVoice = { composerToolsExpanded = false; if (privacyNoticePreference.suppressNotices) confirmLiveVoicePrivacy() else showLiveVoicePrivacyDialog = true },
                                             onAudioToText = { composerToolsExpanded = false; audioPicker.launch(arrayOf("audio/*")) },
                                             onAnalyzeUrl = { if (!effectiveFeatureFlags.urlContextEnabled) urlContextEnabled = true },
-                                            onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) }
+                                            onAddImage = { composerToolsExpanded = false; imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")) },
+                                            isAgentWorld = workspaceWorld == WorkspaceWorld.AGENT,
+                                            activeAgentRecipe = swarmConfig.recipe,
+                                            activeCustomSquad = activeCustomSquad
                                         )
                                     }
                                 }
@@ -3728,6 +3744,7 @@ fun MyAiApp(
                             )
                         }
 
+                        if (workspaceWorld == WorkspaceWorld.CHAT) {
                         SelectedImagesPanel(
                             selectedImages = selectedImages,
                             imageStore = imageStore,
@@ -3780,6 +3797,7 @@ fun MyAiApp(
                             onDiscardAnalysis = { audioAnalysisResult = null; audioInstruction = DEFAULT_AUDIO_INSTRUCTION },
                             onDismissAudioAnalysisError = { audioAnalysisError = null }
                         )
+                        }
                         LiveTranscriptionPanel(
                             hasLiveSession = liveSession != null,
                             liveTranscript = liveTranscript,
@@ -3871,12 +3889,7 @@ fun MyAiApp(
                             isLiveTranscriptionActiveOrConnecting = liveSession != null || isLiveConnecting,
                             isAnalyzingAudio = isAnalyzingAudio
                         )
-                        val preFlight = estimatePreFlightSwarm(
-                            recipe = swarmConfig.recipe, readyKeyCount = swarmReadyKeysCount, preset = swarmConfig.preset,
-                            manualConcurrencyCap = swarmConfig.manualConcurrencyCap, maxCallsPerRun = swarmConfig.maxCallsPerRun,
-                            customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null
-                        )
-                        if (selectedAudioFile == null) {
+                        if (workspaceWorld == WorkspaceWorld.AGENT || selectedAudioFile == null) {
                         ChatComposer(
                             isEditing = editingMessageId != null,
                             onCancelEdit = {
@@ -4056,10 +4069,10 @@ fun MyAiApp(
                                 selectedCustomSquadName = activeCustomSquad.name,
                                 onOpenCustomSquads = { showCustomSquadsSheet = true },
                                 preFlightEstimate = preFlight, isSwarmRunning = isSwarmRunning,
-                                canLaunchSwarm = canLaunchSwarmNow,
+                                canLaunchSwarm = canLaunchSwarmNow && swarmReadyKeysCount > 0,
                                 onLaunchOrStopSwarm = {
                                     if (isSwarmRunning) generationOwner.stopSwarmRun()
-                                    else if (canLaunchSwarmNow && draft.isNotBlank()) {
+                                    else if (canLaunchSwarmNow && swarmReadyKeysCount > 0 && draft.isNotBlank()) {
                                         val query = draft.trim(); draft = ""
                                         val recentTurns = messages.takeLast(6).map { it.role to it.content }
                                         generationOwner.startSwarmRun(
@@ -4072,6 +4085,8 @@ fun MyAiApp(
                                             customSquad = if (swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
                                             onConversationCreated = { newId -> selectedConversationId = newId }
                                         )
+                                    } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 && draft.isNotBlank()) {
+                                        Toast.makeText(context, "No ready API keys available for Agent Swarm.", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             )
@@ -4080,7 +4095,7 @@ fun MyAiApp(
                     }
                 }
                     AnimatedVisibility(
-                        visible = isHomeModelMenuExpanded,
+                        visible = isHomeModelMenuExpanded || isHomePresetMenuExpanded,
                         modifier = Modifier.fillMaxSize(),
                         enter = fadeIn(),
                         exit = fadeOut()
