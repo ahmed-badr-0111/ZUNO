@@ -142,6 +142,44 @@ class SwarmMapReduceTest {
     }
 
     @Test
+    fun buildMapReduceChunksPacksSmallFilesBehindLargeFileTailsWithoutWastingChunks() {
+        val sections = listOf(
+            SwarmDocumentSection("A.kt", "// A.kt small source file\n".repeat(16)),
+            SwarmDocumentSection("MainActivity.kt", "// MainActivity.kt large source line\n".repeat(340)),
+            SwarmDocumentSection("PanicSensor.kt", "// PanicSensor.kt small source file\n".repeat(16)),
+            SwarmDocumentSection("RichEditor.kt", "// RichEditor.kt large source line\n".repeat(370)),
+            SwarmDocumentSection("SecurityCrypto.kt", "// SecurityCrypto.kt trailing source file\n".repeat(16)),
+            SwarmDocumentSection("StorageRepository.kt", "// StorageRepository.kt trailing source file\n".repeat(16))
+        )
+        val document = SwarmExtractedDocument(
+            id = "repo.zip", displayName = "repo.zip", kind = AgentDocumentKind.ZIP,
+            sizeBytes = sections.sumOf { it.text.length }.toLong(),
+            sections = sections, totalChars = sections.sumOf { it.text.length },
+            estimatedTokens = (sections.sumOf { it.text.length } / 4).coerceAtLeast(1)
+        )
+
+        val (chunks, truncated) = buildMapReduceChunks(
+            listOf(document), targetChunkTokens = 4_000, maxChunks = 5,
+            overlapChars = 40, hardMaxChunkTokens = 4_000
+        )
+
+        assertFalse(truncated)
+        assertTrue("Expected packed file tails to use at most four chunks, got ${chunks.size}", chunks.size <= 4)
+        val packedContent = chunks.joinToString("\n") { it.content }
+        assertTrue(packedContent.contains("SecurityCrypto.kt"))
+        assertTrue(packedContent.contains("StorageRepository.kt"))
+
+        val judgePrompt = buildMapReduceJudgePrompt(
+            userQuery = "Review the repository", documentSummaryLabel = "repo.zip",
+            reducedFindings = listOf("repo.zip" to "Source finding"),
+            wasBudgetTruncated = false, totalChunks = chunks.size, completedChunks = chunks.size
+        )
+        assertTrue(judgePrompt.contains("NEVER output internal pipeline tags"))
+        assertTrue(judgePrompt.contains("[CHILD 1]"))
+        assertTrue(judgePrompt.contains("[REDUCED FINDINGS 2]"))
+    }
+
+    @Test
     fun swarmEngineRunsParallelMapTreeReduceAndFinalJudgeWithoutWebTools() = runBlocking {
         val gateway = MapReduceGateway()
         val storeDir = java.io.File(System.getProperty("java.io.tmpdir"), "swarm-map-reduce-${System.nanoTime()}")
@@ -172,6 +210,7 @@ class SwarmMapReduceTest {
                 ).execute(request)
             }
             assertTrue(outcome.finalText.isNotBlank())
+            assertTrue(outcome.trace.lanes.count { it.role == SwarmAgentRole.MAPPER } >= 5)
             assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.MAPPER && it.waveIndex == 1 })
             assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.REDUCER && it.waveIndex >= 2 })
             assertTrue(outcome.trace.lanes.any { it.role == SwarmAgentRole.JUDGE })
