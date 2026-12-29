@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (90 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (93 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -68,6 +68,9 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `ChatMessageComponents.kt` — Message bubbles, streaming UI, Agent-world trace indicators and Inspect Swarm actions, thumbnails, and message-list helpers.
 - `ChatScrollPolicy.kt` — Pure JVM policy helpers for smart auto-scroll, welcome/streaming indexing, jump-to-bottom visibility, and streaming Markdown throttle cadence.
 - `ConversationCompactionPolicy.kt` — Pure JVM policies for turn-safe sliding-window compaction, quota-aware summarizer routing, ascending timestamps, unique branch titles, and token savings estimation.
+- `ContextCheckpointStore.kt` — Atomic local JSON sidecar persistence for rolling context checkpoints, prompt-token anchors, undo history, and orphan cleanup without Room schema changes.
+- `ContextMeterPolicy.kt` — Practical model/TPM working ceilings, four-segment context accounting, rolling checkpoint planning, mutation/fork integrity, and exponential auto-compaction backoff.
+- `ContextMeterUi.kt` — Shared Chat Context Meter, compaction divider, and checkpoint View/Edit/Undo sheet.
 - `ChatScreenUi.kt` — Dual-World Chat/Agent screen chrome, world-aware composer controls, status/welcome cards, and retry actions.
 - `GenerationViewModel.kt` — Chat and Agent Swarm generation jobs, streaming lifecycle, cancellation, partial findings, and persisted run-trace coordination.
 - `MainActivity.kt` — Android activity entry point and Compose host.
