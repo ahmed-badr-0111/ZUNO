@@ -44,6 +44,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -354,6 +361,7 @@ fun MyAiApp(
         }
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsInitialTab by rememberSaveable { mutableStateOf(SettingsTab.API_QUOTA) }
     var memoryEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_enabled", false)) }
     var memorySuggestionsEnabled by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("memory_suggestions_enabled", true)) }
     var compactUserMessages by remember(conversationPreferences) { mutableStateOf(conversationPreferences.getBoolean("compact_user_messages", true)) }
@@ -690,12 +698,28 @@ fun MyAiApp(
     var ttsVoice by remember(conversationPreferences) {
         mutableStateOf(GeminiTtsClient.resolveVoice(conversationPreferences.getString("tts_voice", null)))
     }
+    val ttsPreviewCache = remember { mutableMapOf<String, ByteArray>() }
+    val ttsPreviewGuard = remember { MonotonicOperationGuard() }
+    var ttsPreviewJob by remember { mutableStateOf<Job?>(null) }
+    var isTtsPreviewLoading by remember { mutableStateOf(false) }
+    var isTtsPreviewPlaying by remember { mutableStateOf(false) }
+    var ttsPreviewError by remember { mutableStateOf<String?>(null) }
     var liveVoiceAttachedContextCount by remember { mutableStateOf(0) }
     LaunchedEffect(localData) {
         runCatching { localData.unarchiveAllConversations() }
             .onFailure { errorText = it.message ?: "Unable to restore conversations." }
     }
+    fun stopSettingsTtsPreview() {
+        ttsPreviewGuard.invalidate()
+        ttsPreviewJob?.cancel()
+        ttsPreviewJob = null
+        if (isTtsPreviewPlaying || isTtsPreviewLoading) ttsPlayer.stop()
+        isTtsPreviewLoading = false
+        isTtsPreviewPlaying = false
+    }
+
     fun stopTtsPlayback() {
+        stopSettingsTtsPreview()
         ttsGuard.invalidate()
         ttsJob?.cancel()
         ttsJob = null
@@ -727,6 +751,79 @@ fun MyAiApp(
         }
     }
     val scope = rememberCoroutineScope()
+    fun toggleSettingsTtsPreview() {
+        if (isTtsPreviewPlaying || isTtsPreviewLoading) {
+            stopSettingsTtsPreview()
+            return
+        }
+        val accountId = selectedAccountId ?: return
+        stopTtsPlayback()
+        ttsPreviewError = null
+        val resolvedVoice = GeminiTtsClient.resolveVoice(ttsVoice)
+        val opId = ttsPreviewGuard.begin()
+        fun playPreview(wav: ByteArray) {
+            ttsPlayer.play(
+                wavBytes = wav.copyOf(),
+                onStarted = {
+                    if (ttsPreviewGuard.isCurrent(opId)) {
+                        isTtsPreviewLoading = false
+                        isTtsPreviewPlaying = true
+                    }
+                },
+                onCompleted = {
+                    if (ttsPreviewGuard.isCurrent(opId)) {
+                        isTtsPreviewLoading = false
+                        isTtsPreviewPlaying = false
+                    }
+                },
+                onError = { error ->
+                    if (ttsPreviewGuard.isCurrent(opId)) {
+                        isTtsPreviewLoading = false
+                        isTtsPreviewPlaying = false
+                        ttsPreviewError = error.message?.takeIf { it.isNotBlank() } ?: "Audio playback failed."
+                    }
+                }
+            )
+        }
+        val cachedAudio = ttsPreviewCache[resolvedVoice]
+        if (cachedAudio != null) {
+            playPreview(cachedAudio)
+            return
+        }
+        isTtsPreviewLoading = true
+        ttsPreviewJob = scope.launch {
+            try {
+                val (audio, _) = runPooledApiRequestWithUsage(
+                    pool = smartApiPool,
+                    accounts = accounts,
+                    preferredAccountId = accountId,
+                    modelId = GeminiTtsClient.MODEL_ID,
+                    accountRepository = accountRepository,
+                    usageTracker = usageTracker
+                ) { requestKey, onRequest, onTokenUsage ->
+                    ttsClient.synthesize(
+                        apiKey = requestKey,
+                        text = "Hello, I am ZUNO. This is a preview of my voice.",
+                        voice = resolvedVoice,
+                        onRequestAccepted = onRequest,
+                        onTokenUsage = onTokenUsage
+                    )
+                }
+                if (!ttsPreviewGuard.isCurrent(opId)) return@launch
+                ttsPreviewCache[resolvedVoice] = audio.copyOf()
+                playPreview(audio)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (ttsPreviewGuard.isCurrent(opId)) {
+                    isTtsPreviewLoading = false
+                    isTtsPreviewPlaying = false
+                    ttsPreviewError = error.message?.takeIf { it.isNotBlank() } ?: "Unable to preview voice."
+                }
+            }
+        }
+    }
+
     val markdownExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
@@ -1576,6 +1673,7 @@ fun MyAiApp(
     val persistedModelSettings = remember(selectedModelId, modelSettingsEntity?.settingsJson) {
         ModelSettingsCodec.decode(selectedModelId, modelSettingsEntity?.settingsJson)
     }
+    var showDiscardModelChangesDialog by remember { mutableStateOf(false) }
     var thinkingLevel by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
         mutableStateOf(persistedModelSettings.thinkingLevel)
     }
@@ -1618,6 +1716,75 @@ fun MyAiApp(
     var safetySettings by remember(selectedModelId, modelSettingsEntity?.settingsJson) {
         mutableStateOf(persistedModelSettings.safetySettings)
     }
+    val hasUnsavedModelChanges = remember(selectedCapability, persistedModelSettings, thinkingLevel, maxOutputTokensText, thinkingBudgetText, systemInstructionText, creativity, safetySettings) {
+        hasUnsavedModelSettingsChanges(
+            capability = selectedCapability,
+            persisted = persistedModelSettings,
+            thinkingLevel = thinkingLevel,
+            maxOutputTokensText = maxOutputTokensText,
+            thinkingBudgetText = thinkingBudgetText,
+            systemInstruction = systemInstructionText,
+            creativity = creativity,
+            safetySettings = safetySettings
+        )
+    }
+
+    fun saveModelSettingsDraft(settings: ModelGenerationSettings, closeSettingsOnSuccess: Boolean = false) {
+        modelSettingsErrorText = null
+        scope.launch {
+            try {
+                val preservedSettings = settings.copy(
+                    topP = persistedModelSettings.topP ?: settings.topP,
+                    topK = persistedModelSettings.topK ?: settings.topK,
+                    stopSequences = persistedModelSettings.stopSequences,
+                    seed = persistedModelSettings.seed,
+                    presencePenalty = persistedModelSettings.presencePenalty,
+                    frequencyPenalty = persistedModelSettings.frequencyPenalty,
+                    thinkingBudget = if (selectedCapability.supportsThinkingBudget) settings.thinkingBudget else persistedModelSettings.thinkingBudget,
+                    includeThoughts = persistedModelSettings.includeThoughts
+                )
+                val validated = ModelCapabilityRegistry.validate(selectedModelId, preservedSettings)
+                localData.saveModelSettings(selectedModelId, ModelSettingsCodec.encode(validated))
+                modelSettingsErrorText = null
+                Toast.makeText(context, "Model settings saved.", Toast.LENGTH_SHORT).show()
+                if (closeSettingsOnSuccess) {
+                    stopSettingsTtsPreview()
+                    showSettings = false
+                }
+            } catch (error: Exception) {
+                modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Unable to save model settings"
+            }
+        }
+    }
+
+    fun discardUnsavedModelChanges() {
+        thinkingLevel = persistedModelSettings.thinkingLevel
+        maxOutputTokensText = persistedModelSettings.maxOutputTokens.toString()
+        thinkingBudgetText = persistedModelSettings.thinkingBudget?.toString().orEmpty()
+        systemInstructionText = persistedModelSettings.systemInstruction
+        creativity = persistedModelSettings.creativity
+        safetySettings = persistedModelSettings.safetySettings
+        modelSettingsErrorText = null
+    }
+
+    fun requestCloseSettings() {
+        if (hasUnsavedModelChanges) {
+            showDiscardModelChangesDialog = true
+        } else {
+            stopSettingsTtsPreview()
+            showSettings = false
+        }
+    }
+
+    LaunchedEffect(showSettings) {
+        if (!showSettings) {
+            stopSettingsTtsPreview()
+            ttsPreviewError = null
+            showDiscardModelChangesDialog = false
+        }
+    }
+
     val currentModelSettings = maxOutputTokensText.toIntOrNull()?.let { outputLimit ->
         runCatching {
             ModelCapabilityRegistry.validate(
@@ -2885,7 +3052,7 @@ fun MyAiApp(
             BackHandler(enabled = true) {
                 when {
                     drawerState.isOpen -> scope.launch { drawerState.close() }
-                    showSettings -> showSettings = false
+                    showSettings -> requestCloseSettings()
                     else -> context.findActivity()?.moveTaskToBack(true)
                 }
             }
@@ -2973,33 +3140,8 @@ fun MyAiApp(
                         onCreativityChange = { creativity = it },
                         safetySettings = safetySettings,
                         onSafetySettingsChange = { safetySettings = it },
-                        onSaveModelSettings = { settings ->
-                            modelSettingsErrorText = null
-                            scope.launch {
-                                try {
-                                    val preservedSettings = settings.copy(
-                                        topP = persistedModelSettings.topP ?: settings.topP,
-                                        topK = persistedModelSettings.topK ?: settings.topK,
-                                        stopSequences = persistedModelSettings.stopSequences,
-                                        seed = persistedModelSettings.seed,
-                                        presencePenalty = persistedModelSettings.presencePenalty,
-                                        frequencyPenalty = persistedModelSettings.frequencyPenalty,
-                                        thinkingBudget = persistedModelSettings.thinkingBudget,
-                                        includeThoughts = persistedModelSettings.includeThoughts
-                                    )
-                                    val validated = ModelCapabilityRegistry.validate(selectedModelId, preservedSettings)
-                                    localData.saveModelSettings(
-                                        selectedModelId,
-                                        ModelSettingsCodec.encode(validated)
-                                    )
-                                    modelSettingsErrorText = null
-                                    Toast.makeText(context, "Model settings saved.", Toast.LENGTH_SHORT).show()
-                                } catch (error: Exception) {
-                                    modelSettingsErrorText = error.message?.takeIf { it.isNotBlank() }
-                                        ?: "Unable to save model settings"
-                                }
-                            }
-                        },
+                        hasUnsavedModelChanges = hasUnsavedModelChanges,
+                        onSaveModelSettings = { saveModelSettingsDraft(it) },
                         onResetModelSettings = {
                             modelSettingsErrorText = null
                             scope.launch {
@@ -3027,7 +3169,7 @@ fun MyAiApp(
                                 }
                             }
                         },
-                        onBack = { showSettings = false },
+                        onBack = { requestCloseSettings() },
                         isBusy = isSending || isPreparingSend || isTranscribing || isAnalyzingAudio ||
                             liveSession != null || liveVoiceSession != null || isLiveConnecting || isLiveVoiceConnecting,
                         memories = memories,
@@ -3056,9 +3198,17 @@ fun MyAiApp(
                         ttsVoice = ttsVoice,
                         onTtsVoiceChange = { chosen ->
                             val resolved = GeminiTtsClient.resolveVoice(chosen)
+                            stopSettingsTtsPreview()
+                            ttsPreviewError = null
                             ttsVoice = resolved
                             conversationPreferences.edit().putString("tts_voice", resolved).apply()
                         },
+                        initialTab = settingsInitialTab,
+                        isTtsPreviewLoading = isTtsPreviewLoading,
+                        isTtsPreviewPlaying = isTtsPreviewPlaying,
+                        canPreviewTtsVoice = selectedAccountId != null && !isSending && !isSwarmRunning && !isTranscribing && !isAnalyzingAudio && liveVoiceSession == null && !isLiveVoiceConnecting && liveSession == null && !isLiveConnecting,
+                        onToggleTtsVoicePreview = { toggleSettingsTtsPreview() },
+                        ttsPreviewError = ttsPreviewError,
                         privacyNoticesSuppressed = privacyNoticePreference.suppressNotices,
                         onRestorePrivacyNotices = {
                             privacyNoticePreference = privacyNoticePreference.restore()
@@ -3066,6 +3216,47 @@ fun MyAiApp(
                             Toast.makeText(context, "Privacy notices restored.", Toast.LENGTH_SHORT).show()
                         }
                     )
+                    if (showDiscardModelChangesDialog) {
+                        ZunoAlertDialog(
+                            onDismissRequest = { showDiscardModelChangesDialog = false },
+                            title = "Discard unsaved model changes?",
+                            icon = Icons.Rounded.EditNote,
+                            isDestructive = true,
+                            text = {
+                                Text("You have unsaved changes for ${selectedCapability.displayName}. Save them before leaving or discard them?")
+                            },
+                            dismissButton = {
+                                ZunoDialogCancelButton(text = "Cancel", onClick = { showDiscardModelChangesDialog = false })
+                            },
+                            confirmButton = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        onClick = {
+                                            discardUnsavedModelChanges()
+                                            showDiscardModelChangesDialog = false
+                                            stopSettingsTtsPreview()
+                                            showSettings = false
+                                        },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF87171))
+                                    ) { Text("Discard") }
+                                    ZunoDialogPrimaryButton(
+                                        text = "Save",
+                                        enabled = isModelSettingsDraftValid(selectedCapability, thinkingLevel, maxOutputTokensText, thinkingBudgetText),
+                                        onClick = {
+                                            val built = buildModelGenerationSettingsFromDraft(
+                                                selectedCapability, thinkingLevel, maxOutputTokensText, thinkingBudgetText,
+                                                systemInstructionText, creativity, safetySettings
+                                            )
+                                            if (built != null) {
+                                                showDiscardModelChangesDialog = false
+                                                saveModelSettingsDraft(built, closeSettingsOnSuccess = true)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
                 }
  else {
                     Column(
@@ -3987,7 +4178,11 @@ fun MyAiApp(
                 customAgentSafetySettings = emptyList<ModelSafetySetting>()
                 scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.resetToDefaults() } }
             },
-            onOpenApiPoolSettings = { showAgentSettingsSheet = false; showSettings = true },
+            onOpenApiPoolSettings = {
+                settingsInitialTab = SettingsTab.API_QUOTA
+                showAgentSettingsSheet = false
+                showSettings = true
+            },
             onDismiss = { showAgentSettingsSheet = false }
         )
     }
