@@ -38,6 +38,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -168,6 +169,7 @@ import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmReserveMode
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
 import com.ahmedbadr.myai.swarm.SwarmSettingsSheet
+import com.ahmedbadr.myai.swarm.SwarmForegroundService
 import com.ahmedbadr.myai.swarm.SwarmLiveRadarCard
 import com.ahmedbadr.myai.swarm.SwarmPartialFindingsBanner
 import com.ahmedbadr.myai.swarm.SwarmTraceViewerSheet
@@ -207,6 +209,7 @@ fun MyAiApp(
     onConsumeIncomingShare: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val clipboardManager = LocalClipboardManager.current
     val database = remember(context) { MyAiDatabase.getInstance(context) }
     val localData = remember(database) { LocalDataRepository(database) }
@@ -302,8 +305,8 @@ fun MyAiApp(
     var markdownExportLoading by remember { mutableStateOf(false) }
     var swarmReadyKeysCount by remember { mutableStateOf(0) }
     val currentView = LocalView.current
-    DisposableEffect(currentView, isSwarmRunning) {
-        currentView.keepScreenOn = isSwarmRunning
+    DisposableEffect(currentView, isSwarmRunning, swarmConfig.backgroundRunServiceEnabled) {
+        currentView.keepScreenOn = isSwarmRunning && !swarmConfig.backgroundRunServiceEnabled
         onDispose { currentView.keepScreenOn = false }
     }
 
@@ -771,6 +774,26 @@ fun MyAiApp(
         }
     }
     val scope = rememberCoroutineScope()
+    val updateSwarmConfig: (SwarmConfig) -> Unit = { updated ->
+        swarmConfig = updated
+        scope.launch(Dispatchers.IO) { runCatching { swarmPreferencesStore.saveConfig(updated) } }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            updateSwarmConfig(swarmConfig.copy(backgroundRunServiceEnabled = true))
+            generationOwner.errorText.value = null
+            generationOwner.errorRecoveryAction.value = ErrorRecoveryAction.NONE
+            generationOwner.errorIsWarning.value = false
+        } else {
+            updateSwarmConfig(swarmConfig.copy(backgroundRunServiceEnabled = false))
+            generationOwner.errorText.value =
+                "Notification permission is required to show live progress and the Stop button for Background Swarm Runs."
+            generationOwner.errorRecoveryAction.value = ErrorRecoveryAction.NONE
+            generationOwner.errorIsWarning.value = true
+        }
+    }
     val agentDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
@@ -3554,7 +3577,8 @@ fun MyAiApp(
                                     onRetry = {
                                         generationOwner.retryFailedSwarmRun(
                                             accountsOverride = accounts,
-                                            preferredAccountIdOverride = selectedAccountId
+                                            preferredAccountIdOverride = selectedAccountId,
+                                            onBackgroundServiceStart = { SwarmForegroundService.startSafely(appContext) }
                                         )
                                     }
                                 )
@@ -3627,7 +3651,8 @@ fun MyAiApp(
                                             persistedUserContent = payload.persistedUserContent,
                                             customSquad = effectiveSquad,
                                             persistedUserGenerationSettingsJson =
-                                                encodeUserEscalationMetadata(payload.escalationMetadata)
+                                                encodeUserEscalationMetadata(payload.escalationMetadata),
+                                            onBackgroundServiceStart = { SwarmForegroundService.startSafely(appContext) }
                                         )
                                         autoFollowStreaming = true
                                         bottomChatItemIndex?.let { index ->
@@ -3924,7 +3949,8 @@ fun MyAiApp(
                                         if (swarmReadyKeysCount > 0) {
                                             generationOwner.retryFailedSwarmRun(
                                                 accountsOverride = accounts,
-                                                preferredAccountIdOverride = selectedAccountId
+                                                preferredAccountIdOverride = selectedAccountId,
+                                                onBackgroundServiceStart = { SwarmForegroundService.startSafely(appContext) }
                                             )
                                         }
                                     } else {
@@ -4346,7 +4372,8 @@ fun MyAiApp(
                                             persistedUserContent = persistedUser,
                                             customSquad = if (!isMapReduceLaunch && swarmConfig.recipe == SwarmRecipe.CUSTOM_SQUAD) activeCustomSquad else null,
                                             attachedDocuments = docsSnapshot,
-                                            onConversationCreated = { newId -> selectedConversationId = newId }
+                                            onConversationCreated = { newId -> selectedConversationId = newId },
+                                            onBackgroundServiceStart = { SwarmForegroundService.startSafely(appContext) }
                                         )
                                     } else if (canLaunchSwarmNow && swarmReadyKeysCount <= 0 &&
                                         (draft.isNotBlank() || agentAttachedDocuments.isNotEmpty())
@@ -4528,7 +4555,19 @@ fun MyAiApp(
                 showAgentSettingsSheet = false
                 showSettings = true
             },
-            onDismiss = { showAgentSettingsSheet = false }
+            onDismiss = { showAgentSettingsSheet = false },
+            onToggleBackgroundRunService = { enabled ->
+                if (!enabled) {
+                    updateSwarmConfig(swarmConfig.copy(backgroundRunServiceEnabled = false))
+                    if (!isSwarmRunning) SwarmForegroundService.stopSafely(appContext)
+                } else if (SwarmForegroundService.canPostNotifications(appContext)) {
+                    updateSwarmConfig(swarmConfig.copy(backgroundRunServiceEnabled = true))
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    updateSwarmConfig(swarmConfig.copy(backgroundRunServiceEnabled = true))
+                }
+            }
         )
     }
     if (!showSettings) inspectedSwarmTrace?.let { trace ->
