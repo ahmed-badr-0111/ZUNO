@@ -379,14 +379,13 @@ internal class ZunoSwarmEngine(
     private suspend fun runHedgedWorkerLane(
         request: SwarmRunRequest,
         laneId: String,
-        role: SwarmAgentRole,
         model: SwarmModelDescriptor,
         prompt: String,
         lane: SwarmLaneTrace,
         started: Long,
         settings: ModelGenerationSettings,
         effectiveFlags: ChatFeatureFlags,
-        responseMimeType: String
+        responseMimeType: String?
     ): SwarmWorkerResult {
         val winning = coroutineScope {
             val winner = CompletableDeferred<HedgeAttemptOutcome>()
@@ -607,15 +606,16 @@ internal class ZunoSwarmEngine(
                         val excluded = synchronized(excludedForHedge) {
                             excludedForHedge.toSet()
                         } + listOfNotNull(activePrimaryAccountId.get())
-                        hedgeLease = acquireHedgeLease(request, model.id, laneId, excluded)
+                        val acquiredHedgeLease = acquireHedgeLease(request, model.id, laneId, excluded)
                             ?: return@launch
+                        hedgeLease = acquiredHedgeLease
                         val apiKey = try {
-                            gateway.readApiKey(hedgeLease.account.id)
+                            gateway.readApiKey(acquiredHedgeLease.account.id)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
                             if (!isRecoverableApiKeyReadFailure(error)) throw error
-                            pool.recordCredentialError(hedgeLease.account.id)
+                            pool.recordCredentialError(acquiredHedgeLease.account.id)
                             return@launch
                         }
                         try {
@@ -629,14 +629,14 @@ internal class ZunoSwarmEngine(
                                     if (!requestAcceptedForAttempt) {
                                         requestAcceptedForAttempt = true
                                         hedgeAcceptedByServer = true
-                                        gateway.recordRequest(hedgeLease.account.id, model.id)
+                                        gateway.recordRequest(acquiredHedgeLease.account.id, model.id)
                                         acceptedCalls.incrementAndGet()
                                         updateState { it.copy(totalCalls = acceptedCalls.get()) }
                                     }
                                 },
                                 onTokenUsage = { tokens ->
                                     if (tokens > 0) {
-                                        gateway.recordTokenUsage(hedgeLease.account.id, model.id, tokens)
+                                        gateway.recordTokenUsage(acquiredHedgeLease.account.id, model.id, tokens)
                                         totalTokens.addAndGet(tokens)
                                         updateState { it.copy(totalTokens = totalTokens.get()) }
                                     }
@@ -644,7 +644,7 @@ internal class ZunoSwarmEngine(
                                 featureFlags = effectiveFlags,
                                 responseMimeType = responseMimeType
                             )
-                            pool.recordSuccess(hedgeLease.account.id, model.id)
+                            pool.recordSuccess(acquiredHedgeLease.account.id, model.id)
                             if (!result.blockedBySafety && result.text.isNotBlank()) {
                                 val sources = result.grounding?.sources.orEmpty().map { source ->
                                     SwarmGroundingSource(
@@ -656,7 +656,7 @@ internal class ZunoSwarmEngine(
                                 winner.complete(
                                     HedgeAttemptOutcome(
                                         SwarmWorkerResult(laneId, result.text, sources),
-                                        formatLaneAccountLabel(hedgeLease.account),
+                                        formatLaneAccountLabel(acquiredHedgeLease.account),
                                         result.totalTokens ?: 0,
                                         null,
                                         isHedge = true
@@ -673,7 +673,7 @@ internal class ZunoSwarmEngine(
                                 )
                             ) {
                                 pool.recordFailure(
-                                    hedgeLease.account.id, model.id, status, failure.retryAfterSeconds,
+                                    acquiredHedgeLease.account.id, model.id, status, failure.retryAfterSeconds,
                                     isInvalidApiKey = isInvalidApiKeyError(status, failure.errorReason, failure.errorService),
                                     isDailyQuotaExceeded = failure.isDailyQuotaExceeded
                                 )
@@ -778,14 +778,13 @@ internal class ZunoSwarmEngine(
                 return runHedgedWorkerLane(
                     request = request,
                     laneId = laneId,
-                    role = role,
                     model = model,
                     prompt = prompt,
                     lane = lane,
                     started = started,
                     settings = settings,
                     effectiveFlags = effectiveFlags,
-                    responseMimeType = responseMimeType.orEmpty()
+                    responseMimeType = responseMimeType
                 )
             }
             val excludedAccountIds = mutableSetOf<String>()
