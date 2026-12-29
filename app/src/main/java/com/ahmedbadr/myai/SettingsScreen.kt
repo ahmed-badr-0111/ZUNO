@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
@@ -37,7 +38,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Autorenew
@@ -597,12 +597,11 @@ internal fun SettingsScreen(
             hasUnsavedChanges = hasUnsavedModelChanges
         )
     }
-                    }
                     SettingsTab.APP_MEMORY -> Column(Modifier.fillMaxSize().verticalScroll(appTabScroll).padding(top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ZunoSettingsCard {
             ZunoSectionHeader(
-                icon = Icons.Rounded.Tune,
+                icon = Icons.Rounded.Forum,
                 title = "Chat Display",
                 subtitle = "Control how long messages appear in chat."
             )
