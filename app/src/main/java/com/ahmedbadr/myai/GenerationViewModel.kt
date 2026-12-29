@@ -23,6 +23,9 @@ import com.ahmedbadr.myai.swarm.CustomSquad
 import com.ahmedbadr.myai.swarm.DefaultSwarmRuntimeGateway
 import com.ahmedbadr.myai.swarm.SwarmBlackBoxStore
 import com.ahmedbadr.myai.swarm.SwarmConfig
+import com.ahmedbadr.myai.swarm.SwarmExtractedDocument
+import com.ahmedbadr.myai.swarm.MAP_REDUCE_DEFAULT_QUERY
+import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
 import com.ahmedbadr.myai.swarm.SwarmExecutionState
 import com.ahmedbadr.myai.swarm.SwarmPlanCancelledException
@@ -510,12 +513,15 @@ internal class GenerationViewModel(
         onConversationCreated: ((String) -> Unit)? = null,
         persistedUserContent: String = query,
         customSquad: CustomSquad? = null,
-        persistedUserGenerationSettingsJson: String? = null
+        persistedUserGenerationSettingsJson: String? = null,
+        attachedDocuments: List<SwarmExtractedDocument> = emptyList<SwarmExtractedDocument>()
     ) {
         cancelAutoCompaction()
-        val trimmed = query.trim()
-        val displayUserText = persistedUserContent.trim().ifBlank { trimmed }
-        if (trimmed.isBlank()) return
+        val effectiveQuery = query.trim().ifBlank {
+            if (config.recipe == SwarmRecipe.MAP_REDUCE && attachedDocuments.isNotEmpty()) MAP_REDUCE_DEFAULT_QUERY else ""
+        }
+        val displayUserText = persistedUserContent.trim().ifBlank { effectiveQuery }
+        if (effectiveQuery.isBlank()) return
         if (apiPool == null) {
             errorText.value = "Smart API Pool is unavailable."
             return
@@ -563,7 +569,7 @@ internal class GenerationViewModel(
                 val request = com.ahmedbadr.myai.swarm.SwarmRunRequest(
                     runId = runId,
                     conversationId = resolvedConversationId,
-                    query = trimmed,
+                    query = effectiveQuery,
                     config = config,
                     accounts = accounts,
                     preferredAccountId = preferredAccountId,
@@ -572,7 +578,8 @@ internal class GenerationViewModel(
                     chatSystemInstruction = chatSystemInstruction,
                     chatSafetySettings = chatSafetySettings,
                     customAgentSafetySettings = customAgentSafetySettings,
-                    customSquad = customSquad
+                    customSquad = customSquad,
+                    attachedDocuments = attachedDocuments
                 )
                 val stateCollector = launch {
                     engine.state.collect { latest ->
