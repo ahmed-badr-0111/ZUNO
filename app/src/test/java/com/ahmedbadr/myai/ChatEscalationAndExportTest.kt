@@ -522,7 +522,8 @@ class ChatEscalationAndExportTest {
         )
         assertNotNull(squadPayload)
         assertEquals("Review this", squadPayload!!.targetQuestionPreview)
-        assertFalse(squadPayload.persistedUserContent.contains("Squad (Android Code Review) — Review this"))
+        assertEquals("Squad (Android Code Review) — Review this", squadPayload.persistedUserContent)
+        assertFalse(squadPayload.persistedUserContent.contains("Squad (Android Code Review) — Squad (Android Code Review)"))
 
         val normalQuestion = "اشرح Kotlin coroutines باختصار — please include an example"
         assertEquals(normalQuestion, stripLegacyEscalationPrefixes(normalQuestion))
