@@ -86,6 +86,7 @@ internal fun EscalateToAgentSheet(
         SwarmRecipe.DEEP_RESEARCH -> "Launch Deep Analysis"
         SwarmRecipe.BEST_OF_N -> "Launch Best-of-N"
         SwarmRecipe.CUSTOM_SQUAD -> activeSquad?.let { "Launch ${it.name}" } ?: "Launch Custom Squad"
+        SwarmRecipe.MAP_REDUCE -> "Launch Map-Reduce"
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -225,6 +226,8 @@ internal fun EscalateToAgentSheet(
                         SwarmRecipe.CUSTOM_SQUAD ->
                             activeSquad?.description?.ifBlank { null }
                                 ?: "Run your custom multi-agent squad on this reply."
+                        SwarmRecipe.MAP_REDUCE ->
+                            "Split large documents into parallel Map chunks and Tree Reduce synthesis."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
