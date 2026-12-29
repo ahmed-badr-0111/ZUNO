@@ -836,7 +836,17 @@ internal fun ChatComposer(
     showWelcome: Boolean = false,
     hasStagedAttachments: Boolean = false,
     onJumpToBottom: () -> Unit = {},
-    hasSelectedAudio: Boolean = false
+    hasSelectedAudio: Boolean = false,
+    contextMeterBreakdown: ContextMeterBreakdown? = null,
+    autoCompactEnabled: Boolean = true,
+    isAutoCompacting: Boolean = false,
+    autoCompactionStatusMessage: String? = null,
+    poolPulseText: String? = null,
+    hasActiveCheckpoint: Boolean = false,
+    canCompactContextNow: Boolean = false,
+    onCompactContextNow: () -> Unit = {},
+    onOpenContextCheckpoint: () -> Unit = {},
+    onDismissAutoCompactionStatus: () -> Unit = {}
 ) {
     val inAgentWorld = swarmUiState?.world == WorkspaceWorld.AGENT
     if (swarmUiState != null) {
@@ -1082,6 +1092,22 @@ internal fun ChatComposer(
     )
     val showYouTubeChip = supportsYouTubeUrl && detectedYouTubeCount > 0
     val showWebUrlSuggestionChip = supportsUrlContext && !urlContextEnabled && detectedWebUrlCount > 0
+    if (!showWelcome && contextMeterBreakdown != null) {
+        ChatContextMeterCard(
+            breakdown = contextMeterBreakdown,
+            autoCompactEnabled = autoCompactEnabled,
+            isAutoCompacting = isAutoCompacting,
+            poolPulseText = poolPulseText,
+            statusMessage = autoCompactionStatusMessage,
+            hasActiveCheckpoint = hasActiveCheckpoint,
+            canCompactNow = canCompactContextNow,
+            onCompactNow = onCompactContextNow,
+            onOpenCheckpoint = onOpenContextCheckpoint,
+            showManualBranchAction = showCompactAction && canCompact,
+            onOpenManualBranch = onCompact,
+            onDismissStatusMessage = onDismissAutoCompactionStatus
+        )
+    }
     if (isEditing) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -1107,7 +1133,7 @@ internal fun ChatComposer(
     if (showSharedPresets) {
         SharedContentPresetStrip(onApplyPreset = onApplySharedPreset, onDismiss = onDismissSharedPresets)
     }
-    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || tokenState != null || showYouTubeChip || showWebUrlSuggestionChip || showCompactAction) {
+    if ((supportsGoogleSearch && googleSearchEnabled) || (supportsUrlContext && urlContextEnabled) || (tokenState != null && contextMeterBreakdown == null) || showYouTubeChip || showWebUrlSuggestionChip || (showCompactAction && contextMeterBreakdown == null)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
@@ -1162,10 +1188,12 @@ internal fun ChatComposer(
                     onEnableUrlContext = onToggleUrlContext
                 )
             }
-            tokenState?.let { state ->
-                TokenBudgetPill(state = state, canVerify = canVerifyTokens, onVerify = onVerifyTokens)
+            if (contextMeterBreakdown == null) {
+                tokenState?.let { state ->
+                    TokenBudgetPill(state = state, canVerify = canVerifyTokens, onVerify = onVerifyTokens)
+                }
+                if (showCompactAction) CompactContextPill(enabled = canCompact, onClick = onCompact)
             }
-            if (showCompactAction) CompactContextPill(enabled = canCompact, onClick = onCompact)
         }
     }
     Surface(
