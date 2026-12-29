@@ -193,6 +193,52 @@ class SmartApiPool internal constructor(
         AcquiredApiKeyLease(lease, account, selection.usedReserveTier)
     }
 
+    internal fun acquireHedgeSpareLease(
+        accounts: List<ApiAccountEntity>,
+        modelId: String,
+        agentId: String,
+        runId: String,
+        preferredAccountId: String? = null,
+        usageByAccountId: Map<String, ModelUsageSnapshot> = emptyMap(),
+        excludedAccountIds: Set<String> = emptySet(),
+        reserveFraction: Double = 0.15,
+        leaseTtlMillis: Long = DEFAULT_LEASE_TTL_MILLIS,
+        dailyLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerDay,
+        rpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.requestsPerMinute,
+        tpmLimit: Int? = ModelCapabilityRegistry.find(modelId)?.tokensPerMinute,
+        minPrimarySpareAfterAcquire: Int = 0
+    ): AcquiredApiKeyLease? = synchronized(SharedPreferencesMutationLocks.smartApiPool) {
+        val now = clock()
+        pruneExpiredLeasesLocked(now)
+        val scoped = scopeAccountsLocked(accounts, preferredAccountId)
+        val metrics = buildMetricsLocked(
+            scoped, modelId, excludedAccountIds, usageByAccountId,
+            dailyLimit, rpmLimit, tpmLimit, now
+        )
+        val selection = selectFairShareAccount(
+            metrics, reservePolicy = PoolReservePolicy.STRICT, reserveFraction = reserveFraction
+        )
+        if (
+            selection.selectedAccountId == null ||
+            selection.usedReserveTier ||
+            selection.eligiblePrimaryCount < 1 + minPrimarySpareAfterAcquire.coerceAtLeast(0)
+        ) return@synchronized null
+        val account = scoped.firstOrNull { it.id == selection.selectedAccountId }
+            ?: return@synchronized null
+        val lease = ApiKeyLease(
+            leaseId = UUID.randomUUID().toString(),
+            accountId = account.id,
+            modelId = modelId,
+            agentId = agentId,
+            runId = runId,
+            acquiredAt = now,
+            expiresAt = now + leaseTtlMillis.coerceAtLeast(1_000L)
+        )
+        activeLeases[lease.leaseId] = lease
+        lastLeasedAtByAccountModel[leaseHistoryKey(account.id, modelId)] = nextLruStampLocked(now)
+        AcquiredApiKeyLease(lease, account, usedReserveTier = false)
+    }
+
     internal fun releaseLease(leaseId: String): Boolean =
         synchronized(SharedPreferencesMutationLocks.smartApiPool) {
             pruneExpiredLeasesLocked(clock())
