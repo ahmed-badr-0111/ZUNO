@@ -761,7 +761,7 @@ fun MyAiApp(
         ttsPreviewError = null
         val resolvedVoice = GeminiTtsClient.resolveVoice(ttsVoice)
         val opId = ttsPreviewGuard.begin()
-        fun playPreview(wav: ByteArray) {
+        suspend fun playPreview(wav: ByteArray) {
             ttsPlayer.play(
                 wavBytes = wav.copyOf(),
                 onStarted = {
@@ -787,7 +787,19 @@ fun MyAiApp(
         }
         val cachedAudio = ttsPreviewCache[resolvedVoice]
         if (cachedAudio != null) {
-            playPreview(cachedAudio)
+            ttsPreviewJob = scope.launch {
+                try {
+                    playPreview(cachedAudio)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (ttsPreviewGuard.isCurrent(opId)) {
+                        isTtsPreviewLoading = false
+                        isTtsPreviewPlaying = false
+                        ttsPreviewError = e.message?.takeIf { it.isNotBlank() } ?: "Audio playback failed."
+                    }
+                }
+            }
             return
         }
         isTtsPreviewLoading = true
