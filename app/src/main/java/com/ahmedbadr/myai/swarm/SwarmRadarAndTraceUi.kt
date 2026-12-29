@@ -90,7 +90,8 @@ internal fun SwarmLiveRadarCard(
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    "${state.totalCalls} calls · ${state.totalTokens} tokens · ${state.plannedConcurrency}x parallel",
+                    "${state.totalCalls} calls · ${state.totalTokens} tokens · ${state.plannedConcurrency}x parallel" +
+                        (if (state.hedgedWinCount > 0) " · ${state.hedgedWinCount} hedged" else ""),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -174,6 +175,8 @@ internal fun SwarmLiveRadarCard(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            if (lane.hedgedWin) HedgedLaneBadge()
+                            if (lane.hedgedWin) HedgedLaneBadge()
                             RadarBadge(laneStatusLabel(lane.status), false, tint = laneStatusColor(lane.status))
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -302,7 +305,8 @@ internal fun SwarmTraceViewerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "${trace.totalCalls} calls · ${trace.totalTokens} tokens · $elapsedSeconds",
+                "${trace.totalCalls} calls · ${trace.totalTokens} tokens · $elapsedSeconds" +
+                    (if (trace.hedgedWinCount > 0) " · ${trace.hedgedWinCount} hedged" else ""),
                 style = MaterialTheme.typography.labelMedium
             )
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -371,6 +375,22 @@ internal fun SwarmTraceViewerSheet(
             }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+@Composable
+internal fun HedgedLaneBadge() {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(999.dp)
+    ) {
+        Text(
+            "Hedged",
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.tertiary,
+            maxLines = 1
+        )
     }
 }
 
