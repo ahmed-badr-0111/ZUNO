@@ -705,7 +705,7 @@ internal class ZunoSwarmEngine(
         val duration = clock() - started
         if (winning.result.status == SwarmLaneStatus.COMPLETED) {
             recordCompletedWorkerDuration(duration)
-            appendGrounding(winning.result.sources)
+            appendGrounding(winning.result.grounding)
             if (winning.isHedge) {
                 val wins = hedgedWins.incrementAndGet()
                 updateState { it.copy(hedgedWinCount = wins) }
@@ -717,7 +717,7 @@ internal class ZunoSwarmEngine(
                     outputText = winning.result.text,
                     durationMillis = duration,
                     totalTokens = winning.totalTokens,
-                    sourcesCount = winning.result.sources.size,
+                    sourcesCount = winning.result.grounding.size,
                     hedgedWin = winning.isHedge
                 )
             )
