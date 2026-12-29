@@ -951,8 +951,10 @@ internal fun ChatComposer(
                     Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.align(Alignment.CenterEnd).width(16.dp).fillMaxHeight()
-                .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+            Box(modifier = Modifier.matchParentSize()) {
+                Box(modifier = Modifier.align(Alignment.CenterEnd).width(16.dp).fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))))
+            }
         }
         Surface(
             modifier = Modifier.fillMaxWidth(),
