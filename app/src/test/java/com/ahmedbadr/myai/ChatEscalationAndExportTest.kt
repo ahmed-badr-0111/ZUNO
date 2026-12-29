@@ -29,7 +29,8 @@ class ChatEscalationAndExportTest {
         content: String,
         createdAt: Long = 1_700_000_000_000L,
         modelId: String? = null,
-        status: String = "complete"
+        status: String = "complete",
+        generationSettingsJson: String? = null
     ) = MessageEntity(
         id = id,
         conversationId = "conversation-1",
@@ -37,7 +38,8 @@ class ChatEscalationAndExportTest {
         content = content,
         createdAt = createdAt,
         modelId = modelId,
-        status = status
+        status = status,
+        generationSettingsJson = generationSettingsJson
     )
 
     private fun conversation(title: String = "ZUNO session") = ConversationEntity(
@@ -419,6 +421,162 @@ class ChatEscalationAndExportTest {
         assertTrue(markdown.contains("#### SPECIALIST — Compose Reviewer"))
         assertTrue(markdown.contains("Reviewed the Compose state flow."))
         assertTrue(markdown.endsWith("</details>"))
+    }
+
+    @Test
+    fun userEscalationMetadataRoundTripsAndPreservesOtherJsonKeys() {
+        val warRoom = UserEscalationMetadata(
+            recipe = SwarmRecipe.WAR_ROOM,
+            targetMessageId = "assistant-war-room",
+            includesTargetReply = true,
+            priorMessagesCount = 0,
+            originalQuestion = "Explain Kotlin coroutines"
+        )
+        val encodedWarRoom = encodeUserEscalationMetadata(warRoom, """{"customFlag":true}""")
+        assertTrue(encodedWarRoom.contains("\"customFlag\":true"))
+        assertEquals(warRoom, decodeUserEscalationMetadata(encodedWarRoom))
+
+        val customSquad = UserEscalationMetadata(
+            recipe = SwarmRecipe.CUSTOM_SQUAD,
+            customSquadName = "Android Code Review",
+            targetMessageId = "assistant-squad",
+            includesTargetReply = true,
+            priorMessagesCount = 2,
+            originalQuestion = "Review this"
+        )
+        val encodedCustomSquad = encodeUserEscalationMetadata(customSquad, encodedWarRoom)
+        assertTrue(encodedCustomSquad.contains("\"customFlag\":true"))
+        assertEquals(customSquad, decodeUserEscalationMetadata(encodedCustomSquad))
+
+        assertNull(decodeUserEscalationMetadata(null))
+        assertNull(decodeUserEscalationMetadata(""))
+        assertNull(decodeUserEscalationMetadata("   "))
+        assertNull(decodeUserEscalationMetadata("{malformed"))
+        assertNull(decodeUserEscalationMetadata("""{"unrelated":true}"""))
+    }
+
+    @Test
+    fun nestedEscalationExtractsCleanOriginalQuestionFromMetadata() {
+        val metadata = UserEscalationMetadata(
+            recipe = SwarmRecipe.WAR_ROOM,
+            targetMessageId = "older-assistant",
+            originalQuestion = "Explain Kotlin coroutines"
+        )
+        val priorEscalationUser = message(
+            id = "prior-escalation",
+            role = "user",
+            content = "Verify in War Room — Explain Kotlin coroutines",
+            generationSettingsJson = encodeUserEscalationMetadata(metadata)
+        )
+        val payload = buildEscalationPayload(
+            messages = listOf(
+                message("older-assistant", "assistant", "Initial explanation"),
+                priorEscalationUser,
+                message("assistant-target", "assistant", "A follow-up reply")
+            ),
+            targetMessageId = "assistant-target",
+            recipe = SwarmRecipe.DEEP_RESEARCH
+        )
+
+        assertNotNull(payload)
+        assertEquals("Explain Kotlin coroutines", payload!!.targetQuestionPreview)
+        assertEquals("Deep Analysis escalation — Explain Kotlin coroutines", payload.persistedUserContent)
+        assertTrue(payload.engineQuery.contains("ORIGINAL QUESTION:\nExplain Kotlin coroutines"))
+        assertFalse(payload.targetQuestionPreview.contains("Verify in War Room"))
+        assertFalse(payload.persistedUserContent.contains("Verify in War Room"))
+        assertFalse(payload.engineQuery.contains("Verify in War Room —"))
+    }
+
+    @Test
+    fun legacyNestedEscalationStripsPrefixesWithoutPatternMatching() {
+        val legacyWarRoom = "Verify in War Room — Deep Analysis escalation: How does Room migrate?"
+        assertEquals("How does Room migrate?", stripLegacyEscalationPrefixes(legacyWarRoom))
+        val warRoomPayload = buildEscalationPayload(
+            messages = listOf(
+                message("legacy-user", "user", legacyWarRoom, generationSettingsJson = null),
+                message("assistant-target", "assistant", "Legacy reply")
+            ),
+            targetMessageId = "assistant-target",
+            recipe = SwarmRecipe.WAR_ROOM
+        )
+        assertNotNull(warRoomPayload)
+        assertEquals("How does Room migrate?", warRoomPayload!!.targetQuestionPreview)
+        assertFalse(warRoomPayload.persistedUserContent.contains("Deep Analysis escalation"))
+        assertFalse(warRoomPayload.engineQuery.contains("Deep Analysis escalation"))
+
+        val legacySquad = "Squad (Android Code Review) — Review this"
+        assertEquals("Review this", stripLegacyEscalationPrefixes(legacySquad))
+        val squadPayload = buildEscalationPayload(
+            messages = listOf(
+                message("legacy-squad-user", "user", legacySquad, generationSettingsJson = null),
+                message("squad-assistant-target", "assistant", "Legacy squad reply")
+            ),
+            targetMessageId = "squad-assistant-target",
+            recipe = SwarmRecipe.CUSTOM_SQUAD,
+            customSquad = CustomSquad(
+                id = "android-review",
+                name = "Android Code Review",
+                pattern = CustomSquadPattern.PARALLEL_SPECIALISTS,
+                members = listOf(CustomSquadMember("ui", "UI Reviewer", "Review UI"))
+            )
+        )
+        assertNotNull(squadPayload)
+        assertEquals("Review this", squadPayload!!.targetQuestionPreview)
+        assertFalse(squadPayload.persistedUserContent.contains("Squad (Android Code Review) — Review this"))
+
+        val normalQuestion = "اشرح Kotlin coroutines باختصار — please include an example"
+        assertEquals(normalQuestion, stripLegacyEscalationPrefixes(normalQuestion))
+        assertEquals(
+            normalQuestion,
+            extractCleanOriginalQuestion(
+                message("normal-user", "user", normalQuestion, generationSettingsJson = null)
+            )
+        )
+    }
+
+    @Test
+    fun escalationWithoutPrecedingUserMessageLeavesQuestionEmpty() {
+        val payload = buildEscalationPayload(
+            messages = listOf(message("assistant-first", "assistant", "A first reply")),
+            targetMessageId = "assistant-first",
+            recipe = SwarmRecipe.WAR_ROOM
+        )
+
+        assertNotNull(payload)
+        assertEquals("", payload!!.targetQuestionPreview)
+        assertEquals("", payload.escalationMetadata.originalQuestion)
+    }
+
+    @Test
+    fun escalationBadgeFormatsSingularPluralZeroPriorAndCustomSquad() {
+        assertEquals(
+            "↪ Escalated to War Room · Includes target reply",
+            formatEscalationBadgeText(
+                UserEscalationMetadata(SwarmRecipe.WAR_ROOM, priorMessagesCount = 0)
+            )
+        )
+        assertEquals(
+            "↪ Escalated to Deep Analysis · Includes target reply + 1 prior message",
+            formatEscalationBadgeText(
+                UserEscalationMetadata(SwarmRecipe.DEEP_RESEARCH, priorMessagesCount = 1)
+            )
+        )
+        assertEquals(
+            "↪ Escalated to Best-of-N · Includes target reply + 3 prior messages",
+            formatEscalationBadgeText(
+                UserEscalationMetadata(SwarmRecipe.BEST_OF_N, priorMessagesCount = 3)
+            )
+        )
+        assertEquals(
+            "↪ Escalated to Squad · Android Code Review · Includes target reply + 2 prior messages",
+            formatEscalationBadgeText(
+                UserEscalationMetadata(
+                    SwarmRecipe.CUSTOM_SQUAD,
+                    customSquadName = "Android Code Review",
+                    priorMessagesCount = 2
+                )
+            )
+        )
     }
 
 }
