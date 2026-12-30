@@ -28,6 +28,7 @@ import com.ahmedbadr.myai.swarm.MAP_REDUCE_DEFAULT_QUERY
 import com.ahmedbadr.myai.swarm.SwarmRecipe
 import com.ahmedbadr.myai.swarm.SwarmExecutionPhase
 import com.ahmedbadr.myai.swarm.SwarmExecutionState
+import com.ahmedbadr.myai.swarm.SwarmBackgroundRunBridge
 import com.ahmedbadr.myai.swarm.SwarmPlanCancelledException
 import com.ahmedbadr.myai.swarm.SwarmSubTask
 import com.ahmedbadr.myai.swarm.SwarmRunTrace
@@ -539,7 +540,8 @@ internal class GenerationViewModel(
         customSquad: CustomSquad? = null,
         persistedUserGenerationSettingsJson: String? = null,
         attachedDocuments: List<SwarmExtractedDocument> = emptyList<SwarmExtractedDocument>(),
-        existingUserMessageId: String? = null
+        existingUserMessageId: String? = null,
+        onBackgroundServiceStart: (() -> Unit)? = null
     ) {
         pendingSwarmRetry.value = null
         cancelAutoCompaction()
@@ -564,6 +566,24 @@ internal class GenerationViewModel(
             var targetConversationId: String? = conversationId
             var persistedUserMessageId: String? = existingUserMessageId
             val runId = UUID.randomUUID().toString()
+            val useBackgroundService = config.backgroundRunServiceEnabled
+            if (useBackgroundService) {
+                val initialBgState = SwarmExecutionState(
+                    runId = runId,
+                    recipe = config.recipe,
+                    preset = config.preset,
+                    phase = SwarmExecutionPhase.PLANNING,
+                    statusLabel = "Starting Swarm...",
+                    startedAtMillis = System.currentTimeMillis(),
+                    customSquadName = customSquad?.name
+                )
+                SwarmBackgroundRunBridge.onRunStarted(
+                    runId = runId,
+                    initialState = initialBgState,
+                    onStopRequested = { stopSwarmRun() }
+                )
+                onBackgroundServiceStart?.invoke()
+            }
             try {
                 if (targetConversationId == null) {
                     val created = localData.createConversation(
@@ -615,6 +635,7 @@ internal class GenerationViewModel(
                     engine.state.collect { latest ->
                         if (swarmGuard.isCurrent(token)) {
                             swarmState.value = latest
+                            if (useBackgroundService && latest.phase != SwarmExecutionPhase.IDLE) SwarmBackgroundRunBridge.onStateChanged(runId, latest)
                             if (latest.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL &&
                                 latest.pendingPlanAngles.isNotEmpty()
                             ) {
@@ -652,7 +673,13 @@ internal class GenerationViewModel(
                     runCatching { swarmBlackBoxStore?.saveTrace(promotedTrace) }
                 }
                 lastPersistedSwarmTrace.value = promotedTrace
-                swarmState.value = engine.state.value.copy(completedTrace = promotedTrace)
+                val completedState = engine.state.value.copy(
+                    phase = SwarmExecutionPhase.COMPLETED,
+                    statusLabel = "Completed",
+                    completedTrace = promotedTrace
+                )
+                swarmState.value = completedState
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(runId, completedState)
                 if (config.oneShotReturnToChat) pendingReturnToChatAfterSwarm.value = true
             } catch (_: SwarmPlanCancelledException) {
                 pendingPlanDrafts.value = emptyList()
@@ -664,6 +691,9 @@ internal class GenerationViewModel(
                         pendingPlanAngles = emptyList()
                     )
                 }
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(
+                    runId, if (swarmGuard.isCurrent(token)) swarmState.value else null
+                )
             } catch (cancelled: CancellationException) {
                 val convId = targetConversationId
                 val snap = activeSwarmEngine?.state?.value ?: swarmState.value
@@ -694,7 +724,8 @@ internal class GenerationViewModel(
                             totalTokens = snap.totalTokens,
                             lanes = snap.lanes,
                             verifiedSources = snap.verifiedSources,
-                            documentSummaryLabel = formatAgentDocumentSummaryLabel(attachedDocuments)
+                            documentSummaryLabel = formatAgentDocumentSummaryLabel(attachedDocuments),
+                        hedgedWinCount = snap.hedgedWinCount
                         )
                         val partialGrounding = snap.verifiedSources.takeIf { it.isNotEmpty() }?.let { sources ->
                             GeminiGroundingMetadata(
@@ -742,6 +773,9 @@ internal class GenerationViewModel(
                         pendingPlanAngles = emptyList()
                     )
                 }
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(
+                    runId, if (swarmGuard.isCurrent(token)) swarmState.value else null
+                )
                 throw cancelled
             } catch (error: Exception) {
                 if (swarmGuard.isCurrent(token) && targetConversationId != null && persistedUserMessageId != null) {
@@ -771,7 +805,13 @@ internal class GenerationViewModel(
                         errorMessage = explained.message
                     )
                 }
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(
+                    runId, if (swarmGuard.isCurrent(token)) swarmState.value else null
+                )
             } finally {
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(
+                    runId, if (swarmGuard.isCurrent(token)) swarmState.value else null
+                )
                 if (swarmGuard.isCurrent(token)) {
                     isSwarmRunning.value = false
                     activeSwarmEngine = null
@@ -783,7 +823,8 @@ internal class GenerationViewModel(
 
     fun retryFailedSwarmRun(
         accountsOverride: List<ApiAccountEntity>? = null,
-        preferredAccountIdOverride: String? = null
+        preferredAccountIdOverride: String? = null,
+        onBackgroundServiceStart: (() -> Unit)? = null
     ): Boolean {
         val pending = pendingSwarmRetry.value ?: return false
         if (isSwarmRunning.value || isSending.value || isPreparingSend.value) return false
@@ -800,7 +841,8 @@ internal class GenerationViewModel(
             customAgentSafetySettings = pending.customAgentSafetySettings,
             customSquad = pending.customSquad,
             attachedDocuments = pending.attachedDocuments,
-            existingUserMessageId = pending.userMessageId
+            existingUserMessageId = pending.userMessageId,
+            onBackgroundServiceStart = onBackgroundServiceStart
         )
         return true
     }
@@ -1186,6 +1228,7 @@ internal class GenerationViewModel(
     }
 
     override fun onCleared() {
+        if (SwarmBackgroundRunBridge.hasActiveRun()) SwarmBackgroundRunBridge.requestStop()
         cancelAutoCompaction()
         generationScope.cancel()
         super.onCleared()

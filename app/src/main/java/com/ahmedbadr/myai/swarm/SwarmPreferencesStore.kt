@@ -59,7 +59,9 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
                 customJudgeInstruction = json.optString("customJudgeInstruction", ""),
                 oneShotReturnToChat = json.optBoolean("oneShotReturnToChat", false),
                 requirePlanApproval = json.optBoolean("requirePlanApproval", false),
-                selectedCustomSquadId = json.optNullableString("selectedCustomSquadId")
+                selectedCustomSquadId = json.optNullableString("selectedCustomSquadId"),
+                turboHedgeEnabled = json.optBoolean("turboHedgeEnabled", false),
+                backgroundRunServiceEnabled = json.optBoolean("backgroundRunServiceEnabled", false)
             )
         }.getOrDefault(SwarmConfig())
     }
@@ -82,6 +84,8 @@ internal class SwarmPreferencesStore internal constructor(private val store: Swa
             put("oneShotReturnToChat", config.oneShotReturnToChat)
             put("requirePlanApproval", config.requirePlanApproval)
             put("selectedCustomSquadId", config.selectedCustomSquadId ?: JSONObject.NULL)
+            put("turboHedgeEnabled", config.turboHedgeEnabled)
+            put("backgroundRunServiceEnabled", config.backgroundRunServiceEnabled)
         }
         store.putString(configKey, json.toString())
     }

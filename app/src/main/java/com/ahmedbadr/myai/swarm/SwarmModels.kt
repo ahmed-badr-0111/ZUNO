@@ -62,7 +62,9 @@ internal data class SwarmConfig(
     val customJudgeInstruction: String = "",
     val oneShotReturnToChat: Boolean = false,
     val requirePlanApproval: Boolean = false,
-    val selectedCustomSquadId: String? = null
+    val selectedCustomSquadId: String? = null,
+    val turboHedgeEnabled: Boolean = false,
+    val backgroundRunServiceEnabled: Boolean = false
 )
 
 internal data class TournamentContestantProfile(
@@ -106,7 +108,8 @@ internal data class SwarmLaneTrace(
     val errorNote: String? = null,
     val durationMillis: Long = 0L,
     val totalTokens: Int = 0,
-    val sourcesCount: Int = 0
+    val sourcesCount: Int = 0,
+    val hedgedWin: Boolean = false
 )
 internal data class SwarmRunTrace(
     val runId: String,
@@ -124,5 +127,6 @@ internal data class SwarmRunTrace(
     val lanes: List<SwarmLaneTrace> = emptyList(),
     val verifiedSources: List<SwarmNumberedSource> = emptyList(),
     val customSquadName: String? = null,
-    val documentSummaryLabel: String? = null
+    val documentSummaryLabel: String? = null,
+    val hedgedWinCount: Int = 0
 )

@@ -50,7 +50,7 @@
 - Do not enable R8/resource shrinking speculatively without an agreed target and regression test plan.
 
 ## Project File Map
-The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (95 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
+The following map covers every current Kotlin source file under `app/src/main/java/com/ahmedbadr/myai/` (96 files). Keep it synchronized with the source tree whenever files are added, renamed, or deleted.
 
 ### Root (`com.ahmedbadr.myai`)
 - `AppDialogs.kt` — Privacy notices and conversation/API-account dialogs.
@@ -147,6 +147,9 @@ The following map covers every current Kotlin source file under `app/src/main/ja
 - `SwarmExecutionState.kt` — Pure JVM live radar StateFlow models, execution phases, run request/outcome contracts, and partial-findings Markdown formatter.
 - `SwarmModels.kt` — Pure JVM ZunoSwarmEngine domain contracts, configuration, routing descriptors, and secret-free trace models.
 - `SwarmPolicy.kt` — Pure JVM swarm policies for adaptive concurrency, 3-way model/thinking routing, ironclad JSON parsing, fast-exit gap analysis, source deduplication, and trace size capping.
+- V3 D2: Adaptive Turbo Hedge races eligible worker calls with first-valid-wins semantics; `SmartApiPool.acquireHedgeSpareLease` enforces STRICT Chat Reserve protection and preserves primary spare capacity. Judge calls are never hedged.
+- V3 D3: Optional, user-enabled `targetSdk 36` `dataSync` `SwarmForegroundService` supports Android 14–16, `POST_NOTIFICATIONS`, an actionable Stop notification, `onTimeout` cleanup, and battery-safe `keepScreenOn` integration through `SwarmBackgroundRunBridge`.
+- `SwarmForegroundService.kt` — Opt-in Android 14–16 `targetSdk 36` `dataSync` foreground service, notification/Stop action lifecycle, pure notification formatter, and `SwarmBackgroundRunBridge` state handoff.
 - `SwarmPreferencesStore.kt` — SharedPreferences persistence for Agent SwarmConfig and standalone custom SafetySettings without Room schema changes.
 - `SwarmPromptBuilder.kt` — Pure JVM clean-room prompt builders for Deep Research and War Room recipes plus ModelCapability descriptor mapping.
 - `SwarmRadarAndTraceUi.kt` — AMOLED Live Swarm Radar card (Live Peek, Skip Stuck Lane, Stop), Partial Findings banner, inline Pre-Flight Plan Approval editor, and Inspect Swarm trace viewer sheet.
