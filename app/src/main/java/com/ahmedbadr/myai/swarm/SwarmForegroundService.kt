@@ -112,7 +112,7 @@ internal object SwarmBackgroundRunBridge {
 
     fun onStateChanged(runId: String, state: SwarmExecutionState) {
         synchronized(lock) {
-            if (activeRunId == runId) _activeState.value = state
+            if (activeRunId == runId && state.phase != SwarmExecutionPhase.IDLE) _activeState.value = state
         }
     }
 
@@ -172,16 +172,27 @@ internal class SwarmForegroundService : Service() {
 
         fun stopSafely(context: Context) {
             runCatching {
+                context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID_ONGOING)
                 context.stopService(Intent(context, SwarmForegroundService::class.java))
             }
         }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var isStopping = false
     private var collectorJob: Job? = null
     private var lastRenderedModel: SwarmBackgroundNotificationModel? = null
     private val notificationManager: NotificationManager?
         get() = getSystemService(NotificationManager::class.java)
+
+    private fun stopForegroundAndSelf(startId: Int? = null) {
+        isStopping = true
+        collectorJob?.cancel()
+        collectorJob = null
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        runCatching { notificationManager?.cancel(NOTIFICATION_ID_ONGOING) }
+        if (startId != null) stopSelf(startId) else stopSelf()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -208,11 +219,11 @@ internal class SwarmForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_SWARM) {
             SwarmBackgroundRunBridge.requestStop()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            stopForegroundAndSelf(startId)
             return START_NOT_STICKY
         }
 
+        isStopping = false
         val model = SwarmBackgroundRunBridge.activeState.value
             ?.let(::buildSwarmNotificationModel)
             ?: SwarmBackgroundNotificationModel(
@@ -231,6 +242,7 @@ internal class SwarmForegroundService : Service() {
                 0
             }
             ServiceCompat.startForeground(this, NOTIFICATION_ID_ONGOING, notification, fgType)
+            lastRenderedModel = model
         }.isSuccess
         if (!foregroundStarted) {
             stopSelf(startId)
@@ -238,8 +250,7 @@ internal class SwarmForegroundService : Service() {
         }
 
         if (!SwarmBackgroundRunBridge.hasActiveRun()) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            stopForegroundAndSelf(startId)
             return START_NOT_STICKY
         }
         ensureStateCollector()
@@ -247,12 +258,15 @@ internal class SwarmForegroundService : Service() {
     }
 
     private fun ensureStateCollector() {
-        if (collectorJob?.isActive == true) return
+        if (isStopping || collectorJob?.isActive == true) return
         collectorJob = serviceScope.launch {
             SwarmBackgroundRunBridge.activeState.collect { state ->
+                if (isStopping) return@collect
                 if (state == null) {
-                    ServiceCompat.stopForeground(this@SwarmForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopForegroundAndSelf()
+                    return@collect
+                }
+                if (state.phase == SwarmExecutionPhase.IDLE && SwarmBackgroundRunBridge.hasActiveRun()) {
                     return@collect
                 }
                 val rendered = buildSwarmNotificationModel(state)
@@ -266,9 +280,8 @@ internal class SwarmForegroundService : Service() {
                             buildCompletionNotification(rendered)
                         )
                     }
-                    ServiceCompat.stopForeground(this@SwarmForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else if (rendered != lastRenderedModel) {
+                    stopForegroundAndSelf()
+                } else if (!isStopping && SwarmBackgroundRunBridge.hasActiveRun() && rendered != lastRenderedModel) {
                     lastRenderedModel = rendered
                     if (canPostNotifications(this@SwarmForegroundService)) {
                         notificationManager?.notify(
@@ -333,8 +346,7 @@ internal class SwarmForegroundService : Service() {
 
     private fun handleTimeout(startId: Int) {
         SwarmBackgroundRunBridge.requestStop()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf(startId)
+        stopForegroundAndSelf(startId)
     }
 
     override fun onTimeout(startId: Int) {
@@ -346,8 +358,10 @@ internal class SwarmForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isStopping = true
         collectorJob?.cancel()
         serviceScope.cancel()
+        runCatching { notificationManager?.cancel(NOTIFICATION_ID_ONGOING) }
         super.onDestroy()
     }
 }
