@@ -118,6 +118,52 @@ class SwarmTurboHedgeAndBackgroundTest {
     }
 
     @Test
+    fun backgroundBridgeIgnoresInitialIdleEngineStateUntilExplicitFinish() {
+        SwarmBackgroundRunBridge.resetForTests()
+        try {
+            SwarmBackgroundRunBridge.onRunStarted(
+                "run-idle",
+                SwarmExecutionState(
+                    runId = "run-idle",
+                    phase = SwarmExecutionPhase.PLANNING,
+                    statusLabel = "Starting Swarm..."
+                ),
+                onStopRequested = {}
+            )
+
+            SwarmBackgroundRunBridge.onStateChanged(
+                "run-idle",
+                SwarmExecutionState(phase = SwarmExecutionPhase.IDLE)
+            )
+            assertTrue(SwarmBackgroundRunBridge.hasActiveRun())
+            assertEquals(SwarmExecutionPhase.PLANNING, SwarmBackgroundRunBridge.activeState.value?.phase)
+
+            SwarmBackgroundRunBridge.onStateChanged(
+                "run-idle",
+                SwarmExecutionState(
+                    runId = "run-idle",
+                    phase = SwarmExecutionPhase.RESEARCHING,
+                    statusLabel = "Analyzing"
+                )
+            )
+            assertEquals(SwarmExecutionPhase.RESEARCHING, SwarmBackgroundRunBridge.activeState.value?.phase)
+
+            SwarmBackgroundRunBridge.onRunFinished(
+                "run-idle",
+                SwarmExecutionState(
+                    runId = "run-idle",
+                    phase = SwarmExecutionPhase.COMPLETED,
+                    statusLabel = "Completed"
+                )
+            )
+            assertFalse(SwarmBackgroundRunBridge.hasActiveRun())
+            assertEquals(SwarmExecutionPhase.COMPLETED, SwarmBackgroundRunBridge.activeState.value?.phase)
+        } finally {
+            SwarmBackgroundRunBridge.resetForTests()
+        }
+    }
+
+    @Test
     fun backgroundNotificationFormatterBridgeAndMarkdownHedgeExport() {
         val running = SwarmExecutionState(
             runId = "run", recipe = SwarmRecipe.BEST_OF_N, phase = SwarmExecutionPhase.SOLVING,
