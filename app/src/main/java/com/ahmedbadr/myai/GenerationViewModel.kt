@@ -635,7 +635,7 @@ internal class GenerationViewModel(
                     engine.state.collect { latest ->
                         if (swarmGuard.isCurrent(token)) {
                             swarmState.value = latest
-                            if (useBackgroundService) SwarmBackgroundRunBridge.onStateChanged(runId, latest)
+                            if (useBackgroundService && latest.phase != SwarmExecutionPhase.IDLE) SwarmBackgroundRunBridge.onStateChanged(runId, latest)
                             if (latest.phase == SwarmExecutionPhase.AWAITING_PLAN_APPROVAL &&
                                 latest.pendingPlanAngles.isNotEmpty()
                             ) {
@@ -673,10 +673,13 @@ internal class GenerationViewModel(
                     runCatching { swarmBlackBoxStore?.saveTrace(promotedTrace) }
                 }
                 lastPersistedSwarmTrace.value = promotedTrace
-                swarmState.value = engine.state.value.copy(completedTrace = promotedTrace)
-                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(
-                    runId, if (swarmGuard.isCurrent(token)) swarmState.value else null
+                val completedState = engine.state.value.copy(
+                    phase = SwarmExecutionPhase.COMPLETED,
+                    statusLabel = "Completed",
+                    completedTrace = promotedTrace
                 )
+                swarmState.value = completedState
+                if (useBackgroundService) SwarmBackgroundRunBridge.onRunFinished(runId, completedState)
                 if (config.oneShotReturnToChat) pendingReturnToChatAfterSwarm.value = true
             } catch (_: SwarmPlanCancelledException) {
                 pendingPlanDrafts.value = emptyList()
